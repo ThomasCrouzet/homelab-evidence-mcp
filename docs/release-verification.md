@@ -66,8 +66,10 @@ The signing job gates on these checks:
 - `lipo -archs` matches the target architecture.
 - `spctl -a -vvv -t install` reports `source=Notarized Developer ID`. The
   `exec` type rejects every bare command line binary because it is not an app.
-- The binary runs and reports the release version. The amd64 binary runs under
-  Rosetta when Rosetta is available.
+
+The signing job does not run the binaries, because its keychain holds the
+signing keys. The `native smoke (signed ...)` jobs run the signed bytes on Intel
+and Apple Silicon runners without secrets.
 
 A bare Mach-O file cannot hold a stapled ticket, so the workflow does not
 staple. Gatekeeper fetches the notarization ticket from Apple when the binary
