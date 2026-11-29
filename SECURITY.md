@@ -184,12 +184,24 @@ failure.
 - Release validation and build run in a read-only job. A separate publication
   job receives `contents: write` only after validation, scans, the release
   binary E2E check, and checksum creation succeed.
+- A dedicated macOS job signs and notarizes the two macOS binaries. It is the
+  only job that reads the Apple secrets, from the `release` environment, which
+  requires a reviewer. The job runs no checkout and no repository code: it
+  reads an artifact, runs pinned Apple tools and inline shell, and uploads an
+  artifact.
+- The Apple certificate lives in a temporary keychain under `RUNNER_TEMP`. The
+  job writes the certificate and the App Store Connect key as owner-only files,
+  restricts the keychain to `codesign`, and removes the keychain, the files, and
+  the keychain search-list entry on every path, including a failure.
+- Every secret sits on the `env` of one step. A repository test rejects a
+  `secrets.` reference in a shell line or in a job-level `env`.
 - Native smoke jobs execute each tested candidate binary on its target runner.
-  Publication needs the native smoke jobs.
+  The macOS legs execute the signed bytes. Publication needs the native smoke
+  jobs.
 - The publication job downloads the tested binaries and verifies `SHA256SUMS`.
   It runs no repository code.
 - Release tags trigger publication. No pull-request event has publication
-  credentials.
+  credentials. A manual run stops after the checksum job.
 - CI does not upload test reports or security scan results as artifacts.
 
 ### Cardinality and denial of service

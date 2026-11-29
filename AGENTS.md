@@ -78,6 +78,8 @@ make build
 - `internal/evidence/`: item model, sort order, freshness, opaque identifiers.
 - `internal/version/version.txt`: authoritative release version. `version.go`
   embeds it and accepts a linker override.
+- `internal/releaseworkflow/`: tests of the release workflow files. It rejects
+  a secret in a shell line or a job environment.
 - `internal/correlation/`, `internal/redaction/`, `internal/registry/`,
   `internal/config/`, and `internal/audit/` hold the remaining logic.
 - `scripts/test-e2e.sh` and `scripts/check-private-addresses.sh`: the E2E runner
@@ -172,5 +174,11 @@ make build
   results as artifacts.
 - Release on a tag `v*.*.*`. The tag must equal the Makefile version, the source
   default, and the changelog heading. The release workflow rechecks them, builds
-  five targets, and publishes checksums. Dependabot raises routine updates and
-  the auto-merge workflow handles them.
+  five targets, signs and notarizes the two macOS binaries, writes the
+  checksums over the signed set, and publishes. A `workflow_dispatch` run on
+  `main` performs the same steps without publishing. Dependabot raises routine
+  updates and the auto-merge workflow handles them.
+- `internal/releaseworkflow` tests `.github/workflows/`. It rejects a
+  `secrets.` reference in a shell line or a job-level `env`, and it asserts the
+  signing job design. Run `go test ./internal/releaseworkflow` after a workflow
+  change.

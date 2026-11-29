@@ -205,8 +205,15 @@ Prebuilt binaries are available in
 They target Linux and macOS on amd64/arm64, and Windows on amd64.
 See the [platform validation matrix](docs/platforms.md) for the test level of
 each target. See [release verification](docs/release-verification.md) for
-checksums, draft publication, and attestation steps.
+signing, checksums, draft publication, and attestation steps.
 Go is unnecessary when you use a prebuilt binary.
+
+The release workflow signs the two macOS binaries with an Apple Developer ID
+certificate and notarizes them with Apple. This signing starts with the next
+release; version 0.2.1 and earlier are unsigned. A bare executable cannot hold
+a stapled notarization ticket, so Gatekeeper checks the ticket with Apple
+online on the first launch. An offline first launch reports that Gatekeeper
+cannot verify the binary.
 
 ### Configure your sources
 
