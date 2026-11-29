@@ -4,9 +4,19 @@ name: Release
 "on":
   push:
     tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: >-
+          Sign and check the macOS binaries without publishing. A manual run
+          never publishes, because it has no release tag.
+        required: false
+        default: true
+        type: boolean
 
-# Validation and publication are separate jobs. Only the publication job gets
-# repository write permission, and it runs no repository code.
+# Validation, signing and publication are separate jobs. Only the signing job
+# holds the Apple secrets. Only the publication job gets repository write
+# permission. Neither job runs repository code from a contributor branch.
 permissions:
   contents: read
 
@@ -39,12 +49,28 @@ jobs:
           node-version: '24'
           package-manager-cache: false
 
-      - name: Validate tag
+      - name: Reject a manual publish
+        # A manual run builds a branch, not a tag. Publication needs a tag, so
+        # refuse the request here instead of reporting a dry run as published.
+        if: github.event_name == 'workflow_dispatch' && inputs.dry_run == false
+        run: |
+          echo "A manual run cannot publish: it has no release tag." >&2
+          echo "Dispatch with dry_run=true, or push a v*.*.* tag." >&2
+          exit 1
+
+      - name: Resolve version
         id: version
         shell: bash
         run: |
-          ./scripts/check-version.sh "$GITHUB_REF_NAME"
-          echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = 'push' ]; then
+            ./scripts/check-version.sh "$GITHUB_REF_NAME"
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="$(tr -d '[:space:]' < internal/version/version.txt)"
+            printf 'Manual run uses the source version: %s\n' "$version"
+          fi
+          printf 'value=%s\n' "$version" >> "$GITHUB_OUTPUT"
 
       - name: Markdown format
         run: make lint-docs
@@ -79,7 +105,7 @@ jobs:
       - name: Secret scan
         uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e  # v3.0.0
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
           GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
 
       - name: Install Python
@@ -98,7 +124,9 @@ jobs:
 
       - name: Build matrix
         shell: bash
-        run: make build-matrix VERSION="${GITHUB_REF_NAME#v}"
+        env:
+          VERSION_VALUE: ${{ steps.version.outputs.value }}
+        run: make build-matrix VERSION="$VERSION_VALUE"
 
       - name: Release binary E2E
         env:
@@ -157,15 +185,20 @@ jobs:
             done < "$module_list"
           } > dist/THIRD_PARTY_LICENSES.txt
 
-      - name: Checksums
+      - name: Transfer checksum
+        # This checksum covers the unsigned set in transit only. The signing job
+        # verifies it before it imports the certificate. It is not published:
+        # the final SHA256SUMS covers the signed binaries.
         shell: bash
         run: |
           cd dist || exit 1
           sha256sum homelab-evidence-mcp_* LICENSE.txt \
             THIRD_PARTY_LICENSES.txt \
-            > SHA256SUMS
+            > "$RUNNER_TEMP/transfer.sha256"
+          test "$(grep -c . "$RUNNER_TEMP/transfer.sha256")" = '7'
 
       - name: Prepare release notes
+        if: github.event_name == 'push'
         shell: bash
         run: |
           set -euo pipefail
@@ -181,19 +214,290 @@ jobs:
             exit 1
           fi
 
-      - name: Upload release binaries
+      - name: Upload unsigned release binaries
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: release-dist
+          name: release-dist-unsigned
           path: dist/
           if-no-files-found: error
           retention-days: 2
 
+      - name: Upload transfer checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: release-transfer
+          path: ${{ runner.temp }}/transfer.sha256
+          if-no-files-found: error
+          retention-days: 2
+
       - name: Upload release notes
+        if: github.event_name == 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: release-notes
           path: ${{ runner.temp }}/release-notes.md
+          if-no-files-found: error
+          retention-days: 2
+
+  sign-macos:
+    # This is the only job that holds the Apple signing material: the
+    # certificate, its password and the App Store Connect key. GitHub-hosted
+    # macOS only. The job runs no checkout, no Go command, no make target, no
+    # cache action and no script from this repository, so a compromised
+    # dependency cannot read the key. The unsigned binaries arrive as an
+    # artifact from verify.
+    name: sign and notarize macOS
+    needs: verify
+    runs-on: macos-15
+    timeout-minutes: 45
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - name: Verify the runner and the Apple tools
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = 'arm64'
+          test -x /usr/bin/codesign
+          test -x /usr/bin/security
+          xcrun --find notarytool
+          command -v ditto
+          command -v lipo
+          command -v jq
+          command -v spctl
+
+      - name: Download the unsigned binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: release-dist-unsigned
+          path: dist
+
+      - name: Download the transfer checksum
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: release-transfer
+          path: transfer
+
+      - name: Verify the transferred binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s transfer/transfer.sha256
+          test "$(grep -c . transfer/transfer.sha256)" = '7'
+          ( cd dist && sha256sum -c ../transfer/transfer.sha256 )
+          for binary in homelab-evidence-mcp_darwin_amd64 homelab-evidence-mcp_darwin_arm64; do
+            test -f "dist/$binary" || { echo "Missing binary: $binary" >&2; exit 1; }
+          done
+
+      - name: Import the signing identity
+        # The keychain exists only in RUNNER_TEMP. Every file is owner-only, the
+        # keychain has an idle timeout, and the last step removes both.
+        env:
+          CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(openssl rand -base64 32)
+          printf '%s' "$CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security list-keychains -d user > "$RUNNER_TEMP/keychains.before"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" \
+            -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          # codesign reads the private key without a prompt only after this list.
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+          # shellcheck disable=SC2046 # one argument per keychain path
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          security find-identity -v -p codesigning "$keychain" | grep -F -- "$APPLE_SIGNING_IDENTITY"
+
+      - name: Sign the macOS binaries
+        # A Go binary carries an ad hoc signature on arm64. The forced signature
+        # replaces it with the Developer ID signature and the hardened runtime.
+        # The identifier stays the same in every release, so Gatekeeper shows
+        # one product identity for both architectures.
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd dist || exit 1
+          for binary in homelab-evidence-mcp_darwin_amd64 homelab-evidence-mcp_darwin_arm64; do
+            test -f "$binary" || { echo "Missing binary: $binary" >&2; exit 1; }
+            codesign --force --options runtime --timestamp \
+              --identifier io.github.thomascrouzet.homelab-evidence-mcp \
+              --sign "$APPLE_SIGNING_IDENTITY" "$binary"
+          done
+
+      - name: Notarize the macOS binaries
+        # A bare Mach-O file cannot hold a stapled ticket. Both signed binaries
+        # go into one archive and one submission. Gatekeeper fetches the ticket
+        # from Apple when the binary first runs.
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          stage="$RUNNER_TEMP/notarize"
+          archive="$RUNNER_TEMP/homelab-evidence-mcp-macos.zip"
+          rm -rf "$stage"
+          mkdir -p "$stage"
+          cp dist/homelab-evidence-mcp_darwin_amd64 \
+            dist/homelab-evidence-mcp_darwin_arm64 "$stage/"
+          ditto -c -k "$stage" "$archive"
+          test -s "$archive"
+          printf '%s' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
+          key="$RUNNER_TEMP/AuthKey.p8"
+          submit() {
+            xcrun notarytool submit "$archive" --key "$key" --key-id "$APPLE_API_KEY" \
+              --issuer "$APPLE_API_ISSUER" --wait --timeout 30m --output-format json
+          }
+          if ! submit > "$RUNNER_TEMP/notary.json"; then
+            echo 'The notarization request failed.' >&2
+            xcrun notarytool log "$(jq -r '.id // empty' "$RUNNER_TEMP/notary.json" 2>/dev/null)" \
+              --key "$key" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" || true
+            exit 1
+          fi
+          status=$(jq -r '.status' "$RUNNER_TEMP/notary.json")
+          id=$(jq -r '.id' "$RUNNER_TEMP/notary.json")
+          echo "notarytool status: $status, submission $id"
+          if [ "$status" != 'Accepted' ]; then
+            # The log lists the rejected files and the reasons. It holds no secret.
+            xcrun notarytool log "$id" --key "$key" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER"
+            exit 1
+          fi
+
+      - name: Verify the signature and the notarization
+        # Every gate is blocking. A skipped gate publishes a binary that
+        # Gatekeeper rejects.
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          VERSION_VALUE: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd dist || exit 1
+          identifier='io.github.thomascrouzet.homelab-evidence-mcp'
+          for binary in homelab-evidence-mcp_darwin_amd64 homelab-evidence-mcp_darwin_arm64; do
+            case "$binary" in
+              *_amd64) expected_arch='x86_64' ;;
+              *_arm64) expected_arch='arm64' ;;
+              *) echo "Unknown target: $binary" >&2; exit 1 ;;
+            esac
+            signature="$RUNNER_TEMP/$binary.signature"
+            codesign --verify --strict --verbose=2 "$binary"
+            codesign -dv --verbose=4 "$binary" 2> "$signature"
+            cat "$signature"
+            grep -qx "Identifier=$identifier" "$signature"
+            grep -qx "TeamIdentifier=$APPLE_TEAM_ID" "$signature"
+            if ! grep -Eq '^CodeDirectory .*flags=0x[0-9a-f]+\([a-z,]*runtime' "$signature"; then
+              echo "The hardened runtime flag is absent from $binary." >&2
+              exit 1
+            fi
+            archs=$(lipo -archs "$binary")
+            if [ "$archs" != "$expected_arch" ]; then
+              echo "Architecture mismatch for $binary: $archs" >&2
+              exit 1
+            fi
+            # spctl prints the verdict and exits non-zero on a rejection, so the
+            # grep is the gate.
+            assessment=$(spctl -a -vvv -t exec "$binary" 2>&1 || true)
+            printf '%s\n' "$assessment"
+            grep -q 'source=Notarized Developer ID' <<< "$assessment"
+          done
+
+          # Run the signed bytes. arm64 runs natively; amd64 needs Rosetta.
+          arm64_version=$(./homelab-evidence-mcp_darwin_arm64 --version)
+          printf 'darwin_arm64: %s\n' "$arm64_version"
+          test "$arm64_version" = "$VERSION_VALUE"
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then
+            amd64_version=$(arch -x86_64 ./homelab-evidence-mcp_darwin_amd64 --version)
+            printf 'darwin_amd64: %s\n' "$amd64_version"
+            test "$amd64_version" = "$VERSION_VALUE"
+          else
+            echo 'Rosetta is unavailable. Skipping the darwin_amd64 launch.'
+          fi
+
+      - name: Upload the signed release binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: release-dist-signed
+          path: dist/
+          if-no-files-found: error
+          retention-days: 2
+
+      - name: Remove the signing material
+        if: always()
+        run: |
+          set -uo pipefail
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          if [ -f "$RUNNER_TEMP/keychains.before" ]; then
+            # shellcheck disable=SC2046 # one argument per keychain path
+            security list-keychains -d user -s $(tr -d '"' < "$RUNNER_TEMP/keychains.before") || true
+          fi
+          security delete-keychain "$keychain" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/AuthKey.p8" \
+            "$RUNNER_TEMP/notary.json" "$RUNNER_TEMP/keychains.before" \
+            "$RUNNER_TEMP"/*.signature "$RUNNER_TEMP/homelab-evidence-mcp-macos.zip"
+          rm -rf "$RUNNER_TEMP/notarize"
+          test ! -e "$keychain"
+          test ! -e "$RUNNER_TEMP/certificate.p12"
+          test ! -e "$RUNNER_TEMP/AuthKey.p8"
+          if security list-keychains -d user | grep -Fq -- "$keychain"; then
+            echo "The signing keychain is still in the search list." >&2
+            exit 1
+          fi
+          echo 'The signing material is removed.'
+
+  checksums:
+    # The checksum job runs no signing key and no repository code. It reads the
+    # signed set and writes SHA256SUMS over the exact published files. The
+    # native smoke jobs and the publication job then read these same bytes.
+    name: checksums
+    needs: [verify, sign-macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ needs.verify.outputs.version }}
+    steps:
+      - name: Download the signed binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: release-dist-signed
+          path: dist
+
+      - name: Write SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist || exit 1
+          sha256sum homelab-evidence-mcp_* LICENSE.txt \
+            THIRD_PARTY_LICENSES.txt \
+            > SHA256SUMS
+          printf '%s\n' \
+            homelab-evidence-mcp_darwin_amd64 \
+            homelab-evidence-mcp_darwin_arm64 \
+            homelab-evidence-mcp_linux_amd64 \
+            homelab-evidence-mcp_linux_arm64 \
+            homelab-evidence-mcp_windows_amd64.exe \
+            LICENSE.txt \
+            THIRD_PARTY_LICENSES.txt \
+            | sort > "$RUNNER_TEMP/expected.txt"
+          awk '{print $2}' SHA256SUMS | sort > "$RUNNER_TEMP/actual.txt"
+          diff -u "$RUNNER_TEMP/expected.txt" "$RUNNER_TEMP/actual.txt"
+          sha256sum -c SHA256SUMS
+
+      - name: Upload the final release set
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: release-final
+          path: dist/
           if-no-files-found: error
           retention-days: 2
 
@@ -214,12 +518,6 @@ jobs:
           - os: ubuntu-24.04-arm
             target: linux_arm64
             binary: homelab-evidence-mcp_linux_arm64
-          - os: macos-15-intel
-            target: darwin_amd64
-            binary: homelab-evidence-mcp_darwin_amd64
-          - os: macos-15
-            target: darwin_arm64
-            binary: homelab-evidence-mcp_darwin_arm64
           - os: windows-latest
             target: windows_amd64
             binary: homelab-evidence-mcp_windows_amd64.exe
@@ -239,7 +537,7 @@ jobs:
       - name: Download release binaries
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
-          name: release-dist
+          name: release-dist-unsigned
           path: dist
 
       - name: Execute native smoke suite
@@ -251,9 +549,69 @@ jobs:
           GOMAXPROCS=2 GOFLAGS=-p=1 \
             go test ./internal/mcpserver -run '^TestNativeReleaseSmoke$' -count=1 -v
 
+  native-smoke-darwin:
+    # The macOS legs run the SIGNED binaries, so the bytes that reach the
+    # release are the bytes the smoke suite executed.
+    name: native smoke (signed ${{ matrix.target }})
+    needs: checksums
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: macos-15-intel
+            target: darwin_amd64
+            binary: homelab-evidence-mcp_darwin_amd64
+          - os: macos-15
+            target: darwin_arm64
+            binary: homelab-evidence-mcp_darwin_arm64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+
+      - name: Install Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
+        with:
+          go-version: '1.26.11'
+          check-latest: false
+          cache-dependency-path: go.sum
+
+      - name: Download the final release set
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: release-final
+          path: dist
+
+      - name: Verify the published checksum
+        shell: bash
+        env:
+          MATRIX_BINARY: ${{ matrix.binary }}
+        run: |
+          set -euo pipefail
+          line="$(grep -F "  $MATRIX_BINARY" dist/SHA256SUMS)"
+          test -n "$line"
+          ( cd dist && printf '%s\n' "$line" | shasum -a 256 -c - )
+
+      - name: Execute native smoke suite
+        shell: bash
+        env:
+          HEM_NATIVE_SMOKE_BINARY: ${{ github.workspace }}/dist/${{ matrix.binary }}
+          HEM_NATIVE_SMOKE_VERSION: ${{ needs.checksums.outputs.version }}
+        run: |
+          GOMAXPROCS=2 GOFLAGS=-p=1 \
+            go test ./internal/mcpserver -run '^TestNativeReleaseSmoke$' -count=1 -v
+
   publish:
     name: publish
-    needs: [verify, native-smoke]
+    needs: [checksums, native-smoke, native-smoke-darwin]
+    # A tag push is the only publication path. A manual run stops after the
+    # checksums job.
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -261,10 +619,10 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - name: Download release binaries
+      - name: Download the final release set
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
-          name: release-dist
+          name: release-final
           path: dist
 
       - name: Download release notes
@@ -286,7 +644,7 @@ jobs:
 
       - name: Create draft release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" \
             --repo "$GITHUB_REPOSITORY" \
@@ -296,13 +654,13 @@ jobs:
 
       - name: Upload release assets
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: gh release upload "$GITHUB_REF_NAME" dist/* --clobber --repo "$GITHUB_REPOSITORY"
 
       - name: Verify draft asset set
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
           gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets \
@@ -313,5 +671,5 @@ jobs:
 
       - name: Publish immutable release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: gh release edit "$GITHUB_REF_NAME" --draft=false --repo "$GITHUB_REPOSITORY"
