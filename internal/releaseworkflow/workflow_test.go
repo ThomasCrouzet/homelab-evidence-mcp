@@ -193,7 +193,7 @@ func TestSigningJobIsolatesTheAppleMaterial(t *testing.T) {
 		"codesign --verify --strict",
 		"grep -qx \"TeamIdentifier=$APPLE_TEAM_ID\"",
 		"lipo -archs",
-		"spctl -a -vvv -t exec",
+		"spctl -a -vvv -t install",
 		"ditto -c -k",
 		"xcrun notarytool submit",
 		"--wait --timeout 30m --output-format json",

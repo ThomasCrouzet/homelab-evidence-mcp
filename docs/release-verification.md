@@ -64,7 +64,8 @@ The signing job gates on these checks:
 - `codesign -dv --verbose=4` shows `TeamIdentifier=7LJSG2GM3X` and a
   `CodeDirectory` flag set that contains `runtime`.
 - `lipo -archs` matches the target architecture.
-- `spctl -a -vvv -t exec` reports `source=Notarized Developer ID`.
+- `spctl -a -vvv -t install` reports `source=Notarized Developer ID`. The
+  `exec` type rejects every bare command line binary because it is not an app.
 - The binary runs and reports the release version. The amd64 binary runs under
   Rosetta when Rosetta is available.
 

@@ -403,9 +403,11 @@ jobs:
               echo "Architecture mismatch for $binary: $archs" >&2
               exit 1
             fi
-            # spctl prints the verdict and exits non-zero on a rejection, so the
-            # grep is the gate.
-            assessment=$(spctl -a -vvv -t exec "$binary" 2>&1 || true)
+            # A bare Mach-O is not an app, so the exec assessment always
+            # rejects it. The install assessment reads the notarization
+            # ticket. spctl exits non-zero on a rejection, so the grep is the
+            # gate.
+            assessment=$(spctl -a -vvv -t install "$binary" 2>&1 || true)
             printf '%s\n' "$assessment"
             grep -q 'source=Notarized Developer ID' <<< "$assessment"
           done
