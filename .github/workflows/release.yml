@@ -413,6 +413,9 @@ jobs:
           done
 
           # Run the signed bytes. arm64 runs natively; amd64 needs Rosetta.
+          # The artifact transfer drops the executable bit. The mode is not part
+          # of the signature, so restoring it leaves the signed bytes unchanged.
+          chmod 755 homelab-evidence-mcp_darwin_amd64 homelab-evidence-mcp_darwin_arm64
           arm64_version=$(./homelab-evidence-mcp_darwin_arm64 --version)
           printf 'darwin_arm64: %s\n' "$arm64_version"
           test "$arm64_version" = "$VERSION_VALUE"
