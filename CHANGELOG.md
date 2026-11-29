@@ -6,6 +6,24 @@ This file records project changes. Its format uses
 
 ## [Unreleased]
 
+### Added
+
+- Sign the two macOS release binaries with a Developer ID certificate, add the
+  hardened runtime, and notarize them before publication. The release workflow
+  runs the signing in a dedicated macOS job that holds the Apple secrets and no
+  repository code.
+- Add a `workflow_dispatch` trigger with a `dry_run` input. A manual run
+  validates, signs, notarizes, and checksums the macOS binaries, and never
+  publishes.
+- Add a repository test that rejects a `secrets.` reference in a workflow shell
+  line or in a job-level `env`.
+
+### Changed
+
+- The `verify` job no longer writes `SHA256SUMS`. A separate job writes it over
+  the signed set, so the published checksums match the published bytes.
+- The macOS native smoke legs run the signed binaries.
+
 ### Fixed
 
 - Give every `gh release` command an explicit repository, so the publish job

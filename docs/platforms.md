@@ -9,9 +9,10 @@ until the next release run.
   Last verified: v0.2.1.
 - **Linux arm64** (`ubuntu-24.04-arm`): native release smoke. Last verified:
   v0.2.1.
-- **macOS amd64** (`macos-15-intel`): native release smoke. Last verified:
-  v0.2.1.
-- **macOS arm64** (`macos-15`): native release smoke. Last verified: v0.2.1.
+- **macOS amd64** (`macos-15-intel`): native release smoke on the signed
+  binary. Last verified: v0.2.1 (unsigned).
+- **macOS arm64** (`macos-15`): native release smoke on the signed binary.
+  Last verified: v0.2.1 (unsigned).
 - **Windows amd64** (`windows-latest`): native release smoke. Last verified:
   v0.2.1.
 
@@ -40,10 +41,17 @@ homelab and no model provider.
 ## Release gate
 
 The verification job builds and tests the release candidates, and runs the
-independent Python MCP client check. The native smoke jobs then execute each
-candidate. The publication job needs both jobs and verifies the transferred
+independent Python MCP client check. The signing job then signs and notarizes
+the two macOS binaries. The checksum job writes `SHA256SUMS` over the signed
+set. The native smoke jobs then execute each candidate: the Linux and Windows
+legs run the unsigned bytes, and the macOS legs run the signed bytes.
+The publication job needs every job above and verifies the transferred
 checksums before it creates the release. A failing native smoke job blocks
 publication for every target, including targets that passed.
+
+The macOS binaries keep the hardened runtime that the signature adds. Apple
+notarizes the set once per release. A macOS runner that cannot reach Apple
+fails the signing job, so no unsigned macOS binary reaches a release.
 
 ## Compile-only policy
 
