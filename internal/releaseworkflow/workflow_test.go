@@ -149,7 +149,9 @@ func TestSigningJobIsolatesTheAppleMaterial(t *testing.T) {
 
 	pinnedArtifact := regexp.MustCompile(`^actions/(?:download|upload)-artifact@[0-9a-f]{40}$`)
 	forbidden := []string{"actions/checkout", "scripts/", "make ", "go build", "go test",
-		"cargo", "npm ", "npx ", "actions/cache"}
+		"cargo", "npm ", "npx ", "actions/cache",
+		// The keychain is open in this job: never run a built binary here.
+		"./homelab-evidence-mcp", "arch -x86_64"}
 	for index, step := range sign.Steps {
 		if step.Uses != "" && !pinnedArtifact.MatchString(step.Uses) {
 			t.Errorf("step %d uses %q, want a pinned artifact action", index+1, step.Uses)

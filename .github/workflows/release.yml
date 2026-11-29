@@ -377,7 +377,6 @@ jobs:
         # Gatekeeper rejects.
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          VERSION_VALUE: ${{ needs.verify.outputs.version }}
         run: |
           set -euo pipefail
           cd dist || exit 1
@@ -412,20 +411,9 @@ jobs:
             grep -q 'source=Notarized Developer ID' <<< "$assessment"
           done
 
-          # Run the signed bytes. arm64 runs natively; amd64 needs Rosetta.
-          # The artifact transfer drops the executable bit. The mode is not part
-          # of the signature, so restoring it leaves the signed bytes unchanged.
-          chmod 755 homelab-evidence-mcp_darwin_amd64 homelab-evidence-mcp_darwin_arm64
-          arm64_version=$(./homelab-evidence-mcp_darwin_arm64 --version)
-          printf 'darwin_arm64: %s\n' "$arm64_version"
-          test "$arm64_version" = "$VERSION_VALUE"
-          if arch -x86_64 /usr/bin/true 2>/dev/null; then
-            amd64_version=$(arch -x86_64 ./homelab-evidence-mcp_darwin_amd64 --version)
-            printf 'darwin_amd64: %s\n' "$amd64_version"
-            test "$amd64_version" = "$VERSION_VALUE"
-          else
-            echo 'Rosetta is unavailable. Skipping the darwin_amd64 launch.'
-          fi
+          # Do not run the signed binaries here. The keychain and the keys are
+          # still present in this job. native-smoke-darwin runs the signed
+          # bytes in a job that has no Apple material.
 
       - name: Upload the signed release binaries
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
