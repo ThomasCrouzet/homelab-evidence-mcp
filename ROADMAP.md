@@ -24,6 +24,19 @@ Version 0.2 adds:
 - An evidence cache byte budget.
 - Fuzz targets, repeatable benchmarks, and an opt-in live lane.
 
+## Version 0.3
+
+Version 0.3 adds:
+
+- Developer ID signing, the hardened runtime, and notarization for the two macOS
+  binaries.
+- A dedicated signing job that holds the Apple secrets and runs no repository
+  code.
+- A separate checksum job that writes `SHA256SUMS` over the signed set.
+- A `workflow_dispatch` dry run that signs and checksums without publishing.
+- A repository test that rejects a secret reference in a workflow shell line or
+  a job environment.
+
 ## Possible evolutions
 
 Possible future changes include:

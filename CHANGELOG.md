@@ -4,7 +4,11 @@ This file records project changes. Its format uses
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.0] - 2026-11-30
+
+This is the first release with Apple-signed and notarized macOS binaries. The
+release workflow now signs both macOS targets, notarizes them, and writes
+`SHA256SUMS` over the signed set.
 
 ### Added
 

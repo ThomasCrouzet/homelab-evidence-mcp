@@ -184,7 +184,7 @@ The demo does not exercise the stdio executable.
 Install the latest published release with Go:
 
 ```bash
-go install github.com/ThomasCrouzet/homelab-evidence-mcp/cmd/homelab-evidence-mcp@v0.2.1
+go install github.com/ThomasCrouzet/homelab-evidence-mcp/cmd/homelab-evidence-mcp@v0.3.0
 ```
 
 `@latest` resolves to the newest published tag. It does not install `main`.
@@ -209,8 +209,8 @@ signing, checksums, draft publication, and attestation steps.
 Go is unnecessary when you use a prebuilt binary.
 
 The release workflow signs the two macOS binaries with an Apple Developer ID
-certificate and notarizes them with Apple. This signing starts with the next
-release; version 0.2.1 and earlier are unsigned. A bare executable cannot hold
+certificate and notarizes them with Apple. This signing starts with version
+0.3.0; version 0.2.1 and earlier are unsigned. A bare executable cannot hold
 a stapled notarization ticket, so Gatekeeper checks the ticket with Apple
 online on the first launch. An offline first launch reports that Gatekeeper
 cannot verify the binary.
@@ -449,7 +449,7 @@ See [Contributing](CONTRIBUTING.md) for the development and test rules.
 <!-- readme:section status -->
 ## Status
 
-**v0.2.1, active development.** Released on 2026-11-09.
+**v0.3.0, active development.** Released on 2026-11-30.
 The implemented scope includes six source families and seven stdio MCP tools.
 API compatibility claims cover local fixture structures, not every deployed
 upstream version.

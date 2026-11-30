@@ -5,9 +5,8 @@ commits.
 
 ## Latest public release
 
-The latest public release is `v0.2.1`, published 2026-11-09 from commit
-`795a860ab9c178d71f69c1ce5238df36996aa03e`. This release is mutable and its
-assets have build-provenance attestations.
+The latest public release is `v0.3.0`, published 2026-11-30. This release is
+mutable and its assets have build-provenance attestations.
 
 The earlier `v0.2.0` tag has no GitHub release. Its release gate stopped on a
 stale native-smoke exit-code check. Use `v0.2.1`, which corrects that check and
@@ -16,7 +15,7 @@ publishes the same feature set.
 Use the release when you need a tagged, published version:
 
 ```bash
-go install github.com/ThomasCrouzet/homelab-evidence-mcp/cmd/homelab-evidence-mcp@v0.2.1
+go install github.com/ThomasCrouzet/homelab-evidence-mcp/cmd/homelab-evidence-mcp@v0.3.0
 ```
 
 `@latest` resolves to the newest published module tag. It does not install the
@@ -25,7 +24,7 @@ default branch.
 ## Default branch
 
 `main` contains the release and later documentation updates. The source version
-reports `0.2.1`.
+reports `0.3.0`.
 
 A development build of `main` is available from a clone:
 
@@ -41,9 +40,10 @@ checksums or provenance attestations.
 
 ## Feature availability
 
-| Capability | v0.1.3 | v0.2.1 |
+| Capability | v0.1.3 | v0.3.0 |
 | --- | --- | --- |
 | Seven MCP tools over stdio | Yes | Yes |
+| Apple-signed and notarized macOS binaries | No | Yes |
 | `--doctor` and `--doctor --json` | No | Yes |
 | Typed output schemas | No | Yes |
 | Compact `incident_context` | No | Yes |
