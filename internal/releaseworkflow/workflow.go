@@ -51,6 +51,7 @@ type Job struct {
 
 // Step is one step of a job.
 type Step struct {
+	ID   string            `yaml:"id"`
 	Name string            `yaml:"name"`
 	Uses string            `yaml:"uses"`
 	Run  string            `yaml:"run"`

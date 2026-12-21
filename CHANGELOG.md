@@ -4,6 +4,22 @@ This file records project changes. Its format uses
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Use MCP Go SDK 1.9.1, `jsonschema-go` 0.4.4, and `golang.org/x/sys` 0.51.0.
+- Run the Dependabot auto-merge workflow on `pull_request`. GitHub blocks
+  `pull_request_target` on public repositories, so each earlier run failed at
+  startup. A 0.x minor update and a pre-release update now need a manual merge.
+  The workflow examines each dependency of a grouped update. One refused
+  dependency keeps the full group manual.
+
+### Security
+
+- Require Go 1.26.12 or later. It corrects GO-2026-7049, GO-2026-7051, and
+  GO-2026-7052 in the standard library `net/http` packages.
+
 ## [0.3.0] - 2026-11-30
 
 This is the first release with Apple-signed and notarized macOS binaries. The
