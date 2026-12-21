@@ -77,6 +77,8 @@ This file records project changes. Its format uses
 - Change `go run ./demo`: it builds the real binary and calls it over stdio with
   four local fixtures. It no longer shows Beszel, ntfy, `search_logs`, or a failed
   source.
+- Count the redactions of a Docker or Beszel state and of a Docker name for each
+  place that shows the text. `redactions_applied` can thus be higher than before.
 - Trim a large response to the byte budget in few passes. The retained items do
   not change.
 - Use MCP Go SDK 1.9.1, `jsonschema-go` 0.4.4, and `golang.org/x/sys` 0.51.0.
