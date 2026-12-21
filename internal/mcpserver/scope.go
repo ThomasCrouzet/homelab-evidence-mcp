@@ -402,15 +402,10 @@ func finalizeScopeResponse(bundle *evidence.Bundle, members []*scopeMember, orig
 		if finalizeIncidentByteSize(bundle) <= bundle.ByteBudget {
 			return nil
 		}
-		excess, freed := bundle.ByteSize-bundle.ByteBudget, 0
-		for freed <= excess/2 {
-			item, ok := dropWidestMemberItem(bundle)
-			if !ok {
-				break
-			}
-			freed += wireSize(item) - wireOverhead
-		}
-		if freed == 0 && !dropSourceOutcome(bundle) {
+		dropped := dropForExcess(bundle.ByteSize-bundle.ByteBudget, func() (evidence.Item, bool) {
+			return dropWidestMemberItem(bundle)
+		})
+		if dropped == 0 && !dropSourceOutcome(bundle) {
 			return fmt.Errorf("response budget %d bytes cannot hold the member metadata (%d bytes)", bundle.ByteBudget, bundle.ByteSize)
 		}
 		bundle.ByteBudgetTruncated = true
