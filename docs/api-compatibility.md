@@ -154,7 +154,8 @@ The Healthchecks adapter has this behavior:
   `failed_crons` call. A sliding request budget of
   `limits.max_source_requests_per_minute` (default 100) bounds each source.
   `limits.max_concurrent_source_requests` (default 4) bounds the in-flight
-  requests of each source and adds the reason `source_concurrency_limited`.
+  requests of each source. A source `retry` block is opt-in and adds the
+  reasons `source_concurrency_limited` and `retry_exhausted`.
   An exhausted budget gives `request_budget_exceeded` with partial evidence.
   A budget rejection before the checks-list request reports
   `request_budget_exceeded` with `status: error` and makes no upstream request.

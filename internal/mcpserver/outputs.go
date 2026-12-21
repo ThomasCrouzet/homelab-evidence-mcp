@@ -149,7 +149,7 @@ func applyStatusEnum(schema *jsonschema.Schema) {
 				"missing_identity", "omitted_checks", "ambiguous_binding",
 				"outside_registry_scope", "retention_limited",
 				"status_filter_no_match", "identity_unverified", "request_budget_exceeded",
-				"source_concurrency_limited",
+				"source_concurrency_limited", "retry_exhausted",
 				"no_bound_sources", "mixed_page_age", "pagination_overlap",
 				"pagination_unverified")
 		case "cache_state":

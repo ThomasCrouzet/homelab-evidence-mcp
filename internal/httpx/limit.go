@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +20,14 @@ var ErrRateLimitExceeded = errors.New("source request rate limit exceeded")
 // nothing upstream.
 var ErrConcurrencyLimitExceeded = errors.New("source concurrency limit reached")
 
+// ErrRetryPolicyExhausted reports that an opt-in retry policy used every attempt or
+// the whole retry time budget without a usable response.
+var ErrRetryPolicyExhausted = errors.New("source retry policy exhausted")
+
+// maxRetryAfterSeconds bounds a Retry-After wait before the retry policy caps
+// it. It stops an oversized value from overflowing a duration.
+const maxRetryAfterSeconds = 3600
+
 // SourceLimits bounds real upstream requests for one source. A cache hit and a
 // coalesced wait use no slot.
 type SourceLimits struct {
@@ -27,10 +37,43 @@ type SourceLimits struct {
 	// MaxInFlight bounds concurrent upstream requests for the source. Zero
 	// removes the concurrency ceiling.
 	MaxInFlight int
+	// Retry is off when MaxAttempts is smaller than 2.
+	Retry RetryPolicy
 }
 
-// sourceLimiter holds the rate window and the in-flight counter of one source
-// credential. Each source has an independent limiter, so a
+// RetryPolicy bounds opt-in retries of transient GET failures. Every attempt
+// counts toward the source rate and in-flight limits.
+type RetryPolicy struct {
+	// MaxAttempts is the total attempt count, including the first request.
+	MaxAttempts int
+	// BaseDelay is the first backoff step. Later steps double it.
+	BaseDelay time.Duration
+	// MaxDelay caps one backoff step, a Retry-After wait, and the jitter sum.
+	MaxDelay time.Duration
+	// TotalTimeout bounds the elapsed time across all attempts. Zero leaves
+	// the caller deadline as the only bound.
+	TotalTimeout time.Duration
+}
+
+// Enabled reports whether the policy allows more than one attempt.
+func (p RetryPolicy) Enabled() bool { return p.MaxAttempts > 1 }
+
+// withDefaults fills the fallback values for an enabled policy.
+func (p RetryPolicy) withDefaults() RetryPolicy {
+	if p.BaseDelay <= 0 {
+		p.BaseDelay = 200 * time.Millisecond
+	}
+	if p.MaxDelay < p.BaseDelay {
+		p.MaxDelay = 2 * time.Second
+		if p.MaxDelay < p.BaseDelay {
+			p.MaxDelay = p.BaseDelay
+		}
+	}
+	return p
+}
+
+// sourceLimiter holds the rate window, the in-flight counter and the retry
+// policy of one source credential. Each source has an independent limiter, so a
 // saturated source cannot hold a slot that another source needs.
 type sourceLimiter struct {
 	mu       sync.Mutex
@@ -41,6 +84,7 @@ type sourceLimiter struct {
 }
 
 func newSourceLimiter(limits SourceLimits) *sourceLimiter {
+	limits.Retry = limits.Retry.withDefaults()
 	l := &sourceLimiter{limits: limits}
 	if limits.MaxInFlight > 0 {
 		l.sem = make(chan struct{}, limits.MaxInFlight)
@@ -101,6 +145,8 @@ func (l *sourceLimiter) pruneLocked(now time.Time) {
 	l.recent = kept
 }
 
+func (l *sourceLimiter) retryPolicy() RetryPolicy { return l.limits.Retry }
+
 func (l *sourceLimiter) usage() (inFlight, admitted int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -116,7 +162,7 @@ type SourceUsage struct {
 	MaxRequestsPerMinute int `json:"max_requests_per_minute"`
 }
 
-// SetSourceLimits sets the rate and concurrency limits of one
+// SetSourceLimits sets the rate, concurrency and retry limits of one
 // destination. Call it at startup, after RegisterDestination. A later call
 // gives the destination a new empty window and in-flight counter.
 func (c *LockedClient) SetSourceLimits(destName string, limits SourceLimits) error {
@@ -191,4 +237,136 @@ func (c *LockedClient) SourceUsage(destName string) SourceUsage {
 		usage.AdmittedInWindow += admitted
 	}
 	return usage
+}
+
+// retryableStatus reports the status codes that a retry policy may repeat. It
+// never includes 401, 403, or a permanent client error.
+func retryableStatus(code int) bool {
+	switch code {
+	case http.StatusRequestTimeout, http.StatusTooManyRequests,
+		http.StatusInternalServerError, http.StatusBadGateway,
+		http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	}
+	return false
+}
+
+// transientNetError reports a network failure that a retry can repeat. A caller
+// deadline, a canceled context, and a rejected redirect are not transient.
+func transientNetError(ctx context.Context, err error) bool {
+	if err == nil || ctx.Err() != nil {
+		return false
+	}
+	if errors.Is(err, errRedirectsDisabled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	var netErr interface{ Timeout() bool }
+	if errors.As(err, &netErr) {
+		return true
+	}
+	message := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(message, "connection reset"),
+		strings.Contains(message, "connection refused"),
+		strings.Contains(message, "broken pipe"),
+		strings.Contains(message, "unexpected eof"),
+		strings.Contains(message, "server closed idle connection"):
+		return true
+	}
+	return false
+}
+
+// retryDelay gives the wait before the next attempt. It applies exponential
+// backoff, jitter, a Retry-After floor capped by MaxDelay, and the total time
+// budget. A false result means the wait would pass the budget.
+func (c *LockedClient) retryDelay(policy RetryPolicy, attempt int, header http.Header, deadline time.Time) (time.Duration, bool) {
+	base := policy.BaseDelay
+	if base <= 0 {
+		base = 200 * time.Millisecond
+	}
+	limit := policy.MaxDelay
+	if limit < base {
+		limit = base
+	}
+	step := base
+	for index := 1; index < attempt; index++ {
+		if step >= limit {
+			step = limit
+			break
+		}
+		step *= 2
+	}
+	if step > limit {
+		step = limit
+	}
+	// Full jitter in the range from half the step to the whole step, so retries
+	// from different sources do not align.
+	fraction := c.jitterFraction()
+	if fraction < 0 {
+		fraction = 0
+	}
+	if fraction >= 1 {
+		fraction = 0.999999
+	}
+	delay := time.Duration(float64(step) * (0.5 + 0.5*fraction))
+	if delay <= 0 {
+		delay = step / 2
+	}
+	if wait, ok := parseRetryAfter(header, c.clock()); ok {
+		if wait > limit {
+			wait = limit
+		}
+		if wait > delay {
+			delay = wait
+		}
+	}
+	if delay > limit {
+		delay = limit
+	}
+	if !deadline.IsZero() && !c.clock().Add(delay).Before(deadline) {
+		return 0, false
+	}
+	return delay, true
+}
+
+// parseRetryAfter reads one Retry-After value in delta-seconds or HTTP-date
+// form. An unusable value is absent.
+func parseRetryAfter(header http.Header, now time.Time) (time.Duration, bool) {
+	if header == nil {
+		return 0, false
+	}
+	values := header.Values("Retry-After")
+	if len(values) != 1 {
+		return 0, false
+	}
+	raw := strings.TrimSpace(values[0])
+	if raw == "" {
+		return 0, false
+	}
+	if seconds, err := strconv.ParseInt(raw, 10, 64); err == nil {
+		if seconds < 0 || seconds > maxRetryAfterSeconds {
+			return 0, false
+		}
+		return time.Duration(seconds) * time.Second, true
+	}
+	at, err := http.ParseTime(raw)
+	if err != nil {
+		return 0, false
+	}
+	wait := at.Sub(now)
+	if wait < 0 {
+		return 0, true
+	}
+	if wait > maxRetryAfterSeconds*time.Second {
+		return 0, false
+	}
+	return wait, true
+}
+
+// retryExhausted marks the end of a retry policy. It keeps the final cause.
+func retryExhausted(attempts int, last error) error {
+	if last == nil {
+		return fmt.Errorf("%w after %d attempts", ErrRetryPolicyExhausted, attempts)
+	}
+	return fmt.Errorf("%w after %d attempts: %w", ErrRetryPolicyExhausted, attempts, last)
 }

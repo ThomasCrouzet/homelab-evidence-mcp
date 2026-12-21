@@ -633,6 +633,9 @@ func reasonForError(err error) string {
 	if errors.Is(err, httpx.ErrConcurrencyLimitExceeded) {
 		return "source_concurrency_limited"
 	}
+	if errors.Is(err, httpx.ErrRetryPolicyExhausted) {
+		return "retry_exhausted"
+	}
 	if err == nil {
 		return "upstream_error"
 	}

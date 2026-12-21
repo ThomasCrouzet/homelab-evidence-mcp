@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"gopkg.in/yaml.v3"
@@ -84,6 +85,68 @@ func TestParse_PerSourceConcurrencyEffectiveLimit(t *testing.T) {
 			if src.MaxConcurrentRequests != tc.wantFlight {
 				t.Fatalf("effective in flight=%d, want %d", src.MaxConcurrentRequests, tc.wantFlight)
 			}
+			if src.Retry.Enabled() {
+				t.Fatalf("retries are enabled without a retry block: %+v", src.Retry)
+			}
+		})
+	}
+}
+
+// TestParse_RetryPolicy proves the retry bounds, the defaults, and the off
+// default.
+func TestParse_RetryPolicy(t *testing.T) {
+	source := `    retry:
+      max_attempts: 3
+      base_delay: 50ms
+      max_delay: 400ms
+      total_timeout: 1500ms`
+	cfg, err := Parse(sourceLimitConfig("", source))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	policy := cfg.Sources["gatus"].Retry
+	if !policy.Enabled() || policy.MaxAttempts != 3 {
+		t.Fatalf("policy=%+v, want three attempts", policy)
+	}
+	if policy.BaseDelay != 50*time.Millisecond || policy.MaxDelay != 400*time.Millisecond {
+		t.Fatalf("policy=%+v, want the configured delays", policy)
+	}
+	if policy.TotalTimeout != 1500*time.Millisecond {
+		t.Fatalf("policy=%+v, want the configured total time", policy)
+	}
+
+	defaults, err := Parse(sourceLimitConfig("", "    retry:\n      max_attempts: 2"))
+	if err != nil {
+		t.Fatalf("Parse defaults: %v", err)
+	}
+	got := defaults.Sources["gatus"].Retry
+	if got.BaseDelay != defaultRetryBaseDelay || got.MaxDelay != defaultRetryMaxDelay || got.TotalTimeout != defaultRetryTotalTimeout {
+		t.Fatalf("defaults=%+v, want the documented retry defaults", got)
+	}
+}
+
+// TestParse_RetryPolicyRejectsUnboundedValues proves the policy stays bounded.
+func TestParse_RetryPolicyRejectsUnboundedValues(t *testing.T) {
+	cases := []struct {
+		name  string
+		block string
+		field string
+	}{
+		{name: "one attempt", block: "    retry:\n      max_attempts: 1", field: "sources.gatus.retry.max_attempts"},
+		{name: "too many attempts", block: "    retry:\n      max_attempts: 9", field: "max_attempts"},
+		{name: "slow base", block: "    retry:\n      max_attempts: 2\n      base_delay: 30s", field: "base_delay"},
+		{name: "slow total", block: "    retry:\n      max_attempts: 2\n      total_timeout: 5m", field: "total_timeout"},
+		{name: "delay below base", block: "    retry:\n      max_attempts: 2\n      base_delay: 1s\n      max_delay: 100ms", field: "max_delay"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Parse(sourceLimitConfig("", tc.block))
+			if err == nil {
+				t.Fatalf("Parse accepted %q", tc.block)
+			}
+			if !strings.Contains(err.Error(), tc.field) {
+				t.Fatalf("error %q does not name %s", err, tc.field)
+			}
 		})
 	}
 }
@@ -123,6 +186,7 @@ func TestConfigSchema_SourceLimitFields(t *testing.T) {
 		{limits: "  max_concurrent_source_requests: 4"},
 		{source: "    max_requests_per_minute: 7"},
 		{source: "    max_concurrent_requests: 3"},
+		{source: "    retry:\n      max_attempts: 3\n      base_delay: 50ms\n      max_delay: 400ms\n      total_timeout: 1500ms"},
 	}
 	for _, tc := range accepted {
 		if err := validate(tc.limits, tc.source); err != nil {
@@ -133,6 +197,8 @@ func TestConfigSchema_SourceLimitFields(t *testing.T) {
 		{limits: "  max_concurrent_source_requests: 65"},
 		{source: "    max_requests_per_minute: 1001"},
 		{source: "    max_concurrent_requests: 65"},
+		{source: "    retry:\n      max_attempts: 1"},
+		{source: "    retry:\n      max_attempts: 6"},
 	}
 	for _, tc := range rejected {
 		if err := validate(tc.limits, tc.source); err == nil {

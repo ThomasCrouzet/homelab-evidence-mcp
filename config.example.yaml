@@ -62,6 +62,13 @@ sources:
     # Optional per-source limit overrides. A value of 0 inherits the global limit.
     # max_requests_per_minute: 60
     # max_concurrent_requests: 2
+    # Optional retries for transient GET failures. Retries are disabled without
+    # this block. Every attempt counts toward the source limits.
+    # retry:
+    #   max_attempts: 3
+    #   base_delay: 200ms
+    #   max_delay: 1500ms
+    #   total_timeout: 2s
     # Use optional static headers without secrets.
     # headers:
     #   X-Scope-OrgID: lab

@@ -253,6 +253,40 @@
             "minimum": 0,
             "maximum": 64,
             "description": "Override limits.max_concurrent_source_requests for this source. A value of 0 inherits the global limit."
+          },
+          "retry": {
+            "type": "object",
+            "required": [
+              "max_attempts"
+            ],
+            "additionalProperties": false,
+            "description": "Repeat a transient GET failure. Retries are disabled when this block is absent. Every attempt counts toward the source rate and concurrency limits.",
+            "properties": {
+              "max_attempts": {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 5,
+                "description": "Total attempts, including the first request. Values 2 through 5 are accepted."
+              },
+              "base_delay": {
+                "type": "string",
+                "pattern": "^[0-9]+(ms|s)$",
+                "default": "200ms",
+                "description": "Wait before the second attempt. Each later wait doubles, with jitter. Use 10ms through 5s. The default is 200ms."
+              },
+              "max_delay": {
+                "type": "string",
+                "pattern": "^[0-9]+(ms|s)$",
+                "default": "1500ms",
+                "description": "Cap one wait, and cap a Retry-After value. Use 10ms through 30s and at least base_delay. The default is 1500ms."
+              },
+              "total_timeout": {
+                "type": "string",
+                "pattern": "^[0-9]+(ms|s)$",
+                "default": "2s",
+                "description": "Bound the elapsed time across all attempts. Use 100ms through 30s. The default is 2s. The source timeout also bounds the read."
+              }
+            }
           }
         },
         "allOf": [

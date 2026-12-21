@@ -298,6 +298,10 @@ Set only one of `token_env` and `token_file` per source.
   upstream GET requests only. A warm source cache hit and a coalesced wait
   send no request and consume no slot. See
   [docs/source-limits.md](docs/source-limits.md).
+- **Source retries:** a source `retry` block repeats a transient GET failure.
+  Retries are disabled by default. `max_attempts` accepts `2` through `5`.
+  Every attempt counts toward the source rate and concurrency limits. See
+  [docs/source-limits.md](docs/source-limits.md).
 - **Caches:** `limits.source_cache_ttl` defaults to `15s`; `0` disables the
   source response cache. `limits.source_cache_max_bytes` defaults to 32 MiB.
   Every source response cache in one server process shares this budget. A

@@ -41,6 +41,11 @@ const (
 	// source when limits.max_concurrent_source_requests is absent.
 	defaultSourceInFlight = 4
 	maxSourceInFlight     = 64
+	// The retry defaults apply to an enabled source retry block.
+	defaultRetryBaseDelay    = 200 * time.Millisecond
+	defaultRetryMaxDelay     = 1500 * time.Millisecond
+	defaultRetryTotalTimeout = 2 * time.Second
+	maxRetryAttempts         = 5
 )
 
 // Config contains the runtime configuration after validation.
@@ -84,11 +89,29 @@ type Limits struct {
 	WarnEmptyBindings           bool
 }
 
+// RetryPolicy bounds opt-in retries of transient GET failures for one source.
+// Retries are off when MaxAttempts is smaller than 2.
+type RetryPolicy struct {
+	MaxAttempts  int
+	BaseDelay    time.Duration
+	MaxDelay     time.Duration
+	TotalTimeout time.Duration
+}
+
+// Enabled reports whether the policy allows more than one attempt.
+func (p RetryPolicy) Enabled() bool { return p.MaxAttempts > 1 }
+
 // HTTPXLimits converts the effective source limits into the HTTP client form.
 func (s Source) HTTPLimits() httpx.SourceLimits {
 	return httpx.SourceLimits{
 		MaxRequestsPerMinute: s.MaxRequestsPerMinute,
 		MaxInFlight:          s.MaxConcurrentRequests,
+		Retry: httpx.RetryPolicy{
+			MaxAttempts:  s.Retry.MaxAttempts,
+			BaseDelay:    s.Retry.BaseDelay,
+			MaxDelay:     s.Retry.MaxDelay,
+			TotalTimeout: s.Retry.TotalTimeout,
+		},
 	}
 }
 
@@ -116,6 +139,9 @@ type Source struct {
 	// MaxConcurrentRequests bounds the in-flight upstream requests of this
 	// source. The value is always the effective one.
 	MaxConcurrentRequests int
+	// Retry is the opt-in retry policy of this source. MaxAttempts smaller than
+	// 2 deactivates retries.
+	Retry RetryPolicy
 	// CAFile adds trust only for this source. It replaces the global pool.
 	CAFile string
 	// AllowedCIDRs limits dial-time resolved addresses for this source.
@@ -227,6 +253,14 @@ type fileLimits struct {
 	WarnEmptyBindings          *bool  `yaml:"warn_empty_bindings"`
 }
 
+// fileRetry holds the opt-in retry policy of one source.
+type fileRetry struct {
+	MaxAttempts  int    `yaml:"max_attempts"`
+	BaseDelay    string `yaml:"base_delay"`
+	MaxDelay     string `yaml:"max_delay"`
+	TotalTimeout string `yaml:"total_timeout"`
+}
+
 type fileAudit struct {
 	File     string `yaml:"file"`
 	MaxBytes int    `yaml:"max_bytes"`
@@ -249,6 +283,7 @@ type fileSource struct {
 	Headers               map[string]string `yaml:"headers"`
 	MaxRequestsPerMinute  int               `yaml:"max_requests_per_minute"`
 	MaxConcurrentRequests int               `yaml:"max_concurrent_requests"`
+	Retry                 *fileRetry        `yaml:"retry"`
 }
 
 type fileService struct {
@@ -822,6 +857,8 @@ func parseSource(name string, fs fileSource) (Source, ValidationErrors) {
 		})
 		inFlight = 0
 	}
+	retry, retryErrs := parseRetry("sources."+name+".retry", fs.Retry)
+	errs = append(errs, retryErrs...)
 	headerNames := make([]string, 0, len(fs.Headers))
 	for headerName := range fs.Headers {
 		headerNames = append(headerNames, headerName)
@@ -906,6 +943,7 @@ func parseSource(name string, fs fileSource) (Source, ValidationErrors) {
 		APIVersion:            apiVersion,
 		MaxRequestsPerMinute:  perMinute,
 		MaxConcurrentRequests: inFlight,
+		Retry:                 retry,
 		CAFile:                strings.TrimSpace(fs.CAFile),
 		AllowedCIDRs:          allowedCIDRs,
 		TokenEnv:              fs.TokenEnv,
@@ -913,6 +951,60 @@ func parseSource(name string, fs fileSource) (Source, ValidationErrors) {
 		TokenHeader:           th,
 		Headers:               fs.Headers,
 	}, nil
+}
+
+// parseRetry reads the opt-in retry block of one source. A missing block
+// deactivates retries.
+func parseRetry(path string, f *fileRetry) (RetryPolicy, ValidationErrors) {
+	if f == nil {
+		return RetryPolicy{}, nil
+	}
+	var errs ValidationErrors
+	policy := RetryPolicy{
+		MaxAttempts:  f.MaxAttempts,
+		BaseDelay:    defaultRetryBaseDelay,
+		MaxDelay:     defaultRetryMaxDelay,
+		TotalTimeout: defaultRetryTotalTimeout,
+	}
+	if f.MaxAttempts < 2 || f.MaxAttempts > maxRetryAttempts {
+		errs = append(errs, ValidationError{
+			path + ".max_attempts",
+			fmt.Sprintf("must be between 2 and %d", maxRetryAttempts),
+		})
+	}
+	if message := parseBoundedDuration(f.BaseDelay, &policy.BaseDelay, 10*time.Millisecond, 5*time.Second); message != "" {
+		errs = append(errs, ValidationError{path + ".base_delay", message})
+	}
+	if message := parseBoundedDuration(f.MaxDelay, &policy.MaxDelay, 10*time.Millisecond, 30*time.Second); message != "" {
+		errs = append(errs, ValidationError{path + ".max_delay", message})
+	}
+	if message := parseBoundedDuration(f.TotalTimeout, &policy.TotalTimeout, 100*time.Millisecond, 30*time.Second); message != "" {
+		errs = append(errs, ValidationError{path + ".total_timeout", message})
+	}
+	if policy.MaxDelay < policy.BaseDelay {
+		errs = append(errs, ValidationError{path + ".max_delay", "must be >= base_delay"})
+	}
+	if policy.TotalTimeout < policy.BaseDelay {
+		errs = append(errs, ValidationError{path + ".total_timeout", "must be >= base_delay"})
+	}
+	return policy, errs
+}
+
+// parseBoundedDuration reads one optional duration. A blank value keeps the
+// default. It returns a message for a rejected value.
+func parseBoundedDuration(raw string, dest *time.Duration, min, max time.Duration) string {
+	if raw == "" {
+		return ""
+	}
+	value, err := time.ParseDuration(raw)
+	if err != nil {
+		return "invalid duration"
+	}
+	if value < min || value > max {
+		return fmt.Sprintf("must be between %s and %s", min, max)
+	}
+	*dest = value
+	return ""
 }
 
 func parseService(path string, f fileService, sources map[string]Source) (Service, ValidationErrors) {

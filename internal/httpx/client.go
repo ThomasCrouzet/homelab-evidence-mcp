@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	mathrand "math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
@@ -96,6 +97,8 @@ type LockedClient struct {
 	limitsMu     sync.Mutex
 	limits       map[string]SourceLimits
 	limiters     map[string]*sourceLimiter
+	jitter       func() float64
+	wait         func(ctx context.Context, delay time.Duration) error
 	hits         atomic.Uint64
 	misses       atomic.Uint64
 	coalesced    atomic.Uint64
@@ -129,6 +132,12 @@ type Options struct {
 	// Now supplies the clock for snapshot collection times and for the sliding
 	// request window. Nil uses time.Now.
 	Now func() time.Time
+	// Jitter supplies a fraction in [0,1) for retry backoff. Nil uses
+	// math/rand/v2. Tests set it to a fixed value.
+	Jitter func() float64
+	// Wait supplies the retry sleep. Nil uses a timer. A test sets it to a
+	// function that advances its own clock instead of sleeping.
+	Wait func(ctx context.Context, delay time.Duration) error
 	// AllowedCIDRs limits every dial to an address in one of these networks.
 	// An empty slice keeps the normal resolver and dial behavior.
 	AllowedCIDRs []*net.IPNet
@@ -209,6 +218,8 @@ func NewLockedClient(opts Options) *LockedClient {
 		maxBody:      opts.MaxBody,
 		userAgent:    opts.UserAgent,
 		cacheTTL:     opts.CacheTTL,
+		jitter:       opts.Jitter,
+		wait:         opts.Wait,
 		now:          opts.Now,
 		cache:        make(map[string]cacheEntry),
 		flights:      make(map[string]*flight),
@@ -511,48 +522,105 @@ func (c *LockedClient) fetch(ctx context.Context, destName string, full *url.URL
 		req.Header.Set(canonical, v)
 	}
 
-	// One attempt per read. Every real request spends one in-flight slot and
-	// one rate slot of its own source.
 	limiter := c.limiterFor(destName, headers)
-	release, err := limiter.acquire(ctx, c.clock())
-	if err != nil {
-		return nil, nil, err
+	policy := RetryPolicy{}
+	if limiter != nil {
+		policy = limiter.retryPolicy()
 	}
-	resp, body, attemptErr := c.attempt(ctx, destName, req, admitter)
-	release()
-	if attemptErr != nil {
-		return nil, nil, attemptErr
-	}
-	// One collection time describes this snapshot for the direct response and
-	// every later cache hit. The header is internal and set after remote
-	// headers are removed. CollectionTime reads it in both paths.
-	collectedAt := c.clock()
-	info.recordMissTime(collectedAt)
-	resp.Header.Set(cacheTimeHeader, collectedAt.Format(time.RFC3339Nano))
-	if c.cacheTTL > 0 && resp.StatusCode == http.StatusOK {
-		if lifetime, storable := sourceCacheLifetime(resp.Header, c.cacheTTL); storable && lifetime > 0 {
-			c.cachePutWithTTL(cacheKey, resp.StatusCode, body, collectedAt, lifetime, headerFlag(resp.Header, UpstreamTruncatedHeader))
+	attempts := 1
+	var deadline time.Time
+	if policy.Enabled() {
+		attempts = policy.MaxAttempts
+		if policy.TotalTimeout > 0 {
+			deadline = c.clock().Add(policy.TotalTimeout)
 		}
 	}
-	return resp, body, nil
+
+	var lastErr error
+	for attempt := 1; attempt <= attempts; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		if attempt > 1 && !deadline.IsZero() && !c.clock().Before(deadline) {
+			return nil, nil, retryExhausted(attempt-1, lastErr)
+		}
+		// Every attempt spends one in-flight slot and one rate slot of its own
+		// source, so a retry cannot exceed the source budget.
+		release, err := limiter.acquire(ctx, c.clock())
+		if err != nil {
+			return nil, nil, err
+		}
+		resp, body, transient, attemptErr := c.attempt(ctx, destName, req, admitter)
+		release()
+		if attemptErr != nil {
+			lastErr = attemptErr
+			if !transient {
+				return nil, nil, attemptErr
+			}
+			if attempt >= attempts {
+				if policy.Enabled() {
+					return nil, nil, retryExhausted(attempt, attemptErr)
+				}
+				return nil, nil, attemptErr
+			}
+			delay, ok := c.retryDelay(policy, attempt, nil, deadline)
+			if !ok {
+				return nil, nil, retryExhausted(attempt, attemptErr)
+			}
+			if err := c.waitFor(ctx, delay); err != nil {
+				return nil, nil, err
+			}
+			continue
+		}
+		if retryableStatus(resp.StatusCode) {
+			lastErr = fmt.Errorf("upstream status %d", resp.StatusCode)
+			if attempt < attempts {
+				if delay, ok := c.retryDelay(policy, attempt, resp.Header, deadline); ok {
+					if err := c.waitFor(ctx, delay); err != nil {
+						return nil, nil, err
+					}
+					continue
+				}
+			}
+			if policy.Enabled() {
+				// An exhausted policy is a partial failure with a stable
+				// reason. Without a policy the adapter keeps the response.
+				return nil, nil, retryExhausted(attempt, lastErr)
+			}
+		}
+		// One collection time describes this snapshot for the direct response
+		// and every later cache hit. The header is internal and set after
+		// remote headers are removed. CollectionTime reads it in both paths.
+		collectedAt := c.clock()
+		info.recordMissTime(collectedAt)
+		resp.Header.Set(cacheTimeHeader, collectedAt.Format(time.RFC3339Nano))
+		if c.cacheTTL > 0 && resp.StatusCode == http.StatusOK {
+			if lifetime, storable := sourceCacheLifetime(resp.Header, c.cacheTTL); storable && lifetime > 0 {
+				c.cachePutWithTTL(cacheKey, resp.StatusCode, body, collectedAt, lifetime, headerFlag(resp.Header, UpstreamTruncatedHeader))
+			}
+		}
+		return resp, body, nil
+	}
+	return nil, nil, retryExhausted(attempts, lastErr)
 }
 
 // attempt performs one admitted upstream request and reads the response body.
-func (c *LockedClient) attempt(ctx context.Context, destName string, req *http.Request, admitter Admitter) (*http.Response, []byte, error) {
+// It reports a transient transport failure so the retry policy can decide.
+func (c *LockedClient) attempt(ctx context.Context, destName string, req *http.Request, admitter Admitter) (*http.Response, []byte, bool, error) {
 	if admitter != nil {
 		// This boundary is after the cache and coalescing decisions and directly
 		// before the network request, so a warm hit and a coalesced wait do not
 		// spend a quota slot. A canceled caller sends nothing.
 		if err := ctx.Err(); err != nil {
-			return nil, nil, err
+			return nil, nil, false, err
 		}
 		if err := admitter.Admit(ctx); err != nil {
-			return nil, nil, err
+			return nil, nil, false, err
 		}
 	}
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return nil, nil, sanitizeNetErr(err, destName)
+		return nil, nil, transientNetError(ctx, err), sanitizeNetErr(err, destName)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	// A remote server cannot set cache metadata.
@@ -561,29 +629,56 @@ func (c *LockedClient) attempt(ctx context.Context, destName string, req *http.R
 	limited := io.LimitReader(resp.Body, c.maxBody+1)
 	body, err := io.ReadAll(limited)
 	if err != nil {
-		return resp, nil, errors.New("response body read failed")
+		return resp, nil, false, errors.New("response body read failed")
 	}
 	if int64(len(body)) > c.maxBody {
-		return resp, body[:c.maxBody], fmt.Errorf("%w: %d bytes", ErrBodyTooLarge, c.maxBody)
+		return resp, body[:c.maxBody], false, fmt.Errorf("%w: %d bytes", ErrBodyTooLarge, c.maxBody)
 	}
 	if strings.EqualFold(strings.TrimSpace(resp.Header.Get("Content-Encoding")), "gzip") {
 		reader, err := gzip.NewReader(bytes.NewReader(body))
 		if err != nil {
-			return resp, nil, errors.New("response decompression failed")
+			return resp, nil, false, errors.New("response decompression failed")
 		}
 		decoded, readErr := io.ReadAll(io.LimitReader(reader, c.maxBody+1))
 		_ = reader.Close()
 		if readErr != nil {
-			return resp, nil, errors.New("response decompression failed")
+			return resp, nil, false, errors.New("response decompression failed")
 		}
 		if int64(len(decoded)) > c.maxBody {
-			return resp, nil, fmt.Errorf("%w: %d decompressed bytes", ErrBodyTooLarge, c.maxBody)
+			return resp, nil, false, fmt.Errorf("%w: %d decompressed bytes", ErrBodyTooLarge, c.maxBody)
 		}
 		body = decoded
 		resp.Header.Del("Content-Encoding")
 		resp.Header.Del("Content-Length")
 	}
-	return resp, body, nil
+	return resp, body, false, nil
+}
+
+// jitterFraction gives the backoff jitter value. Tests set a fixed source.
+func (c *LockedClient) jitterFraction() float64 {
+	if c.jitter != nil {
+		return c.jitter()
+	}
+	return mathrand.Float64()
+}
+
+// waitFor waits before the next attempt. Tests supply a Wait seam, so they do
+// not sleep and do not depend on host load.
+func (c *LockedClient) waitFor(ctx context.Context, delay time.Duration) error {
+	if delay <= 0 {
+		return ctx.Err()
+	}
+	if c.wait != nil {
+		return c.wait(ctx, delay)
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func addressAllowed(ip net.IP, allowed []*net.IPNet) bool {
