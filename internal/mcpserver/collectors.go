@@ -252,6 +252,9 @@ func (a *App) applyHCTransition(outcome *evidence.SourceOutcome, transition heal
 		case transition.Unauthorized > 0:
 			outcome.Reason = "authentication_failed"
 			outcome.Error = fmt.Sprintf("%d healthcheck history request(s) returned 401 or 403", transition.Unauthorized)
+		case transition.Exhausted > 0:
+			outcome.Reason = "retry_exhausted"
+			outcome.Error = fmt.Sprintf("%d healthcheck history request(s) ended the source retry policy", transition.Exhausted)
 		case transition.Failures > 0:
 			outcome.Reason = "partial_fetch"
 			outcome.Error = fmt.Sprintf("%d healthcheck history request(s) failed", transition.Failures)
@@ -317,7 +320,7 @@ func (a *App) collectRegisteredFailedCrons(ctx context.Context, start, end time.
 		bound[svc.Sources.Healthchecks.Source] = true
 	}
 	// Collect one checks inventory per source instance. Each fetch keeps the
-	// per-source deadline and one global source slot. The number of active
+	// per-source deadline and the per-source limits. The number of active
 	// workers is bounded, independent of the service count.
 	snapshots := map[string]healthchecks.Snapshot{}
 	inventoryFailure := map[string]evidence.SourceOutcome{}
@@ -598,7 +601,11 @@ func (a *App) sourceErrorOutcome(ctx, sourceCtx context.Context, sourceName stri
 	case errors.Is(sourceCtx.Err(), context.DeadlineExceeded) ||
 		errors.Is(ctx.Err(), context.DeadlineExceeded):
 		status = "timeout"
-		reason = "timeout"
+		// A read that found no free slot sent no request, so the reason names
+		// the local limit and not the source.
+		if !errors.Is(err, httpx.ErrConcurrencyLimitExceeded) {
+			reason = "timeout"
+		}
 	}
 	return evidence.SourceOutcome{
 		SourceName: sourceName,

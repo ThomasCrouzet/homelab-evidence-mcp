@@ -135,6 +135,9 @@ func (c *Client) fetchSystems(ctx context.Context, fallback time.Time) (fetchRes
 	for _, path := range paths {
 		if path == "/api/collections/systems/records" {
 			page, collectedAt, err := c.fetchPage(ctx, path, 1, beszelPageSize, fallback)
+			if httpx.LimitReached(err) {
+				return fetchResult{}, err
+			}
 			if err != nil {
 				lastErr = err
 				continue
@@ -147,6 +150,9 @@ func (c *Client) fetchSystems(ctx context.Context, fallback time.Time) (fetchRes
 		}
 		// LockedClient.Get closes the body before it gives the response.
 		resp, body, err := c.HTTP.Get(ctx, c.DestName, path, c.Headers) //nolint:bodyclose
+		if httpx.LimitReached(err) {
+			return fetchResult{}, err
+		}
 		if err != nil {
 			lastErr = err
 			continue

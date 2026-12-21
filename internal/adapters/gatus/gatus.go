@@ -211,6 +211,9 @@ func (c *Client) fetchAll(ctx context.Context, fallback time.Time) ([]endpointSt
 	for _, p := range paths {
 		// LockedClient.Get closes the body before it gives the response.
 		resp, body, err := c.HTTP.Get(ctx, c.DestName, p, c.Headers) //nolint:bodyclose
+		if httpx.LimitReached(err) {
+			return nil, time.Time{}, err
+		}
 		if err != nil {
 			lastErr = err
 			continue

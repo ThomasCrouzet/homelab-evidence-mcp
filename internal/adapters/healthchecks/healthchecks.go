@@ -68,6 +68,8 @@ type TransitionResult struct {
 	Unauthorized int
 	// Budget counts requests skipped by the shared per-source request limit.
 	Budget int
+	// Exhausted counts history requests that ended the source retry policy.
+	Exhausted int
 }
 
 type check struct {
@@ -362,6 +364,7 @@ func (c *Client) TransitionsFrom(ctx context.Context, snapshot Snapshot, service
 		unauthorized int
 		discarded    int
 		budget       int
+		exhausted    int
 		truncated    bool
 	}
 	history := make([]historyResult, len(matched))
@@ -384,6 +387,9 @@ func (c *Client) TransitionsFrom(ctx context.Context, snapshot Snapshot, service
 					entry.failures++
 					if errors.Is(err, httpx.ErrRateLimitExceeded) {
 						entry.budget++
+					}
+					if errors.Is(err, httpx.ErrRetryPolicyExhausted) {
+						entry.exhausted++
 					}
 					continue
 				}
@@ -450,6 +456,7 @@ func (c *Client) TransitionsFrom(ctx context.Context, snapshot Snapshot, service
 		result.Unauthorized += entry.unauthorized
 		result.Discarded += entry.discarded
 		result.Budget += entry.budget
+		result.Exhausted += entry.exhausted
 		result.Truncated = result.Truncated || entry.truncated
 		for _, item := range entry.items {
 			item.Order = len(result.Items)
@@ -468,6 +475,9 @@ func (c *Client) TransitionsFrom(ctx context.Context, snapshot Snapshot, service
 	if result.Requests > 0 && result.Failures+result.Unauthorized == result.Requests && len(result.Items) == 0 {
 		if result.Unauthorized > 0 {
 			return result, fmt.Errorf("healthchecks authentication failed")
+		}
+		if result.Exhausted > 0 {
+			return result, fmt.Errorf("healthchecks history requests failed: %w", httpx.ErrRetryPolicyExhausted)
 		}
 		return result, fmt.Errorf("healthchecks history requests failed")
 	}

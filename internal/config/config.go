@@ -38,8 +38,10 @@ const (
 	maxHeadersPerSource = 64
 	maxRedactRules      = 128
 	// defaultSourceInFlight bounds the concurrent upstream requests of one
-	// source when limits.max_concurrent_source_requests is absent.
-	defaultSourceInFlight = 4
+	// source when limits.max_concurrent_source_requests is absent. It equals
+	// the collection workers of one tool call, so a call does not queue behind
+	// its own reads.
+	defaultSourceInFlight = 8
 	maxSourceInFlight     = 64
 	// The retry defaults apply to an enabled source retry block.
 	defaultRetryBaseDelay    = 200 * time.Millisecond
@@ -101,7 +103,7 @@ type RetryPolicy struct {
 // Enabled reports whether the policy allows more than one attempt.
 func (p RetryPolicy) Enabled() bool { return p.MaxAttempts > 1 }
 
-// HTTPXLimits converts the effective source limits into the HTTP client form.
+// HTTPLimits converts the effective source limits into the HTTP client form.
 func (s Source) HTTPLimits() httpx.SourceLimits {
 	return httpx.SourceLimits{
 		MaxRequestsPerMinute: s.MaxRequestsPerMinute,

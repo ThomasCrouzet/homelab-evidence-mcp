@@ -43,9 +43,9 @@ func TestParse_PerSourceConcurrencyEffectiveLimit(t *testing.T) {
 		wantFlight int
 		field      string
 	}{
-		{name: "defaults", wantRate: 100, wantFlight: 4},
+		{name: "defaults", wantRate: 100, wantFlight: 8},
 		{name: "global default changed", limits: "  max_concurrent_source_requests: 2", wantRate: 100, wantFlight: 2},
-		{name: "source rate override", source: "    max_requests_per_minute: 7", wantRate: 7, wantFlight: 4},
+		{name: "source rate override", source: "    max_requests_per_minute: 7", wantRate: 7, wantFlight: 8},
 		{name: "source flight override", limits: "  max_concurrent_source_requests: 2", source: "    max_concurrent_requests: 3", wantRate: 100, wantFlight: 3},
 		{
 			name:   "source rate above range",

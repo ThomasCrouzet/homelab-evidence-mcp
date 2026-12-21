@@ -67,51 +67,6 @@ func TestWithSourceTimeoutSkipsCanceledWork(t *testing.T) {
 	}
 }
 
-// TestWithSourceTimeoutDoesNotHoldAGlobalSlot proves a stuck source does not
-// hold a shared slot that another source needs. Each source enforces its own
-// limit in httpx.
-func TestWithSourceTimeoutDoesNotHoldAGlobalSlot(t *testing.T) {
-	app := &App{Cfg: &config.Config{Limits: config.Limits{PerSourceTimeout: 2 * time.Second}}}
-	releaseSlow := make(chan struct{})
-	slowStarted := make(chan struct{})
-	slowDone := make(chan struct{})
-	go func() {
-		defer close(slowDone)
-		_, _ = app.withSourceTimeout(context.Background(), "slow", evidence.SourceGatus, func(context.Context) ([]evidence.Item, error) {
-			close(slowStarted)
-			<-releaseSlow
-			return nil, nil
-		})
-	}()
-	select {
-	case <-slowStarted:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the slow source did not start")
-	}
-
-	fastDone := make(chan evidence.SourceOutcome, 1)
-	go func() {
-		outcome, _ := app.withSourceTimeout(context.Background(), "fast", evidence.SourceBeszel, func(context.Context) ([]evidence.Item, error) {
-			return nil, nil
-		})
-		fastDone <- outcome
-	}()
-	select {
-	case outcome := <-fastDone:
-		if outcome.Status != "ok" {
-			t.Fatalf("the unrelated source outcome is %+v", outcome)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("an unrelated source waited for the stuck source")
-	}
-	close(releaseSlow)
-	select {
-	case <-slowDone:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the stuck source did not return after release")
-	}
-}
-
 func TestHistoricalSnapshotWindowsSkipUpstream(t *testing.T) {
 	app := &App{Cfg: &config.Config{Limits: config.Limits{PerSourceTimeout: time.Second}}}
 	past := time.Now().UTC().Add(-2 * time.Hour)

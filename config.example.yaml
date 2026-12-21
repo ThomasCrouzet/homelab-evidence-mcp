@@ -35,8 +35,8 @@ limits:
   # Use 1 through 1000. A value of 0 uses 100. A source can override it.
   max_source_requests_per_minute: 100
   # Concurrent upstream requests per source. Use 1 through 64.
-  # A value of 0 uses 4. A source can override it.
-  max_concurrent_source_requests: 4
+  # A value of 0 uses 8. A source can override it.
+  max_concurrent_source_requests: 8
   max_concurrent_tools: 8
   warn_empty_bindings: true
 
