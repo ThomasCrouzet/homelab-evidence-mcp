@@ -1,0 +1,15 @@
+{
+  "checks": [
+    {
+      "unique_key": "media-backup",
+      "name": "Media backup",
+      "slug": "media-backup",
+      "tags": "media cron",
+      "status": "down",
+      "grace": 300,
+      "last_ping": "2026-07-25T02:16:00Z",
+      "ping_url": "https://checks.example/ping/demo-ping-key-not-real",
+      "channels": "email"
+    }
+  ]
+}

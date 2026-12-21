@@ -43,6 +43,11 @@ then source identity. The random opaque `id` never decides the order of two
 items with equal time. When a limit keeps the newest items, the same rules
 decide the boundary. ntfy same-second messages keep the source receipt order.
 
+Snapshot sources have no event time, and the server reads them at the same
+time. Adjacent `collection_derived` items less than one second apart sort by
+source family and service, not by `observed_at`. Thus, two runs give the same
+order. This order is not evidence that one state came first.
+
 Before emission, the server cleans and redacts source identifiers, summaries,
 and text attributes. It uses size limits for these values. Numeric fields and
 closed vocabularies keep their structure. The server derives the Loki
@@ -189,6 +194,12 @@ Both fields describe the returned items. The server computes them again after a
 selection limit or the byte budget omits items, so they do not describe the
 order of an omitted item. The source outcome counters keep the omitted items.
 
+A host or dependency-group timeline can hold several reads of one source kind.
+The server then compares the items of different reads. Two `exact` times from
+one Gatus, Healthchecks, or ntfy instance have a certain order, because one clock
+dated them. Two Loki reads can have different clocks, because a client dates its
+lines.
+
 The marker changes no item order. The deterministic tie break stays: time,
 source family, service identity, stable source position, source identity, then
 id. Thus, an equal-time pair keeps a stable order and reports `approximate`.
@@ -215,7 +226,8 @@ A grouped response contains:
   `reason: no_bound_sources` and `complete: false`; it does not claim a
   successful investigation. `complete` keeps the same value for older clients.
   Every evidence tool keeps `complete` aligned with `source_complete`,
-  including `search_logs`.
+  including `search_logs`. The exception is a host or dependency-group scope:
+  its `complete` is also false when a response limit omitted evidence.
 - `delivery_complete` reports whether the response includes every retrieved
   item. It is false when item selection or the response byte budget omitted a
   retrieved item. A local delivery trim does not change `source_complete`,
@@ -263,7 +275,8 @@ Execution status and evidence coverage are separate:
   result on the selected endpoint with an unusable timestamp or an absent
   `success` field. An empty selected endpoint reports `empty_result` with an
   unknown state.
-- `cache_state` is `hit`, `miss`, `mixed`, or `disabled`.
+- `cache_state` is `hit`, `miss`, `mixed`, `coalesced`, or `disabled`.
+  `coalesced` means that the outcome shares the request of another read.
   `cache_age_seconds` gives the age of the oldest cached snapshot used. These
   fields do not change `observed_at`.
 - `timestamp_quality` gives the weakest timestamp quality of the items that the

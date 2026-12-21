@@ -169,6 +169,9 @@ type Bundle struct {
 	Warnings              []string  `json:"warnings,omitempty"`
 	FactualSummary        string    `json:"factual_summary,omitempty"`
 	RetrievedAt           time.Time `json:"retrieved_at"`
+	// Scope is set only for a host or dependency-group call. A service call
+	// leaves it empty, so its output does not change.
+	Scope *ScopeSummary `json:"scope,omitempty"`
 }
 
 // KeepNewest puts items in order and keeps the newest max entries.
@@ -182,9 +185,47 @@ func KeepNewest(items []Item, max int) ([]Item, bool) {
 	return items[len(items)-max:], true
 }
 
+// snapshotTieWindow is the gap below which two adjacent snapshot reads count as
+// one read. Concurrent reads start in a random order within this gap.
+const snapshotTieWindow = time.Second
+
 // SortItems puts evidence in order by time, source, stable source position,
 // source identity, and then id. An opaque id must not decide equal-time order.
+// Snapshot items with read times in one snapshotTieWindow use the source order,
+// because their read order depends on goroutine scheduling.
 func SortItems(items []Item) {
+	sortByTime(items)
+	for start := 0; start < len(items); {
+		end := start + 1
+		for end < len(items) && isSnapshotTie(items[end-1], items[end]) {
+			end++
+		}
+		sortSnapshotTie(items[start:end])
+		start = end
+	}
+}
+
+// isSnapshotTie reports two adjacent items that both carry the server read time
+// and that the server read at nearly the same time.
+func isSnapshotTie(a, b Item) bool {
+	first, _ := ItemTimeQuality(a)
+	second, _ := ItemTimeQuality(b)
+	return first == TimeQualityCollectionDerived && second == TimeQualityCollectionDerived &&
+		b.ObservedAt.Sub(a.ObservedAt) < snapshotTieWindow
+}
+
+// sortSnapshotTie orders tied snapshot items by source and service. Items of
+// one binding keep the order of sortByTime.
+func sortSnapshotTie(items []Item) {
+	sort.SliceStable(items, func(i, j int) bool {
+		if items[i].Source != items[j].Source {
+			return items[i].Source < items[j].Source
+		}
+		return items[i].ServiceID < items[j].ServiceID
+	})
+}
+
+func sortByTime(items []Item) {
 	sort.SliceStable(items, func(i, j int) bool {
 		a, b := items[i], items[j]
 		if !a.ObservedAt.Equal(b.ObservedAt) {

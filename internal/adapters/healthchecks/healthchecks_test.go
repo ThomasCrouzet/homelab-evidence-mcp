@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/evidence"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/httpx"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/redaction"
 )
@@ -658,5 +660,68 @@ func TestTransitions_BoundedParallelAndDeterministic(t *testing.T) {
 	}
 	if peak.Load() < 2 || peak.Load() > maxHistoryWorkers {
 		t.Fatalf("peak concurrency=%d, want 2..%d", peak.Load(), maxHistoryWorkers)
+	}
+}
+
+// This test detects an order of equal-time checks that follows the process-local
+// identity key or the order of the upstream list.
+func TestChecksKeepOneOrderAcrossRestarts(t *testing.T) {
+	names := []string{"alpha", "bravo", "charlie", "delta", "echo", "foxtrot"}
+	for run := range 5 {
+		checks := make([]map[string]any, 0, len(names))
+		for index := range names {
+			name := names[(index*5+run)%len(names)]
+			checks = append(checks, map[string]any{
+				"name": name, "slug": name, "tags": "nightly", "status": "down",
+				"unique_key": "key-" + name,
+			})
+		}
+		cli := setup(t, 200, map[string]any{"checks": checks})
+		filter := Filter{Tags: []string{"nightly"}}
+		at := cli.now()
+		reads := map[string]func() ([]evidence.Item, error){
+			"status": func() ([]evidence.Item, error) { return cli.Status(context.Background(), "backup", filter) },
+			"failed": func() ([]evidence.Item, error) {
+				return cli.FailedInWindow(context.Background(), "backup", filter, at.Add(-time.Hour), at)
+			},
+			"failed without a binding": func() ([]evidence.Item, error) {
+				return cli.FailedInWindow(context.Background(), "", Filter{}, at.Add(-time.Hour), at)
+			},
+		}
+		for read, fetch := range reads {
+			items, err := fetch()
+			if err != nil {
+				t.Fatal(err)
+			}
+			slices.Reverse(items)
+			evidence.SortItems(items)
+			got := make([]string, len(items))
+			for index, item := range items {
+				got[index], _ = item.Attributes["slug"].(string)
+			}
+			if !slices.Equal(got, names) {
+				t.Errorf("run %d, %s: order=%v, want %v", run, read, got, names)
+			}
+		}
+	}
+}
+
+// This test detects a read that sorts the checks of a snapshot in place.
+// Concurrent reads share the snapshot, so such a sort is a data race.
+func TestReadsKeepTheSharedSnapshotOrder(t *testing.T) {
+	cli := setup(t, 200, map[string]any{"checks": []map[string]any{
+		{"name": "bravo", "slug": "bravo", "status": "down", "unique_key": "key-b"},
+		{"name": "alpha", "slug": "alpha", "status": "down", "unique_key": "key-a"},
+	}})
+	snapshot, err := cli.Fetch(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := cli.now()
+	if _, err := cli.FailedInWindowFrom(snapshot, "", Filter{}, at.Add(-time.Hour), at); err != nil {
+		t.Fatal(err)
+	}
+	if first := snapshot.checks[0].Name; first != "bravo" {
+		t.Fatalf("first snapshot check=%q, want bravo", first)
 	}
 }

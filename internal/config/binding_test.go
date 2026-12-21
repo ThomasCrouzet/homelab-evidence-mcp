@@ -90,19 +90,19 @@ func TestBindingsAcceptStandardYAML(t *testing.T) {
 }
 
 // TestBindingErrorsKeepTextAndOrder pins the operator-facing errors: the line
-// of the document, the rejected key, and the kind order.
+// of the document, the position without the rejected key, and the kind order.
 func TestBindingErrorsKeepTextAndOrder(t *testing.T) {
 	service := "  - id: b\n    display_name: B\n    sources:\n"
 	const parse = ".: yaml parse error: yaml: unmarshal errors:\n  "
 	tests := map[string]struct{ bindings, want string }{
 		"unknown key": {"      gatus:\n        source: gatus\n        endpoint_key: k\n        extra: 1\n",
-			parse + "line 16: field extra not found in type config.fileGatusRef"},
+			parse + "line 16: unknown key in services[0].sources.gatus; permitted keys: source, endpoint_key"},
 		"unknown kind": {"      nope: {source: gatus}\n",
-			parse + "line 13: field nope not found in type config.fileServiceSources"},
+			parse + "line 13: unknown key in services[0].sources; permitted keys: gatus, docker, loki, healthchecks, beszel, ntfy"},
 		"unknown kind without a binding": {"      nope:\n",
-			parse + "line 13: field nope not found in type config.fileServiceSources"},
+			parse + "line 13: unknown key in services[0].sources; permitted keys: gatus, docker, loki, healthchecks, beszel, ntfy"},
 		"padded kind": {"      ' gatus': {source: gatus, endpoint_key: k}\n",
-			parse + "line 13: field  gatus not found in type config.fileServiceSources"},
+			parse + "line 13: unknown key in services[0].sources; permitted keys: gatus, docker, loki, healthchecks, beszel, ntfy"},
 		"duplicate kind": {"      gatus: {source: gatus, endpoint_key: k}\n      gatus: {source: gatus, endpoint_key: z}\n",
 			parse + "line 14: mapping key \"gatus\" already defined at line 13"},
 		"list": {"      - gatus\n",

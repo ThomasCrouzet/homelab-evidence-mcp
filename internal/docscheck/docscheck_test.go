@@ -17,6 +17,7 @@ const root = "../../"
 // state holds the pages and the repository facts that they must agree with.
 type state struct {
 	platforms, status, fixtures, records string
+	guide, exampleCode, suiteCode        string
 
 	version  string
 	targets  []string // release targets of the release workflow
@@ -28,7 +29,6 @@ type state struct {
 var (
 	matrixRow  = regexp.MustCompile("(?m)^\\| `(\\w+)` \\| [^|]+ \\| (\\S+) \\| (\\S+) \\| (\\S+) \\|$")
 	installPin = regexp.MustCompile(`homelab-evidence-mcp@(v\S+)`)
-	adapterRow = regexp.MustCompile(`(?s)^\*\*(\w+)[^*]*\*\*:.*?Verification:\s+(\w+(?:\s+\w+)?)`)
 	liveClaim  = regexp.MustCompile(`(?i)live[-\s]+verified`)
 	fence      = regexp.MustCompile("(?s)```.*?```")
 	digits     = regexp.MustCompile(`^[0-9]+$`)
@@ -98,44 +98,14 @@ func check(s state) []string {
 		add("platforms.md: the matrix has targets %v, the release workflow has %v", targets, s.targets)
 	}
 
-	var sources []string
-	for _, item := range strings.Split(s.fixtures, "\n- ")[1:] {
-		row := adapterRow.FindStringSubmatch(item)
-		if row == nil {
-			continue
-		}
-		source := strings.ToLower(row[1])
-		sources = append(sources, source)
-		if !liveClaim.MatchString(item) {
-			level := strings.Join(strings.Fields(row[2]), " ")
-			if !slices.Contains([]string{"unverified", "documented replay", "synthetic coverage"}, level) {
-				add("upstream-fixtures.md: %s has the unknown level %q", source, level)
-			}
-			continue
-		}
-		if !hasRecord(records, source, release) {
-			add("upstream-fixtures.md: %s claims live verification without a complete %s record", source, release)
-		}
-	}
-	slices.Sort(sources)
+	rowProblems, sources := fixtureProblems(s.fixtures, records, release)
+	problems = append(problems, rowProblems...)
 	if !slices.Equal(sources, s.adapters) {
 		add("upstream-fixtures.md: the matrix has sources %v, the repository has adapters %v", sources, s.adapters)
 	}
+	problems = append(problems, recordProblems(s.records, records)...)
+	problems = append(problems, guideProblems(s.guide, s.exampleCode, s.suiteCode)...)
 	return problems
-}
-
-// hasRecord reports that a complete record covers the source at the release.
-func hasRecord(records map[string]string, source, release string) bool {
-	for id, body := range records {
-		if !strings.HasPrefix(id, "VR-") || field(body, "Source") != source || field(body, "Release") != release {
-			continue
-		}
-		if field(body, "Date") != "" && field(body, "Method") != "" &&
-			field(body, "Evidence") != "" && field(body, "Result") != "" {
-			return true
-		}
-	}
-	return false
 }
 
 func repository(t *testing.T) state {
@@ -148,11 +118,14 @@ func repository(t *testing.T) state {
 		return string(data)
 	}
 	s := state{
-		platforms: read("docs/platforms.md"),
-		status:    read("docs/release-status.md"),
-		fixtures:  read("docs/upstream-fixtures.md"),
-		records:   read("docs/verification-records.md"),
-		version:   strings.TrimSpace(read("internal/version/version.txt")),
+		platforms:   read("docs/platforms.md"),
+		status:      read("docs/release-status.md"),
+		fixtures:    read("docs/upstream-fixtures.md"),
+		records:     read("docs/verification-records.md"),
+		guide:       read("docs/adding-an-adapter.md"),
+		exampleCode: read(exampleTestFile),
+		suiteCode:   read(suiteTestFile),
+		version:     strings.TrimSpace(read("internal/version/version.txt")),
 	}
 	for _, match := range regexp.MustCompile(`(?m)^\s+target: (\w+)$`).
 		FindAllStringSubmatch(read(".github/workflows/release.yml"), -1) {
@@ -224,9 +197,15 @@ func TestReleaseOrder(t *testing.T) {
 func TestUnsupportedClaims(t *testing.T) {
 	good := repository(t)
 	release := field(good.platforms, "Metadata release")
-	liveGatus := strings.Replace(good.fixtures, "Verification:\n  documented replay", "Verification:\n  live verified", 1)
+	liveGatus := strings.Replace(good.fixtures,
+		"Compatibility: unverified\n  Upstream version: Gatus",
+		"Compatibility: live-verified\n  Evidence: VR-0001\n  Upstream version: Gatus", 1)
 	record := "\n## VR-0001\n\nRelease: " + release +
-		"\nSource: gatus\nDate: 2026-11-30\nMethod: GET\nEvidence: private\nResult: pass\n"
+		"\nSource: gatus\nUpstream version: 5.38.0\nDate: 2026-11-30" +
+		"\nMethod: GET /api/v1/endpoints/statuses" +
+		"\nEndpoints: /api/v1/endpoints/statuses" +
+		"\nCredential scope: read-only status token" +
+		"\nEvidence: private\nResult: pass\n"
 	withRecord := func(record string) func(*state) {
 		return func(s *state) { s.fixtures, s.records = liveGatus, s.records+record }
 	}
@@ -260,8 +239,8 @@ func TestUnsupportedClaims(t *testing.T) {
 		{"live source, other record", withRecord(strings.Replace(record, "gatus", "ntfy", 1)), noRecord},
 		{"live source, no evidence", withRecord(strings.Replace(record, "Evidence: private", "", 1)), noRecord},
 		{"live claim after a replay level", func(s *state) {
-			s.fixtures = strings.Replace(s.fixtures, "Gap: no live token-scope check.", "Also live-verified.", 1)
-		}, noRecord},
+			s.fixtures = strings.Replace(s.fixtures, "Gap: no live token-scope check", "Also live-verified.", 1)
+		}, "states unverified and also claims"},
 	}
 	for _, tt := range tests {
 		s := good

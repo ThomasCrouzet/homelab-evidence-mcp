@@ -34,8 +34,10 @@ race-enabled package tests with `-skip '^TestStdio'`, then runs
 coverage` skip the stdio E2E suite. `make test-e2e` uses six local httptest
 fixtures. `make lint` runs go vet, gofmt check, and golangci-lint 2.15.0. `make
 lint-docs` runs npx markdownlint-cli2 0.23.2. `make lint-private` rejects
-Tailscale addresses and `*.ts.net`. `make demo` is `go run ./demo` with
-in-memory MCP.
+Tailscale addresses and `*.ts.net`. `make demo` is `go run ./demo`: it
+builds the binary and calls it over stdio with local fixtures. `go test ./demo`
+runs each command of `docs/quickstart.md` and compares the output. After an
+output change, update the page and run `go run ./demo -cast demo/quickstart.cast`.
 
 No command needs a secret. All commands use local fixtures, so no live homelab
 is necessary. `make lint-docs` downloads markdownlint-cli2 on first use. The E2E

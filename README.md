@@ -162,23 +162,20 @@ cd homelab-evidence-mcp
 go run ./demo
 ```
 
-The bundled Go SDK client connects through an in-memory MCP session.
-It discovers seven tools, lists the fixture service `media`, and collects
-status, incident, log, and cron evidence.
-It checks redaction, hostile instruction markers, partial results, and GET-only
-requests.
+The demo serves four local fixtures, builds the binary, and calls it over stdio.
+It lists the seven tools and prints service, status, incident, and cron
+evidence. The incident shows a redacted credential, a marked hostile
+instruction, and incomplete coverage. The demo fails if a source receives an
+unexpected request, such as one that is not a `GET`.
 
-Selected expected output from the bundled fixtures:
+The last line of the output is:
 
 ```text
-initialize: ok (in-memory MCP session)
-tools/list: 7 tools
-non-GET HTTP calls observed: 0
-DEMO OK
+demo: ok
 ```
 
-The full output includes JSON results, varying timestamps, and opaque IDs.
-The demo does not exercise the stdio executable.
+The [quickstart](docs/quickstart.md) shows the complete output, explains the
+incident timeline, and lists common configuration errors.
 
 ### Installation
 
@@ -269,7 +266,9 @@ outcomes. Available data depends on your bindings and source availability.
 ## Configuration
 
 `--config` selects one YAML file loaded at startup.
-The parser rejects unknown keys and multiple YAML documents.
+The parser rejects unknown keys and multiple YAML documents. An error gives the
+position and the permitted keys. It does not print the unknown key or an invalid
+name, because the text can be a misplaced secret.
 Tokens come from the environment or files; `.env` files are not loaded.
 Set only one of `token_env`, `token_file`, and `auth` per source.
 
@@ -288,6 +287,11 @@ Set only one of `token_env`, `token_file`, and `auth` per source.
   `limits.max_incident_response_bytes` defaults to 256 KiB and is the response
   byte budget for every evidence tool; the minimum is 8 KiB and the maximum is
   4 MiB.
+- **Scopes:** `hosts` and `dependency_groups` are optional. Each member must name
+  a configured service and must appear once. They add `host_id` and `group_id`
+  to `incident_context`. `limits.max_scope_members` defaults
+  to `16` and accepts `1` through `64`. See
+  [docs/incident-context.md](docs/incident-context.md#scopes).
 - **Timeouts:** `limits.per_source_timeout` defaults to `3s`;
   `limits.total_timeout` defaults to `10s`.
 - **Source limits:** `limits.max_source_requests_per_minute` accepts `1`
@@ -445,6 +449,8 @@ See [Contributing](CONTRIBUTING.md) for the development and test rules.
 <!-- readme:section documentation -->
 ## Documentation
 
+- [Quickstart](docs/quickstart.md) from a configuration to an incident
+  timeline, with a terminal recording
 - [Configuration example](docs/configuration-example.md),
   [YAML template](config.example.yaml), and [JSON schema](config.schema.json)
 - [MCP clients](docs/mcp-hosts.md) and [incident playbook](docs/playbook.md)

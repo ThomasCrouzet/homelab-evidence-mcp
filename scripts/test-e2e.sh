@@ -69,8 +69,17 @@ if [ -n "${HEM_E2E_BINARY:-}" ]; then
   binary_version=$("$binary" --version)
   command_text="HEM_E2E_BINARY=$binary GOMAXPROCS=2 GOFLAGS=-p=1 go test -race ./internal/mcpserver -run ^TestStdio -count=1 -v"
 else
+  # Build one time. Without this binary, each test links its own copy.
+  build_dir=$(mktemp -d)
+  trap 'rm -rf "$build_dir"' EXIT
+  HEM_E2E_BINARY="$build_dir/homelab-evidence-mcp"
+  if [ "$(go env GOOS)" = windows ]; then
+    HEM_E2E_BINARY="$HEM_E2E_BINARY.exe"
+  fi
+  GOMAXPROCS=2 GOFLAGS=-p=1 go build -race -o "$HEM_E2E_BINARY" ./cmd/homelab-evidence-mcp
+  export HEM_E2E_BINARY
   binary=built-from-source-with-race
-  binary_sha256=per-test-temporary-binary
+  binary_sha256=$(sha256_file "$HEM_E2E_BINARY")
   binary_version=source-default-version
   command_text="GOMAXPROCS=2 GOFLAGS=-p=1 go test -race ./internal/mcpserver -run ^TestStdio -count=1 -v"
 fi

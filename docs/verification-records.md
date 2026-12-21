@@ -18,7 +18,7 @@ fixture result is never presented as live verification.
 
 ## Declared level
 
-The `Verification:` line of each adapter in
+The `Compatibility:` line of each adapter in
 [upstream fixtures](upstream-fixtures.md) declares its level. The platform matrix
 in [platform validation](platforms.md) declares the level of each target.
 
@@ -38,10 +38,13 @@ these lines:
 
 Release: v0.3.0
 Source: gatus
+Upstream version: 5.38.0
 Date: 2026-11-30
-Method: GET /api/v1/endpoints/statuses against a disposable instance
+Method: GET /api/v1/endpoints/statuses
+Endpoints: /api/v1/endpoints/statuses
+Credential scope: read-only status token, no configuration access
 Evidence: redacted transcript, stored outside the repository
-Result: status parsed, endpoint selected, freshness equal to the source time
+Result: pass, status parsed, endpoint selected, freshness equal to the source time
 ```
 
 These rules apply to a record:
@@ -49,11 +52,24 @@ These rules apply to a record:
 - The release must equal `Metadata release` in `platforms.md`. A record for an
   old release cannot support a current claim.
 - The source must equal the adapter directory name in `internal/adapters`.
-- The method must name the read path. It must not contain a credential.
-- The evidence must name a sanitized artifact outside the repository. Do not
+- The upstream version is the release of the service that the check used. The
+  `Upstream version:` line of the adapter row must have the same version.
+- The method must be `GET` with the read path. It must not contain a
+  credential.
+- The endpoints line names the path or paths that the read called.
+- The credential scope states what the token could do. It never holds the
+  token value.
+- The evidence names a sanitized artifact outside the repository. Do not
   commit a transcript.
-- The record must state a result. A failed or partial run is a result and must
-  not be presented as a pass.
+- The result starts with `pass`, `fail`, or `partial`. Only a record that starts
+  with `pass` supports a live claim.
+
+The `Evidence:` line of the adapter row must name the record identifier.
+
+The `internal/docscheck` test refuses a record with a missing line. It also
+refuses a line of this page with a private address, a loopback name, a local
+hostname, or a value that looks like a credential. The patterns cannot find
+every leak, so a reviewer must read each record.
 
 Do not create a record from a fixture. Do not create a record from a replay.
 Do not create a record for a source that the server cannot read with HTTP GET.

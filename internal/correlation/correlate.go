@@ -39,35 +39,44 @@ func BuildTimeline(catalog *registry.Catalog, serviceID string, start, end time.
 func RebuildDerived(catalog *registry.Catalog, bundle *evidence.Bundle, maxItems int) {
 	var warnings []string
 	for _, s := range bundle.Sources {
-		if s.Truncated {
-			warnings = append(warnings, fmt.Sprintf(
-				"source %s (%s): truncated upstream=%v local=%v",
-				s.SourceName, s.Kind, s.UpstreamTruncated, s.LocalTruncated,
-			))
-		}
-		if s.Discarded > 0 {
-			warnings = append(warnings, fmt.Sprintf(
-				"source %s (%s): %d unusable source record(s)", s.SourceName, s.Kind, s.Discarded,
-			))
-		}
-		if s.UnknownTimeRecords > 0 {
-			warnings = append(warnings, fmt.Sprintf(
-				"source %s (%s): %d record(s) without a usable source time", s.SourceName, s.Kind, s.UnknownTimeRecords,
-			))
-		}
-		switch s.Status {
-		case "error", "timeout", "canceled":
-			warnings = append(warnings, fmt.Sprintf(
-				"source %s (%s): %s (%s)", s.SourceName, s.Kind, s.Status, s.Reason,
-			))
-		}
-		if s.Status == "ok" && !s.Complete && s.Reason != "" && s.Reason != "truncated" &&
-			s.Reason != "partial_invalid_records" {
-			warnings = append(warnings, fmt.Sprintf(
-				"source %s (%s): incomplete (%s)", s.SourceName, s.Kind, s.Reason,
-			))
-		}
+		warnings = append(warnings, sourceWarnings("", s)...)
 	}
+	warnings = append(warnings, deliveryWarnings(bundle, maxItems)...)
+	bundle.Warnings = boundWarnings(unique(warnings))
+	bundle.FactualSummary = factualSummary(catalog, bundle.ServiceID, bundle.RequestedStart, bundle.RequestedEnd, bundle.Items, bundle.Sources)
+}
+
+// sourceWarnings states the limits and the failure of one source outcome. The
+// prefix names the member of a multi-service response.
+func sourceWarnings(prefix string, s evidence.SourceOutcome) []string {
+	var warnings []string
+	warn := func(format string, args ...any) {
+		warnings = append(warnings, fmt.Sprintf("%ssource %s (%s): ", prefix, s.SourceName, s.Kind)+fmt.Sprintf(format, args...))
+	}
+	if s.Truncated {
+		warn("truncated upstream=%v local=%v", s.UpstreamTruncated, s.LocalTruncated)
+	}
+	if s.Discarded > 0 {
+		warn("%d unusable source record(s)", s.Discarded)
+	}
+	if s.UnknownTimeRecords > 0 {
+		warn("%d record(s) without a usable source time", s.UnknownTimeRecords)
+	}
+	switch s.Status {
+	case "error", "timeout", "canceled":
+		warn("%s (%s)", s.Status, s.Reason)
+	}
+	if s.Status == "ok" && !s.Complete && s.Reason != "" && s.Reason != "truncated" &&
+		s.Reason != "partial_invalid_records" {
+		warn("incomplete (%s)", s.Reason)
+	}
+	return warnings
+}
+
+// deliveryWarnings states the loss of a response limit and the stale evidence
+// that remains in the final result.
+func deliveryWarnings(bundle *evidence.Bundle, maxItems int) []string {
+	var warnings []string
 	if bundle.SelectionTruncated {
 		if maxItems > 0 {
 			warnings = append(warnings, fmt.Sprintf("timeline truncated to %d items", maxItems))
@@ -93,9 +102,7 @@ func RebuildDerived(catalog *registry.Catalog, bundle *evidence.Bundle, maxItems
 			warnings = append(warnings, fmt.Sprintf("stale %s evidence from %s (observed %s)", it.Severity, it.Source, it.ObservedAt.Format(time.RFC3339)))
 		}
 	}
-
-	bundle.Warnings = boundWarnings(unique(warnings))
-	bundle.FactualSummary = factualSummary(catalog, bundle.ServiceID, bundle.RequestedStart, bundle.RequestedEnd, bundle.Items, bundle.Sources)
+	return warnings
 }
 
 // boundWarnings keeps source failures visible while it bounds the detail.

@@ -77,9 +77,14 @@ func finalizeIncidentResponse(cat *registry.Catalog, bundle *evidence.Bundle, ma
 	bundle.DeliveryComplete = !bundle.SelectionTruncated && !bundle.ByteBudgetTruncated
 	RebuildCompactDerived(cat, bundle, maxItems)
 	for bundle.ByteSize > bundle.ByteBudget && len(bundle.Items) > 0 {
-		drop, _ := dropCandidate(bundle.Items)
-		bundle.Items = append(bundle.Items[:drop], bundle.Items[drop+1:]...)
-		bundle.OmittedItems++
+		bundle.OmittedItems += dropForExcess(bundle.ByteSize-bundle.ByteBudget, func() (evidence.Item, bool) {
+			if len(bundle.Items) == 0 {
+				return evidence.Item{}, false
+			}
+			drop, item := dropCandidate(bundle.Items)
+			bundle.Items = append(bundle.Items[:drop], bundle.Items[drop+1:]...)
+			return item, true
+		})
 		bundle.ByteBudgetTruncated = true
 		bundle.Truncated = true
 		bundle.DeliveryComplete = false
@@ -124,6 +129,35 @@ func selectedItems(selected map[string]evidence.Item) []evidence.Item {
 	}
 	evidence.SortItems(items)
 	return items
+}
+
+// dropForExcess drops items until they free more than half of the excess bytes,
+// and gives their number. The response before each drop is thus still above the
+// budget, so a pass keeps the items that a pass for each item keeps, but a large
+// response needs few passes.
+func dropForExcess(excess int, next func() (evidence.Item, bool)) int {
+	dropped := 0
+	for freed := 0; freed <= excess/2; dropped++ {
+		item, ok := next()
+		if !ok {
+			break
+		}
+		freed += wireSize(item) - wireOverhead
+	}
+	return dropped
+}
+
+// dropOldest removes the first items of a sorted list for the excess bytes.
+func dropOldest(items []evidence.Item, excess int) ([]evidence.Item, int) {
+	dropped := dropForExcess(excess, func() (evidence.Item, bool) {
+		if len(items) == 0 {
+			return evidence.Item{}, false
+		}
+		item := items[0]
+		items = items[1:]
+		return item, true
+	})
+	return items, dropped
 }
 
 func dropCandidate(items []evidence.Item) (int, evidence.Item) {

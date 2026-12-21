@@ -1,8 +1,9 @@
 # Compact incident context
 
-`incident_context` has two selection modes. The default keeps the previous
-newest-item behavior. `compact: true` reserves representation for each
-contributing source and enforces a response byte budget.
+`incident_context` reads one service per call. A configuration with hosts or
+dependency groups adds two more [scopes](#scopes). The default selection keeps
+the newest items. `compact: true` reserves representation for each contributing
+source. Both modes enforce a response byte budget.
 
 ## Compatibility
 
@@ -14,6 +15,128 @@ contributing source and enforces a response byte budget.
   The other evidence tools use the same budget.
 - A compact client must read the new omission fields before it claims complete
   coverage.
+
+## Scopes
+
+A configuration with a host or a dependency group lets `incident_context` accept
+exactly one scope per call:
+
+- `service_id` reads one service. This scope keeps its previous behavior.
+- `host_id` reads every configured member service of a host.
+- `group_id` reads every configured member service of a dependency group.
+
+A call with no scope, or with more than one scope, returns
+`invalid_arguments`. An unknown host or group returns `unknown_host` or
+`unknown_group`.
+
+A configuration without hosts and groups does not have these arguments. Its tool
+list, input schemas, output schemas, and results have no scope field.
+
+## Configuration
+
+`hosts` and `dependency_groups` are optional top-level records:
+
+- Each record has an `id`, an optional `display_name`, and a fixed `members`
+  list.
+- Each member must name a configured service. Each member must appear once. A
+  repeated member is a validation error, because a silent removal would hide an
+  operator mistake.
+- An `id` is unique across services, hosts, and groups.
+- A dependency group also has a `dependency`. The value is a configured service
+  id or a plain label. The server reports the shared dependency as
+  configuration. It never states that the dependency caused a failure. It does
+  not read the dependency, unless the dependency is also a member.
+
+An empty member list is valid configuration. The response has the reason
+`empty_scope` and states that there is nothing to read. `complete` and
+`source_complete` are false. `delivery_complete` is true, because the server
+omitted no retrieved item.
+
+## Member and item limits
+
+`limits.max_scope_members` bounds one call. The default is 16 and the maximum is
+64. A call above the limit reads the first members in configuration order and
+reports the rest in `scope.omitted_members`. Such a response is never complete.
+
+The server reads the members concurrently. One call runs at most 8 source reads
+at the same time, and at most `max_concurrent_requests` reads of one source. The
+request limits of each source also apply. `total_timeout` bounds the whole call.
+A read that does not finish in time reports `timeout` for its member only.
+
+One source read serves every member that shares the same binding. Each member
+receives its own evidence items with its own identifiers. The outcome of the
+first member keeps the cache state of the read. The other members report
+`cache_state: coalesced`.
+
+The item and byte budgets apply to the whole call:
+
+1. The server takes one item of each member in turn, newest first. A member gets
+   the share that the other members do not use. Compact mode first takes the
+   newest item of each source of a member.
+2. While the result exceeds the byte budget, the server drops an item of the
+   member with the most items. It keeps the last item of a source while the
+   member has another choice.
+3. If no item is left, the server drops full source outcomes from `sources`.
+   Complete outcomes go first, and failures go last. The member rows keep a
+   reference to each outcome. `scope.omitted_source_outcomes` gives the count.
+4. If the member rows alone cannot fit, the call returns
+   `response_budget_exceeded`.
+
+`omitted_items` of a member row counts its loss. A warning names each member that
+lost all its items.
+
+## Scope block
+
+A host or group call carries a `scope` block:
+
+- `kind`: `host` or `dependency_group`.
+- `id`, `display_name`: the configured identity.
+- `configured_members`: every configured member id.
+- `member_limit`: the limit that applied.
+- `omitted_members`: the members that the limit left unread.
+- `members`: one row for each configured member, in configuration order.
+- `omitted_source_outcomes`: the full outcomes that the byte budget omitted. It
+  is absent when the server omitted none.
+- `dependency`: the configured dependency of a group. It is absent for a host.
+- `note`: a statement that the membership is configuration.
+
+A member row holds these fields:
+
+- `service_id`, `display_name`: the configured identity.
+- `outcome`, `reason`: the result of the read.
+- `item_count`: the returned items.
+- `omitted_items`: the retrieved items that a response limit omitted.
+- `complete`: true when every bound source reported complete coverage and the
+  response holds every retrieved item of the member.
+- `sources`: a compact reference to each source outcome, with `kind`, `status`,
+  `reason`, and the retrieved `item_count`. The top-level `sources` list holds
+  the full outcome with the same `service_id` and `kind`.
+- `absent_sources`: the source kinds without a binding. The top-level `sources`
+  list does not repeat them.
+
+The member `outcome` describes the read. It does not describe the health of the
+service:
+
+- `ok`: every bound source reported complete coverage, and the response holds
+  the evidence of the member.
+- `no_evidence`: every bound source reported complete coverage, and no source
+  gave an item. This does not prove that no event occurred.
+- `partial`: a source reported incomplete coverage, or a response limit omitted
+  an item.
+- `failed`: every bound source failed.
+- `no_bound_sources`: the service has no binding.
+- `unresolved`: the registry has no service with the id. The reason is
+  `unresolved_member`.
+- `omitted`: the member limit left the member unread. The reason is
+  `member_limit`.
+
+For a scope, `source_complete` states that every member was read with complete
+coverage. `complete` also requires that no response limit omitted evidence. The
+top-level `reason` is `empty_scope`, `unresolved_member`, `member_limit`, or
+`no_bound_sources` when one of them applies to the call.
+
+`list_services` lists every configured host and dependency group with its
+members. `evidence_capabilities` lists their identifiers and the member limit.
 
 ## Selection
 

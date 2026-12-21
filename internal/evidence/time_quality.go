@@ -186,20 +186,44 @@ func qualityRank(quality TimeQuality) int {
 // below FutureTolerance is uncertain, because the server does not mark a clock
 // lead up to that value.
 func OrderConfidence(items []Item) (string, int) {
-	// latest holds the latest possible event time per source family. A check of
-	// adjacent items alone would miss a pair with a same-source item between.
-	latest := make(map[SourceKind]time.Time)
+	return OrderConfidenceBy(items, func(item Item) OrderOrigin {
+		return OrderOrigin{Read: string(item.Source), Clock: string(item.Source)}
+	})
+}
+
+// OrderOrigin states where an item of a multi-service timeline comes from.
+type OrderOrigin struct {
+	// Read identifies one source read. The items of one read keep the order of
+	// their source.
+	Read string
+	// Clock identifies the clock that dated the item. Two exact times of one
+	// clock have a certain order.
+	Clock string
+}
+
+// OrderConfidenceBy is OrderConfidence for a timeline in which several reads
+// can have the same source kind.
+func OrderConfidenceBy(items []Item, origin func(Item) OrderOrigin) (string, int) {
+	type reachKey struct {
+		OrderOrigin
+		exact bool
+	}
+	// latest holds the latest possible event time per origin. A check of
+	// adjacent items alone would miss a pair with a same-origin item between.
+	latest := make(map[reachKey]time.Time)
 	pairs := 0
 	for _, item := range items {
 		low, high := timeBounds(item)
-		for source, reach := range latest {
-			if source != item.Source && low.Sub(reach) < FutureTolerance {
+		key := reachKey{origin(item), low.Equal(high)}
+		for other, reach := range latest {
+			sameClock := other.Clock == key.Clock && other.exact && key.exact
+			if other.Read != key.Read && !sameClock && low.Sub(reach) < FutureTolerance {
 				pairs++
 				break
 			}
 		}
-		if high.After(latest[item.Source]) {
-			latest[item.Source] = high
+		if high.After(latest[key]) {
+			latest[key] = high
 		}
 	}
 	if pairs > 0 {

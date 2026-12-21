@@ -2,6 +2,7 @@
 package healthchecks
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -13,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -173,8 +175,10 @@ func (c *Client) StatusFrom(snapshot Snapshot, serviceID string, f Filter) ([]ev
 		}
 	}
 	out := make([]evidence.Item, 0, len(matched))
-	for _, ch := range matched {
-		out = append(out, c.itemFrom(serviceID, ch, snapshot.observedAt, snapshot.retrievedAt))
+	for index, ch := range orderChecks(matched) {
+		item := c.itemFrom(serviceID, ch, snapshot.observedAt, snapshot.retrievedAt)
+		item.Order = index
+		out = append(out, item)
 	}
 	return out, nil
 }
@@ -207,13 +211,14 @@ func (c *Client) FailedInWindowFrom(snapshot Snapshot, serviceID string, f Filte
 		return []evidence.Item{}, nil
 	}
 	var out []evidence.Item
-	for _, ch := range matched {
+	for index, ch := range orderChecks(matched) {
 		st := strings.ToLower(strings.TrimSpace(ch.Status))
 		interesting := st == "down" || st == "grace" || st == "paused"
 		if !interesting {
 			continue
 		}
 		item := c.itemFrom(serviceID, ch, snapshot.observedAt, snapshot.retrievedAt)
+		item.Order = index
 		item.WindowStart = timePtr(start)
 		item.WindowEnd = timePtr(end)
 		out = append(out, item)
@@ -332,13 +337,7 @@ func (c *Client) TransitionsFrom(ctx context.Context, snapshot Snapshot, service
 	} else {
 		matched = checks
 	}
-	sort.SliceStable(matched, func(i, j int) bool {
-		left, right := safeSourceID(matched[i]), safeSourceID(matched[j])
-		if left != right {
-			return left < right
-		}
-		return matched[i].UniqueKey < matched[j].UniqueKey
-	})
+	matched = orderChecks(matched)
 	if len(matched) > maxTransitionChecks {
 		result.Omitted = len(matched) - maxTransitionChecks
 		result.Truncated = true
@@ -535,7 +534,7 @@ func (c *Client) transitionItem(serviceID string, ch check, at time.Time, up int
 }
 
 func (c *Client) itemFrom(serviceID string, ch check, observedAt, retrievedAt time.Time) evidence.Item {
-	st := strings.ToLower(strings.TrimSpace(ch.Status))
+	st, statusRedactions := c.Redact.ApplyLower(strings.TrimSpace(ch.Status))
 	var sev evidence.Severity
 	rawSummary := fmt.Sprintf("healthchecks %q status=%s", ch.Name, st)
 	switch st {
@@ -555,10 +554,11 @@ func (c *Client) itemFrom(serviceID string, ch check, observedAt, retrievedAt ti
 
 	name, nameRedactions, nameCut := redaction.ApplyAndTruncate(c.Redact, ch.Name, 256)
 	slug, slugRedactions, slugCut := redaction.ApplyAndTruncate(c.Redact, ch.Slug, 256)
-	status, statusRedactions, statusCut := redaction.ApplyAndTruncate(c.Redact, st, 64)
+	status, statusCut := redaction.Truncate(st, 64)
 	sourceRef, sourceVerified := c.checkSourceID(ch)
 	sourceID, sourceRedactions, sourceCut := redaction.ApplyAndTruncate(c.Redact, sourceRef, 256)
-	redactions := nameRedactions + slugRedactions + statusRedactions + sourceRedactions
+	// The summary shows the status too.
+	redactions := nameRedactions + slugRedactions + 2*statusRedactions + sourceRedactions
 	truncated := nameCut || slugCut || statusCut || sourceCut
 	attrs := map[string]any{
 		"name":    name,
@@ -638,6 +638,22 @@ func (c *Client) checkSourceID(ch check) (string, bool) {
 	mac := hmac.New(sha256.New, c.identityKey)
 	_, _ = mac.Write([]byte(identity))
 	return "check_" + hex.EncodeToString(mac.Sum(nil)[:10]), verified
+}
+
+// orderChecks gives a copy of the checks in an order that does not depend on the
+// upstream list or on the process-local identity key. The snapshot is shared, so
+// this function does not change its input.
+func orderChecks(checks []check) []check {
+	ordered := slices.Clone(checks)
+	slices.SortStableFunc(ordered, func(a, b check) int {
+		return cmp.Or(
+			strings.Compare(safeSourceID(a), safeSourceID(b)),
+			strings.Compare(a.UniqueKey, b.UniqueKey),
+			strings.Compare(a.UUID, b.UUID),
+			strings.Compare(a.Name, b.Name),
+		)
+	})
+	return ordered
 }
 
 func safeSourceID(ch check) string {

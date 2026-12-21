@@ -257,6 +257,11 @@ func newApp(catalog *registry.Catalog, cfg *config.Config, log *slog.Logger, aud
 // Server makes the MCP server and adds tools.
 func (a *App) Server() *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: serverName, Version: version.Version}, nil)
+	// A configuration without hosts and groups keeps the tool list without scopes.
+	capabilitiesSchema, listServicesSchema := capabilitiesSchema, listServicesSchema
+	if a.Registry.HasScopes() {
+		capabilitiesSchema, listServicesSchema = scopedCapabilitiesSchema, scopedListServicesSchema
+	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:         "evidence_capabilities",
 		Description:  "Give the server version, active adapters, services with adapters, limits, and compatibility notes. The response does not include base URLs or secrets.",
@@ -275,12 +280,21 @@ func (a *App) Server() *mcp.Server {
 		Annotations:  readOnlyAnns(true),
 		OutputSchema: serviceStatusSchema,
 	}, a.toolServiceStatus)
-	mcp.AddTool(s, &mcp.Tool{
-		Name:         "incident_context",
-		Description:  "Collect a multi-source evidence timeline for a service_id with the limit from the configuration. Use compact mode to reserve one item per source and enforce the response byte budget. The correlation does not identify a root cause.",
-		Annotations:  readOnlyAnns(true),
-		OutputSchema: incidentContextSchema,
-	}, a.toolIncidentContext)
+	if a.Registry.HasScopes() {
+		mcp.AddTool(s, &mcp.Tool{
+			Name:         "incident_context",
+			Description:  "Collect a multi-source evidence timeline for exactly one scope: a service_id, a host_id, or a dependency group_id, with the limit from the configuration. A host or a group reads its configured member services. The membership and the shared dependency are configuration, not observations. Use compact mode to reserve one item per source and enforce the response byte budget. The correlation does not identify a root cause.",
+			Annotations:  readOnlyAnns(true),
+			OutputSchema: scopedIncidentContextSchema,
+		}, a.toolScopedIncidentContext)
+	} else {
+		mcp.AddTool(s, &mcp.Tool{
+			Name:         "incident_context",
+			Description:  "Collect a multi-source evidence timeline for a service_id with the limit from the configuration. Use compact mode to reserve one item per source and enforce the response byte budget. The correlation does not identify a root cause.",
+			Annotations:  readOnlyAnns(true),
+			OutputSchema: incidentContextSchema,
+		}, a.toolIncidentContext)
+	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:         "search_logs",
 		Description:  "Examine Loki logs for a service_id with the selector from the configuration. Use the optional text filter. The caller cannot change the URL or stream selector labels.",

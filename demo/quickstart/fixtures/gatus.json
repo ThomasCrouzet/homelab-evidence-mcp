@@ -1,0 +1,28 @@
+[
+  {
+    "name": "Media app",
+    "group": "media",
+    "key": "media-app",
+    "results": [
+      {
+        "success": true,
+        "status": 200,
+        "timestamp": "2026-07-16T08:00:00Z"
+      },
+      {
+        "success": true,
+        "status": 200,
+        "duration": 82000000,
+        "timestamp": "2026-07-25T02:05:00Z"
+      },
+      {
+        "success": false,
+        "status": 503,
+        "timestamp": "2026-07-25T02:14:00Z",
+        "errors": [
+          "dial tcp 203.0.113.10:443: i/o timeout"
+        ]
+      }
+    ]
+  }
+]

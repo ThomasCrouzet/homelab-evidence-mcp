@@ -11,7 +11,7 @@ replays from live execution. The review date is 2026-11-05.
   values.
 - **Synthetic coverage**: an adapter contract case that is not an upstream
   example.
-- **Unverified**: no project check.
+- **Unverified**: no live check. The `Evidence:` line names the offline proof.
 
 The current corpus has no live-verified combination. Every adapter has at least
 one documented replay. The fixture files and provenance are under
@@ -20,29 +20,59 @@ see [verification records](verification-records.md).
 
 ## Matrix
 
-- **Gatus**: fixture anchor Gatus v5.38.0 statuses API. Verification:
-  documented replay. Access path: `GET /api/v1/endpoints/statuses` with an
-  optional token. Gap: no live token-scope check.
-- **Docker Engine**: fixture anchor API v1.56 (`docker-v29.9.3`). Verification:
-  documented replay. Access path: `GET /containers/json?all=true` through a
-  socket proxy. Gap: the corpus does not prove the proxy denies other methods.
-- **Loki**: fixture anchor v3.7.9 query range API. Verification: documented
-  replay. Access path: `GET /loki/api/v1/query_range` with an optional token.
-  Gap: no live tenant or token-scope check.
-- **Healthchecks**: fixture anchor v5.0.3 Management API v3. Verification:
-  documented replay. Access path: `GET /api/v3/checks/` with a read-only API
-  key. Gap: the fixture decodes `unique_key`, but it does not prove the key is
-  read-only at the server.
-- **Beszel**: fixture anchor v0.21.1 PocketBase systems collection.
-  Verification: documented replay for the `items` envelope, plus synthetic
-  coverage for paginated `systems` and `data` compatibility envelopes. Access
-  path: `GET /api/collections/systems/records` or a compatible systems route.
+Each row states the compatibility level, the upstream version, and the
+evidence. `Compatibility: live-verified` is valid only with a complete
+verification record for the current release. Every other row states
+`Compatibility: unverified`. `Evidence:` names the fixture, or the identifier
+of the record. The version is the release that the fixture follows, or the
+release that the live check used.
+
+- **Gatus**:
+  Compatibility: unverified
+  Upstream version: Gatus v5.38.0
+  Evidence: documented replay of
+  `internal/adapters/upstream/testdata/gatus/statuses-v5.38.0.json`
+  Access path: `GET /api/v1/endpoints/statuses` with an optional token
+  Gap: no live token-scope check
+- **Docker Engine**:
+  Compatibility: unverified
+  Upstream version: API v1.56 (docker-v29.9.3)
+  Evidence: documented replay of
+  `internal/adapters/upstream/testdata/docker/containers-v1.56.json`
+  Access path: `GET /containers/json?all=true` through a socket proxy
+  Gap: the corpus does not prove that the proxy denies other methods
+- **Loki**:
+  Compatibility: unverified
+  Upstream version: Loki v3.7.9
+  Evidence: documented replay of
+  `internal/adapters/upstream/testdata/loki/query-range-v3.7.9.json`
+  Access path: `GET /loki/api/v1/query_range` with an optional token
+  Gap: no live tenant or token-scope check
+- **Healthchecks**:
+  Compatibility: unverified
+  Upstream version: Healthchecks v5.0.3 (Management API v3)
+  Evidence: documented replay of
+  `internal/adapters/upstream/testdata/healthchecks/checks-v3-readonly.json`
+  Access path: `GET /api/v3/checks/` with a read-only API key
+  Gap: the fixture decodes `unique_key`, but it does not prove that the key is
+  read-only at the server
+- **Beszel**:
+  Compatibility: unverified
+  Upstream version: Beszel v0.21.1 (PocketBase records API)
+  Evidence: documented replay of the two pages under
+  `internal/adapters/upstream/testdata/beszel/`, with synthetic coverage of
+  the paginated `systems` and `data` envelopes
+  Access path: `GET /api/collections/systems/records` or a compatible systems
+  route
   Gap: no live PocketBase access-rule check. Upstream documentation does not
-  publish the `systems` or `data` pagination wrappers.
-- **ntfy**: fixture anchor v2.37.2 replay poll API. Verification: documented
-  replay. Access path:
-  `GET /{topic}/json?poll=1&since=<unix>`. Gap: no live topic ACL or
-  token-scope check.
+  publish the `systems` or `data` pagination wrappers
+- **ntfy**:
+  Compatibility: unverified
+  Upstream version: ntfy v2.37.2
+  Evidence: documented replay of
+  `internal/adapters/upstream/testdata/ntfy/replay-v2.37.2.ndjson`
+  Access path: `GET /{topic}/json?poll=1&since=<unix>`
+  Gap: no live topic ACL or token-scope check
 
 ## Read-only scopes
 

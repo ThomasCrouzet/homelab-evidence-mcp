@@ -17,6 +17,7 @@
         "max_cron_window": { "type": "string" },
         "max_log_lines": { "type": "integer", "minimum": 0, "maximum": 500, "description": "A value of 0 uses the default of 100." },
         "max_evidence_items": { "type": "integer", "minimum": 0, "maximum": 1000, "description": "A value of 0 uses the default of 200." },
+        "max_scope_members": { "type": "integer", "minimum": 0, "maximum": 64, "description": "Upper bound of the member services that one host or dependency-group call reads. A value of 0 uses the default of 16." },
         "max_incident_response_bytes": {
           "type": "integer",
           "minimum": 8192,
@@ -399,6 +400,47 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "hosts": {
+      "type": "array",
+      "maxItems": 64,
+      "description": "Optional incident scopes. Each host names a fixed set of member services.",
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+          "display_name": { "type": "string", "maxLength": 256 },
+          "members": {
+            "type": "array",
+            "maxItems": 64,
+            "description": "Member service ids. Each id must name a configured service and must appear once.",
+            "items": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" }
+          }
+        }
+      }
+    },
+    "dependency_groups": {
+      "type": "array",
+      "maxItems": 64,
+      "description": "Optional dependency groups. Each group names one upstream dependency that its member services share.",
+      "items": {
+        "type": "object",
+        "required": ["id", "dependency"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+          "display_name": { "type": "string", "maxLength": 256 },
+          "dependency": { "type": "string", "minLength": 1, "maxLength": 256, "description": "A configured service id or a plain operator label." },
+          "members": {
+            "type": "array",
+            "maxItems": 64,
+            "description": "Member service ids. Each id must name a configured service and must appear once.",
+            "items": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" }
           }
         }
       }

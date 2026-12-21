@@ -174,25 +174,23 @@ func nameEqual(name, want string, fold bool) bool {
 	return name == want
 }
 
-func normalizeName(n string) string {
-	n = strings.TrimSpace(n)
-	n = strings.TrimPrefix(n, "/")
-	return strings.ToLower(n)
-}
-
 func (c *Client) itemFrom(serviceID string, ct containerSummary, observedAt, retrievedAt time.Time) evidence.Item {
-	state := strings.ToLower(strings.TrimSpace(ct.State))
+	state, stateRedactions := c.Redact.ApplyLower(strings.TrimSpace(ct.State))
+	primary, nameRedactions := "", 0
+	if len(ct.Names) > 0 {
+		primary, nameRedactions = c.cleanName(ct.Names[0])
+	}
 	var sev evidence.Severity
-	rawSummary := fmt.Sprintf("docker container %s state=%s", primaryName(ct), state)
+	rawSummary := fmt.Sprintf("docker container %s state=%s", primary, state)
 	switch state {
 	case "running":
 		sev = evidence.SeverityInfo
 	case "restarting":
 		sev = evidence.SeverityWarning
-		rawSummary = fmt.Sprintf("docker container %s state=restarting (%s)", primaryName(ct), ct.Status)
+		rawSummary = fmt.Sprintf("docker container %s state=restarting (%s)", primary, ct.Status)
 	case "exited", "dead":
 		sev = evidence.SeverityError
-		rawSummary = fmt.Sprintf("docker container %s state=%s (%s)", primaryName(ct), state, ct.Status)
+		rawSummary = fmt.Sprintf("docker container %s state=%s (%s)", primary, state, ct.Status)
 	case "paused", "created":
 		sev = evidence.SeverityWarning
 	default:
@@ -205,7 +203,7 @@ func (c *Client) itemFrom(serviceID string, ct containerSummary, observedAt, ret
 	case "unhealthy":
 		sev = evidence.SeverityError
 		readiness = "unhealthy"
-		rawSummary = fmt.Sprintf("docker container %s state=%s health=unhealthy", primaryName(ct), state)
+		rawSummary = fmt.Sprintf("docker container %s state=%s health=unhealthy", primary, state)
 	case "starting":
 		// Docker defines starting as not yet ready. Runtime state stays running,
 		// but readiness is not proven.
@@ -213,17 +211,18 @@ func (c *Client) itemFrom(serviceID string, ct containerSummary, observedAt, ret
 			sev = evidence.SeverityWarning
 		}
 		readiness = "starting"
-		rawSummary = fmt.Sprintf("docker container %s state=%s health=starting", primaryName(ct), state)
+		rawSummary = fmt.Sprintf("docker container %s state=%s health=starting", primary, state)
 	case "healthy":
 		readiness = "ready"
 	}
 
-	name, nameRedactions, nameCut := redaction.ApplyAndTruncate(c.Redact, primaryName(ct), 256)
-	stateClean, stateRedactions, stateCut := redaction.ApplyAndTruncate(c.Redact, state, 64)
+	name, nameCut := redaction.Truncate(primary, 256)
+	stateClean, stateCut := redaction.Truncate(state, 64)
 	statusClean, statusRedactions, statusCut := redaction.ApplyAndTruncate(c.Redact, ct.Status, 256)
 	imageClean, imageRedactions, imageCut := redaction.ApplyAndTruncate(c.Redact, ct.Image, 256)
 	names, namesRedactions, namesCut := c.cleanNames(ct.Names)
-	redactions := nameRedactions + stateRedactions + statusRedactions + imageRedactions + namesRedactions
+	// The summary shows the name and the state too.
+	redactions := 2*nameRedactions + 2*stateRedactions + statusRedactions + imageRedactions + namesRedactions
 	truncated := nameCut || stateCut || statusCut || imageCut || namesCut
 
 	attrs := map[string]any{
@@ -286,11 +285,10 @@ func (c *Client) now() time.Time {
 	return time.Now().UTC()
 }
 
-func primaryName(ct containerSummary) string {
-	if len(ct.Names) == 0 {
-		return ""
-	}
-	return normalizeName(ct.Names[0])
+// cleanName redacts one container name and gives it in lower case without the
+// initial slash.
+func (c *Client) cleanName(name string) (string, int) {
+	return c.Redact.ApplyLower(strings.TrimPrefix(strings.TrimSpace(name), "/"))
 }
 
 func (c *Client) cleanNames(names []string) ([]string, int, bool) {
@@ -303,7 +301,8 @@ func (c *Client) cleanNames(names []string) ([]string, int, bool) {
 	out := make([]string, 0, count)
 	redactions := 0
 	for _, name := range names[:count] {
-		clean, n, cut := redaction.ApplyAndTruncate(c.Redact, normalizeName(name), 128)
+		clean, n := c.cleanName(name)
+		clean, cut := redaction.Truncate(clean, 128)
 		redactions += n
 		truncated = truncated || cut
 		out = append(out, clean)

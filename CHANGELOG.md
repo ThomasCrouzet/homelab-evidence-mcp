@@ -33,6 +33,26 @@ This file records project changes. Its format uses
   positions, not matched values.
 - Add `docs/adding-an-adapter.md`, the guide to add a source kind through one
   descriptor.
+- Add optional `hosts` and `dependency_groups` configuration records with fixed
+  member services. With a configured host or group, `incident_context` accepts
+  exactly one of `service_id`, `host_id`, or `group_id`. Without them, the tool
+  list, the schemas, and the results do not change.
+- Add a `scope` block to a host or group response, with one row for each
+  configured member: outcome, returned and omitted items, and a reference to each
+  source outcome. The membership and the shared dependency are configuration, not
+  observations. See `docs/incident-context.md`.
+- Add `limits.max_scope_members` (default 16, range 1 through 64).
+- List the hosts and the dependency groups in `list_services`, and their
+  identifiers and the member limit in `evidence_capabilities`, when the
+  configuration has them.
+- Add the scope reasons `empty_scope`, `member_limit`, and `unresolved_member`,
+  and the error reasons `unknown_host` and `unknown_group`.
+- Add `docs/quickstart.md`, which goes from a safe configuration to an incident
+  timeline, with a terminal recording and a troubleshooting section. A test runs
+  each command of the page.
+- Add a conformance suite for adapters, an example adapter, and a review checklist
+  to `docs/adding-an-adapter.md`. Each row of the compatibility matrix states its
+  level, upstream version, and evidence.
 - Document why this GET-only server cannot read Pi-hole v6 or TrueNAS 26 and
   later. See `docs/transport-blocked-sources.md`.
 
@@ -51,6 +71,16 @@ This file records project changes. Its format uses
 - Mark a Gatus result time without a zone with `source_zone_known: false`.
 - Separate build, fixture, and live verification in the platform matrix. The
   tests fail when these pages stay behind a tagged release.
+- Change the configuration errors for an unknown key, a duplicate key, an invalid
+  source name, and an unusual header name. They give the line and the permitted
+  values, and they do not repeat the text.
+- Change `go run ./demo`: it builds the real binary and calls it over stdio with
+  four local fixtures. It no longer shows Beszel, ntfy, `search_logs`, or a failed
+  source.
+- Count the redactions of a Docker or Beszel state and of a Docker name for each
+  place that shows the text. `redactions_applied` can thus be higher than before.
+- Trim a large response to the byte budget in few passes. The retained items do
+  not change.
 - Use MCP Go SDK 1.9.1, `jsonschema-go` 0.4.4, and `golang.org/x/sys` 0.51.0.
 - Run the Dependabot auto-merge workflow on `pull_request`. GitHub blocks
   `pull_request_target` on public repositories, so each earlier run failed at
@@ -58,12 +88,23 @@ This file records project changes. Its format uses
   The workflow examines each dependency of a grouped update. One refused
   dependency keeps the full group manual.
 
+### Fixed
+
+- Keep one order for concurrent snapshot items. Snapshot reads less than one
+  second apart sort by source and service, so two runs give the same order.
+  `order_confidence` does not change.
+- Keep one order for Healthchecks checks with equal times after a server restart.
+
 ### Security
 
 - Redact each `auth` secret, its joined and base64 forms, and their URL-escaped
   and JSON-escaped forms.
 - Remove scalar values and anchor names from YAML parse errors, because a
   misplaced secret can be one of them.
+- Redact a Docker, Healthchecks, or Beszel state or name before the change to lower
+  case. A credential with an upper-case letter reached the evidence in lower case.
+- Remove unknown keys, invalid source names, unusual header names, and anchors
+  from configuration errors, because the text can be a misplaced secret.
 - Require Go 1.26.12 or later. It corrects GO-2026-7049, GO-2026-7051, and
   GO-2026-7052 in the standard library `net/http` packages.
 

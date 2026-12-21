@@ -1,6 +1,7 @@
 package evidence
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -318,4 +319,94 @@ func ids(items []Item) []string {
 		out[index] = item.ID
 	}
 	return out
+}
+
+// TestOrderConfidenceBy detects a wrong order claim for a timeline with several
+// reads of one source kind.
+func TestOrderConfidenceBy(t *testing.T) {
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	item := func(service string, source SourceKind, offset time.Duration) Item {
+		return Item{ServiceID: service, Source: source, ObservedAt: at.Add(offset), RetrievedAt: at.Add(time.Hour)}
+	}
+	instance := func(it Item) OrderOrigin {
+		return OrderOrigin{Read: it.ServiceID + string(it.Source), Clock: string(it.Source)}
+	}
+	client := func(it Item) OrderOrigin {
+		return OrderOrigin{Read: it.ServiceID + string(it.Source), Clock: it.ServiceID + string(it.Source)}
+	}
+	shared := func(it Item) OrderOrigin { return OrderOrigin{Read: string(it.Source), Clock: string(it.Source)} }
+	for _, tc := range []struct {
+		name   string
+		items  []Item
+		origin func(Item) OrderOrigin
+		pairs  int
+	}{
+		{"one clock", []Item{item("a", SourceNtfy, 0), item("b", SourceNtfy, time.Second)}, instance, 0},
+		{"two clocks", []Item{item("a", SourceLoki, 0), item("b", SourceLoki, time.Second)}, client, 1},
+		{"two clocks far apart", []Item{item("a", SourceLoki, 0), item("b", SourceLoki, time.Minute)}, client, 0},
+		{"two snapshots of one instance", []Item{item("a", SourceDocker, 0), item("b", SourceDocker, time.Minute)}, instance, 1},
+		{"one shared snapshot", []Item{item("a", SourceDocker, 0), item("b", SourceDocker, 0)}, shared, 0},
+		{"exact time after a snapshot of one instance", []Item{
+			{ServiceID: "a", Source: SourceHealthchecks, ObservedAt: at, RetrievedAt: at},
+			{ServiceID: "b", Source: SourceHealthchecks, ObservedAt: at.Add(time.Minute), RetrievedAt: at.Add(time.Hour),
+				Attributes: map[string]any{"current": false}},
+		}, instance, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, pairs := OrderConfidenceBy(tc.items, tc.origin); pairs != tc.pairs {
+				t.Fatalf("pairs=%d, want %d", pairs, tc.pairs)
+			}
+		})
+	}
+}
+
+// This test detects a snapshot order that follows the read that started first.
+// Concurrent reads give each snapshot its own read time, so a plain time sort
+// changes between runs, and a limit then keeps a different item.
+func TestSortItemsSnapshotReadsKeepOneOrder(t *testing.T) {
+	read := time.Date(2026, 12, 21, 10, 0, 0, 999_900_000, time.UTC)
+	snapshot := func(source SourceKind, service string, at time.Time) Item {
+		return Item{ID: NewOpaqueID("ev"), Source: source, ServiceID: service, ObservedAt: at, RetrievedAt: at}
+	}
+	want := []string{"beszel/app", "docker/app", "healthchecks/app", "healthchecks/cron"}
+	for _, offsets := range [][4]int{{0, 1, 2, 3}, {3, 2, 1, 0}, {2, 0, 3, 1}} {
+		at := func(index int) time.Time { return read.Add(time.Duration(offsets[index]) * 100 * time.Microsecond) }
+		items := []Item{
+			snapshot(SourceHealthchecks, "cron", at(3)),
+			snapshot(SourceBeszel, "app", at(0)),
+			snapshot(SourceHealthchecks, "app", at(2)),
+			snapshot(SourceDocker, "app", at(1)),
+		}
+		SortItems(items)
+		got := make([]string, len(items))
+		for index, item := range items {
+			got[index] = string(item.Source) + "/" + item.ServiceID
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("read offsets %v: order=%v, want %v", offsets, got, want)
+		}
+		if label, _ := OrderConfidence(items); label != OrderConfidenceApproximate {
+			t.Fatalf("read offsets %v: the tie-break changed order_confidence to %s", offsets, label)
+		}
+		if kept, _ := KeepNewest(items, 1); kept[0].Source != SourceHealthchecks || kept[0].ServiceID != "cron" {
+			t.Fatalf("read offsets %v: the limit kept %s/%s", offsets, kept[0].Source, kept[0].ServiceID)
+		}
+	}
+}
+
+// This test detects a snapshot tie-break that moves an item across a known
+// time: a source event, or a cached snapshot that is one second older or more.
+func TestSortItemsSnapshotTieKeepsTimeOrder(t *testing.T) {
+	read := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	items := []Item{
+		{ID: "after-line", Source: SourceBeszel, ObservedAt: read.Add(2 * time.Millisecond)},
+		{ID: "line", Source: SourceLoki, ObservedAt: read.Add(time.Millisecond)},
+		{ID: "before-line", Source: SourceDocker, ObservedAt: read},
+		{ID: "cached", Source: SourceHealthchecks, ObservedAt: read.Add(-time.Second)},
+		{ID: "older", Source: SourceNtfy, ObservedAt: read.Add(-time.Minute)},
+	}
+	SortItems(items)
+	if got, want := ids(items), []string{"older", "cached", "before-line", "line", "after-line"}; !slices.Equal(got, want) {
+		t.Fatalf("order=%v, want %v", got, want)
+	}
 }
