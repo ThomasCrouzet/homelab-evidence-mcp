@@ -5,7 +5,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/config"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/evidence"
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/registry"
 )
 
 func TestBuildTimeline_OrderAndNoRootCause(t *testing.T) {
@@ -23,7 +25,7 @@ func TestBuildTimeline_OrderAndNoRootCause(t *testing.T) {
 		{SourceName: "loki", Kind: evidence.SourceLoki, Status: "ok", ItemCount: 1},
 		{SourceName: "hc", Kind: evidence.SourceHealthchecks, Status: "error", Error: "timeout"},
 	}
-	b := BuildTimeline("jellyfin", t0.Add(-time.Minute), t2.Add(time.Minute), items, sources, 100)
+	b := BuildTimeline(testCatalog(), "jellyfin", t0.Add(-time.Minute), t2.Add(time.Minute), items, sources, 100)
 	if len(b.Items) != 3 {
 		t.Fatal(len(b.Items))
 	}
@@ -47,7 +49,7 @@ func TestBuildTimeline_Truncation(t *testing.T) {
 	for i := 0; i < 10; i++ {
 		items = append(items, evidence.Item{ID: string(rune('a' + i)), ObservedAt: base.Add(time.Duration(i) * time.Minute), Source: evidence.SourceLoki})
 	}
-	b := BuildTimeline("s", base, base.Add(time.Hour), items, nil, 3)
+	b := BuildTimeline(testCatalog(), "s", base, base.Add(time.Hour), items, nil, 3)
 	if !b.Truncated || len(b.Items) != 3 {
 		t.Fatalf("%v %d", b.Truncated, len(b.Items))
 	}
@@ -64,7 +66,7 @@ func TestBuildTimeline_SourceTruncation(t *testing.T) {
 		Status:     "ok",
 		Truncated:  true,
 	}}
-	b := BuildTimeline("s", base, base.Add(time.Hour), nil, sources, 10)
+	b := BuildTimeline(testCatalog(), "s", base, base.Add(time.Hour), nil, sources, 10)
 	if !b.Truncated {
 		t.Fatal("source truncation must surface on the bundle")
 	}
@@ -77,7 +79,7 @@ func TestBuildTimeline_SourceTruncation(t *testing.T) {
 }
 
 func TestBuildTimeline_EmptyHonest(t *testing.T) {
-	b := BuildTimeline("s", time.Now().Add(-time.Hour), time.Now(), nil, nil, 10)
+	b := BuildTimeline(testCatalog(), "s", time.Now().Add(-time.Hour), time.Now(), nil, nil, 10)
 	if !strings.Contains(b.FactualSummary, "does not prove that no event occurred") {
 		t.Fatal(b.FactualSummary)
 	}
@@ -89,7 +91,7 @@ func TestBuildTimeline_FactualSummaryGoldenPhrases(t *testing.T) {
 		ID: "1", Source: evidence.SourceGatus, SourceID: "e", Kind: evidence.KindEndpointCheck,
 		ObservedAt: now, RetrievedAt: now, Summary: "fail", Severity: evidence.SeverityError,
 	}}
-	b := BuildTimeline("media", now.Add(-time.Hour), now, items, []evidence.SourceOutcome{{Status: "ok"}}, 10)
+	b := BuildTimeline(testCatalog(), "media", now.Add(-time.Hour), now, items, []evidence.SourceOutcome{{Status: "ok"}}, 10)
 	for _, w := range []string{"timeline uses observed_at order", "Correlation does not identify a root cause"} {
 		if !strings.Contains(b.FactualSummary, w) {
 			t.Fatalf("missing %q in %s", w, b.FactualSummary)
@@ -101,4 +103,24 @@ func TestBuildTimeline_FactualSummaryGoldenPhrases(t *testing.T) {
 			t.Fatalf("forbidden phrase %q in %s", f, b.FactualSummary)
 		}
 	}
+}
+
+// testCatalog gives the six built-in kinds with their rank and summary
+// severities. These tests do not need the adapters.
+func testCatalog() *registry.Catalog {
+	return registry.NewCatalog(
+		registry.Kind{Name: evidence.SourceGatus, Binding: config.BindingCodec{Rank: 10},
+			SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityCritical}},
+		registry.Kind{Name: evidence.SourceDocker, Binding: config.BindingCodec{Rank: 20},
+			SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityWarning}},
+		registry.Kind{Name: evidence.SourceLoki, Binding: config.BindingCodec{Rank: 30},
+			SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityCritical}},
+		registry.Kind{Name: evidence.SourceHealthchecks, Binding: config.BindingCodec{Rank: 40},
+			SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityWarning}},
+		registry.Kind{Name: evidence.SourceBeszel, Binding: config.BindingCodec{Rank: 50},
+			SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityWarning}},
+		registry.Kind{Name: evidence.SourceNtfy, Binding: config.BindingCodec{Rank: 60},
+			SummarySeverities: []evidence.Severity{
+				evidence.SeverityError, evidence.SeverityCritical, evidence.SeverityWarning}},
+	)
 }

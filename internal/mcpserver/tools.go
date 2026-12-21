@@ -13,6 +13,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/audit"
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/config"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/correlation"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/evidence"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/httpx"
@@ -132,7 +133,7 @@ func (a *App) toolCapabilities(ctx context.Context, _ *mcp.CallToolRequest, _ em
 			ReadOnly:       true,
 			Transport:      "stdio",
 			AdaptersActive: adapters,
-			AdapterKinds:   []evidence.SourceKind{evidence.SourceGatus, evidence.SourceDocker, evidence.SourceLoki, evidence.SourceHealthchecks, evidence.SourceBeszel, evidence.SourceNtfy},
+			AdapterKinds:   a.catalog.Names(),
 			ServicesCount:  a.Registry.Len(),
 			Tools: []string{
 				"evidence_capabilities", "list_services", "service_status",
@@ -160,7 +161,7 @@ func (a *App) toolCapabilities(ctx context.Context, _ *mcp.CallToolRequest, _ em
 			},
 			SourceCache:   httpx.CombinedStats(append([]*httpx.LockedClient{a.HTTP}, a.SourceClients...)...),
 			EvidenceCache: a.Cache.Stats(),
-			Features: []string{
+			Features: append([]string{
 				"canonical_service_registry",
 				"deterministic_timeline",
 				"partial_results",
@@ -170,17 +171,8 @@ func (a *App) toolCapabilities(ctx context.Context, _ *mcp.CallToolRequest, _ em
 				"source_response_cache",
 				"compact_incident_context",
 				"tool_budgets",
-				"beszel",
-				"ntfy",
-			},
-			CompatibilityNotes: []string{
-				"Gatus uses GET /api/v1/endpoints/statuses. It selects the result with the maximum timestamp, not by slice order.",
-				"Docker uses GET /containers/json?all=true. It gives filtered fields and does not include Config.Env. observed_at is the initial collection time.",
-				"Loki uses GET /loki/api/v1/query_range. The configuration supplies the selector.",
-				"Healthchecks uses GET /api/v3/checks/ with X-Api-Key. It accepts the unique_key from a read-only key. It does not include ping URLs, UUIDs, or unique keys.",
-				"Beszel uses GET /api/systems or /api/beszel/systems. It gives snapshot metrics.",
-				"ntfy uses GET /{topic}/json?poll=1. The configuration supplies the topic.",
-			},
+			}, a.kindFeatures()...),
+			CompatibilityNotes: a.compatibilityNotes(),
 			Warnings: []string{
 				"This server puts evidence from different sources in one timeline. It does not identify a root cause.",
 				"If there is no evidence, this does not prove that no event occurred.",
@@ -250,48 +242,24 @@ func (a *App) toolServiceStatus(ctx context.Context, _ *mcp.CallToolRequest, in 
 			items = append(items, its...)
 		}
 
-		if svc.Sources.Gatus != nil {
+		for _, kind := range a.catalog.Kinds() {
+			if !kind.Supports(registry.ToolServiceStatus) {
+				add(evidence.SourceOutcome{Kind: kind.Name, Status: "skipped",
+					Error: fmt.Sprintf("%s not queried by service_status", kind.Name)})
+				continue
+			}
+			binding := svc.Sources.Binding(string(kind.Name))
+			if binding == nil {
+				add(evidence.SourceOutcome{Kind: kind.Name, Status: "absent"})
+				continue
+			}
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				o, its := a.collectGatusStatus(ctx, svc.ID, svc.Sources.Gatus)
+				o, its := kind.Collector.Snapshot(ctx, a, svc.ID, binding, registry.Window{})
 				add(o, its...)
 			}()
-		} else {
-			add(evidence.SourceOutcome{SourceName: "", Kind: evidence.SourceGatus, Status: "absent"})
 		}
-		if svc.Sources.Docker != nil {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				o, its := a.collectDockerStatus(ctx, svc.ID, svc.Sources.Docker)
-				add(o, its...)
-			}()
-		} else {
-			add(evidence.SourceOutcome{Kind: evidence.SourceDocker, Status: "absent"})
-		}
-		if svc.Sources.Healthchecks != nil {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				o, its := a.collectHCStatus(ctx, svc.ID, svc.Sources.Healthchecks)
-				add(o, its...)
-			}()
-		} else {
-			add(evidence.SourceOutcome{Kind: evidence.SourceHealthchecks, Status: "absent"})
-		}
-		if svc.Sources.Beszel != nil {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				o, its := a.collectBeszel(ctx, svc.ID, svc.Sources.Beszel)
-				add(o, its...)
-			}()
-		} else {
-			add(evidence.SourceOutcome{Kind: evidence.SourceBeszel, Status: "absent"})
-		}
-		add(evidence.SourceOutcome{Kind: evidence.SourceLoki, Status: "skipped", Error: "loki not queried by service_status"})
-		add(evidence.SourceOutcome{Kind: evidence.SourceNtfy, Status: "skipped", Error: "ntfy not queried by service_status"})
 
 		wg.Wait()
 		evidence.SortItems(items)
@@ -387,65 +355,27 @@ func (a *App) toolIncidentContext(ctx context.Context, _ *mcp.CallToolRequest, i
 			items = append(items, its...)
 		}
 
-		if svc.Sources.Gatus != nil {
+		for _, kind := range a.catalog.Kinds() {
+			if !kind.Supports(registry.ToolIncidentContext) {
+				add(evidence.SourceOutcome{Kind: kind.Name, Status: "skipped",
+					Error: fmt.Sprintf("%s not queried by incident_context", kind.Name)})
+				continue
+			}
+			binding := svc.Sources.Binding(string(kind.Name))
+			if binding == nil {
+				add(evidence.SourceOutcome{Kind: kind.Name, Status: "absent"})
+				continue
+			}
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				o, its := a.collectGatusWindow(ctx, svc.ID, svc.Sources.Gatus, winStart, winEnd, maxItems)
+				window := registry.Window{
+					Start: winStart, End: winEnd,
+					Limit: maxItems, LogLimit: a.Cfg.Limits.MaxLogLines,
+				}
+				o, its := kind.Collector.Window(ctx, a, svc.ID, binding, window)
 				add(o, its...)
 			}()
-		} else {
-			add(evidence.SourceOutcome{Kind: evidence.SourceGatus, Status: "absent"})
-		}
-		if svc.Sources.Docker != nil {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				o, its := a.collectDockerWindow(ctx, svc.ID, svc.Sources.Docker, winStart, winEnd)
-				add(o, its...)
-			}()
-		} else {
-			add(evidence.SourceOutcome{Kind: evidence.SourceDocker, Status: "absent"})
-		}
-		if svc.Sources.Loki != nil {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				o, its := a.collectLoki(ctx, svc.ID, svc.Sources.Loki, winStart, winEnd, "", "", a.Cfg.Limits.MaxLogLines)
-				add(o, its...)
-			}()
-		} else {
-			add(evidence.SourceOutcome{Kind: evidence.SourceLoki, Status: "absent"})
-		}
-		if svc.Sources.Healthchecks != nil {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				o, its := a.collectHCWindow(ctx, svc.ID, svc.Sources.Healthchecks, winStart, winEnd)
-				add(o, its...)
-			}()
-		} else {
-			add(evidence.SourceOutcome{Kind: evidence.SourceHealthchecks, Status: "absent"})
-		}
-		if svc.Sources.Beszel != nil {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				o, its := a.collectBeszelWindow(ctx, svc.ID, svc.Sources.Beszel, winStart, winEnd)
-				add(o, its...)
-			}()
-		} else {
-			add(evidence.SourceOutcome{Kind: evidence.SourceBeszel, Status: "absent"})
-		}
-		if svc.Sources.Ntfy != nil {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				o, its := a.collectNtfy(ctx, svc.ID, svc.Sources.Ntfy, winStart, winEnd, a.Cfg.Limits.MaxLogLines)
-				add(o, its...)
-			}()
-		} else {
-			add(evidence.SourceOutcome{Kind: evidence.SourceNtfy, Status: "absent"})
 		}
 
 		wg.Wait()
@@ -459,7 +389,7 @@ func (a *App) toolIncidentContext(ctx context.Context, _ *mcp.CallToolRequest, i
 		}
 		evidence.AnnotateItemTimes(items)
 		evidence.AnnotateOutcomeTimes(sources, items)
-		bundle := correlation.BuildTimeline(svc.ID, winStart, winEnd, items, sources, buildMax)
+		bundle := correlation.BuildTimeline(a.catalog, svc.ID, winStart, winEnd, items, sources, buildMax)
 		if configured == 0 {
 			complete = false
 			bundle.Reason = "no_bound_sources"
@@ -472,13 +402,13 @@ func (a *App) toolIncidentContext(ctx context.Context, _ *mcp.CallToolRequest, i
 		bundle.ByteBudget = a.Cfg.Limits.MaxIncidentBytes
 		if in.Compact {
 			var compactErr error
-			bundle, compactErr = compactIncident(bundle, maxItems, a.Cfg.Limits.MaxIncidentBytes)
+			bundle, compactErr = compactIncident(a.catalog, bundle, maxItems, a.Cfg.Limits.MaxIncidentBytes)
 			if compactErr != nil {
 				return a.toolErrorWithReason("incident_context", svc.ID, "response_budget_exceeded", compactErr)
 			}
 		} else {
 			bundle.DeliveryComplete = !selectionTruncated
-			if err := finalizeIncidentResponse(&bundle, maxItems); err != nil {
+			if err := finalizeIncidentResponse(a.catalog, &bundle, maxItems); err != nil {
 				return a.toolErrorWithReason("incident_context", svc.ID, "response_budget_exceeded", err)
 			}
 		}
@@ -510,8 +440,12 @@ func (a *App) toolSearchLogs(ctx context.Context, _ *mcp.CallToolRequest, in sea
 		if err != nil {
 			return a.toolErrorWithReason("search_logs", strings.TrimSpace(in.ServiceID), unknownServiceReason(in.ServiceID), err)
 		}
-		if svc.Sources.Loki == nil {
-			return a.toolErrorWithReason("search_logs", svc.ID, "binding_missing", fmt.Errorf("service %s has no loki binding", svc.ID))
+		// The output holds one source. The first bound log kind in rank order
+		// answers, and source.kind names it.
+		logKinds := a.boundKinds(svc, registry.ToolSearchLogs)
+		if len(logKinds) == 0 {
+			return a.toolErrorWithReason("search_logs", svc.ID, "binding_missing",
+				fmt.Errorf("service %s has no %s binding", svc.ID, a.toolKindNames(registry.ToolSearchLogs)))
 		}
 		winStart, winEnd, err := a.parseWindow(in.Start, in.End, in.Duration, a.Cfg.Limits.DefaultWindow, a.Cfg.Limits.MaxIncidentWindow)
 		if err != nil {
@@ -526,7 +460,9 @@ func (a *App) toolSearchLogs(ctx context.Context, _ *mcp.CallToolRequest, in sea
 		}
 		ctx, cancel := context.WithTimeout(ctx, a.Cfg.Limits.TotalTimeout)
 		defer cancel()
-		o, items := a.collectLoki(ctx, svc.ID, svc.Sources.Loki, winStart, winEnd, in.Text, in.Regex, limit)
+		o, items := logKinds[0].Collector.Logs(ctx, a, svc.ID, svc.Sources.Binding(string(logKinds[0].Name)), registry.Window{
+			Start: winStart, End: winEnd, Limit: limit, LogLimit: limit, Text: in.Text, Regex: in.Regex,
+		})
 		o.ServiceID = svc.ID
 		if o.Status != "ok" {
 			sourceErr := errors.New(o.Error)
@@ -601,24 +537,31 @@ func (a *App) toolFailedCrons(ctx context.Context, _ *mcp.CallToolRequest, in fa
 			if err != nil {
 				return a.toolErrorWithReason("failed_crons", sid, unknownServiceReason(sid), err)
 			}
-			if svc.Sources.Healthchecks == nil {
-				return a.toolErrorWithReason("failed_crons", sid, "binding_missing", fmt.Errorf("service %s has no healthchecks binding", sid))
+			cronKinds := a.boundKinds(svc, registry.ToolFailedCrons)
+			if len(cronKinds) == 0 {
+				return a.toolErrorWithReason("failed_crons", sid, "binding_missing",
+					fmt.Errorf("service %s has no %s binding", sid, a.toolKindNames(registry.ToolFailedCrons)))
 			}
-			o, its := a.collectHCWindow(ctx, svc.ID, svc.Sources.Healthchecks, winStart, winEnd)
-			o.ServiceID = svc.ID
-			sources = append(sources, o)
-			items = append(items, its...)
+			for _, kind := range cronKinds {
+				o, its := kind.Collector.Window(ctx, a, svc.ID, svc.Sources.Binding(string(kind.Name)), registry.Window{Start: winStart, End: winEnd})
+				o.ServiceID = svc.ID
+				sources = append(sources, o)
+				items = append(items, its...)
+			}
 		} else {
 			// Default global scope is the declared service registry. A
 			// configured source with no registered binding stays excluded and
 			// explicitly reports that limit instead of exposing every check.
-			registeredOutcomes, registeredItems, excluded := a.collectRegisteredFailedCrons(ctx, winStart, winEnd)
-			sources = append(sources, registeredOutcomes...)
-			items = append(items, registeredItems...)
-			if len(a.hc) == 0 {
-				sources = append(sources, evidence.SourceOutcome{Kind: evidence.SourceHealthchecks, Status: "absent"})
+			cronWindow := registry.Window{Start: winStart, End: winEnd}
+			for _, kind := range a.catalog.WithTool(registry.ToolFailedCrons) {
+				registeredOutcomes, registeredItems, excluded := kind.Collector.Crons(ctx, a, a.Registry.All(), cronWindow)
+				sources = append(sources, registeredOutcomes...)
+				items = append(items, registeredItems...)
+				if len(a.Adapters(kind.Name)) == 0 {
+					sources = append(sources, evidence.SourceOutcome{Kind: kind.Name, Status: "absent"})
+				}
+				scopeExcluded = scopeExcluded || excluded
 			}
-			scopeExcluded = excluded
 		}
 		evidence.SortItems(items)
 		evidence.SortOutcomes(sources)
@@ -781,4 +724,47 @@ func clamp(v, def, max int) int {
 		return max
 	}
 	return v
+}
+
+// boundKinds gives the kinds that serve the tool and that the service binds,
+// in rank order.
+func (a *App) boundKinds(svc config.Service, tool registry.Tool) []registry.Kind {
+	var bound []registry.Kind
+	for _, kind := range a.catalog.WithTool(tool) {
+		if svc.Sources.Binding(string(kind.Name)) != nil {
+			bound = append(bound, kind)
+		}
+	}
+	return bound
+}
+
+// toolKindNames names the kinds that serve the tool, for a missing binding.
+func (a *App) toolKindNames(tool registry.Tool) string {
+	var names []string
+	for _, kind := range a.catalog.WithTool(tool) {
+		names = append(names, string(kind.Name))
+	}
+	return strings.Join(names, " or ")
+}
+
+// kindFeatures gives the per-kind feature words in catalog order.
+func (a *App) kindFeatures() []string {
+	features := make([]string, 0, len(a.catalog.Kinds()))
+	for _, kind := range a.catalog.Kinds() {
+		if kind.Feature != "" {
+			features = append(features, kind.Feature)
+		}
+	}
+	return features
+}
+
+// compatibilityNotes gives the read-route note of every kind in catalog order.
+func (a *App) compatibilityNotes() []string {
+	notes := make([]string, 0, len(a.catalog.Kinds()))
+	for _, kind := range a.catalog.Kinds() {
+		if kind.CompatibilityNote != "" {
+			notes = append(notes, kind.CompatibilityNote)
+		}
+	}
+	return notes
 }

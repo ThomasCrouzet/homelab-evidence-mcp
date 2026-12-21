@@ -127,6 +127,7 @@ func mustOutputSchema[T any]() *jsonschema.Schema {
 		reflect.TypeFor[evidence.Severity]():    {Type: "string", Enum: severityEnum()},
 		reflect.TypeFor[evidence.Freshness]():   {Type: "string", Enum: freshnessEnum()},
 		reflect.TypeFor[evidence.TimeQuality](): {Type: "string", Enum: timeQualityEnum()},
+		reflect.TypeFor[registry.Coverage]():    coverageSchema(),
 	}}
 	schema, err := jsonschema.For[T](options)
 	if err != nil {
@@ -170,10 +171,33 @@ func applyStatusEnum(schema *jsonschema.Schema) {
 	}
 }
 
+// sourceKindEnum gives the registered source kinds in catalog order.
 func sourceKindEnum() []any {
-	return stringEnum(string(evidence.SourceGatus), string(evidence.SourceDocker),
-		string(evidence.SourceLoki), string(evidence.SourceHealthchecks),
-		string(evidence.SourceBeszel), string(evidence.SourceNtfy))
+	names := builtinCatalog().Names()
+	values := make([]string, 0, len(names))
+	for _, name := range names {
+		values = append(values, string(name))
+	}
+	return stringEnum(values...)
+}
+
+// coverageSchema gives the per-kind coverage flags in catalog order. A new
+// kind appears here without a schema edit.
+func coverageSchema() *jsonschema.Schema {
+	names := builtinCatalog().Names()
+	properties := make(map[string]*jsonschema.Schema, len(names))
+	required := make([]string, 0, len(names))
+	for _, name := range names {
+		properties[string(name)] = &jsonschema.Schema{Type: "boolean"}
+		required = append(required, string(name))
+	}
+	return &jsonschema.Schema{
+		Type:                 "object",
+		Properties:           properties,
+		Required:             required,
+		PropertyOrder:        required,
+		AdditionalProperties: &jsonschema.Schema{Not: &jsonschema.Schema{}},
+	}
 }
 
 func evidenceKindEnum() []any {

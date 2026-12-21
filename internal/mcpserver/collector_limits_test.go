@@ -91,13 +91,14 @@ func TestSaturatedSourceDoesNotBlockAnotherSource(t *testing.T) {
 	defer close(release)
 	now := time.Now().UTC()
 	for _, service := range app.Cfg.Services {
-		if service.Sources.Loki == nil {
+		ref, ok := service.Sources.Binding("loki").(config.LokiRef)
+		if !ok {
 			continue
 		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			app.collectLoki(context.Background(), service.ID, service.Sources.Loki, now.Add(-time.Minute), now, "", "", 1)
+			collectLoki(context.Background(), app, service.ID, ref, now.Add(-time.Minute), now, "", "", 1)
 		}()
 	}
 	deadline := time.Now().Add(10 * time.Second)
@@ -109,7 +110,7 @@ func TestSaturatedSourceDoesNotBlockAnotherSource(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	outcome, _ := app.collectGatusStatus(ctx, "other", &config.GatusRef{Source: "gatus", EndpointKey: "x"})
+	outcome, _ := collectGatusStatus(ctx, app, "other", config.GatusRef{Source: "gatus", EndpointKey: "x"})
 	if outcome.Status != "ok" {
 		t.Fatalf("unrelated source outcome=%+v, want ok", outcome)
 	}
@@ -140,11 +141,11 @@ func TestQueueTimeoutReportsConcurrencyReason(t *testing.T) {
 			var outcome evidence.SourceOutcome
 			switch kind {
 			case "gatus":
-				outcome, _ = app.collectGatusStatus(context.Background(), "s", &config.GatusRef{Source: "src", EndpointKey: "x"})
+				outcome, _ = collectGatusStatus(context.Background(), app, "s", config.GatusRef{Source: "src", EndpointKey: "x"})
 			case "beszel":
-				outcome, _ = app.collectBeszel(context.Background(), "s", &config.BeszelRef{Source: "src", SystemName: "x"})
+				outcome, _ = collectBeszel(context.Background(), app, "s", config.BeszelRef{Source: "src", SystemName: "x"})
 			case "docker":
-				outcome, _ = app.collectDockerStatus(context.Background(), "s", &config.DockerRef{Source: "src", ContainerName: "x"})
+				outcome, _ = collectDockerStatus(context.Background(), app, "s", config.DockerRef{Source: "src", ContainerName: "x"})
 			}
 			if outcome.Status != "timeout" || outcome.Reason != "source_concurrency_limited" || outcome.Complete {
 				t.Fatalf("outcome=%+v, want timeout with source_concurrency_limited", outcome)
@@ -168,9 +169,9 @@ func TestExhaustedRetryStopsPathFallback(t *testing.T) {
 				"\n    retry: { max_attempts: 2, base_delay: 10ms, max_delay: 10ms }\n")
 			var outcome evidence.SourceOutcome
 			if kind == "gatus" {
-				outcome, _ = app.collectGatusStatus(context.Background(), "s", &config.GatusRef{Source: "src", EndpointKey: "x"})
+				outcome, _ = collectGatusStatus(context.Background(), app, "s", config.GatusRef{Source: "src", EndpointKey: "x"})
 			} else {
-				outcome, _ = app.collectBeszel(context.Background(), "s", &config.BeszelRef{Source: "src", SystemName: "x"})
+				outcome, _ = collectBeszel(context.Background(), app, "s", config.BeszelRef{Source: "src", SystemName: "x"})
 			}
 			if outcome.Status != "error" || outcome.Reason != "retry_exhausted" {
 				t.Fatalf("outcome=%+v, want retry_exhausted", outcome)
@@ -202,8 +203,8 @@ func TestExhaustedRetryKeepsPartialEvidence(t *testing.T) {
 	t.Setenv("HC_LIMITS_TOKEN", "limits-token")
 	app := limitsApp(t, "version: 1\nsources:\n  hc:\n    kind: healthchecks\n    base_url: "+server.URL+
 		"\n    token_env: HC_LIMITS_TOKEN\n    retry: { max_attempts: 2, base_delay: 10ms, max_delay: 10ms }\n")
-	ref := &config.HealthchecksRef{Source: "hc", CheckTags: []string{"ops"}, HistoryMode: "transitions"}
-	outcome, items := app.collectHCWindow(context.Background(), "s", ref, now.Add(-time.Hour), now)
+	ref := config.HealthchecksRef{Source: "hc", CheckTags: []string{"ops"}, HistoryMode: "transitions"}
+	outcome, items := collectHCWindow(context.Background(), app, "s", ref, now.Add(-time.Hour), now)
 	if len(items) != 1 || outcome.ItemCount != 1 {
 		t.Fatalf("items=%d outcome=%+v, want the transition of the healthy check", len(items), outcome)
 	}
@@ -211,8 +212,8 @@ func TestExhaustedRetryKeepsPartialEvidence(t *testing.T) {
 		t.Fatalf("outcome=%+v, want incomplete coverage with retry_exhausted", outcome)
 	}
 	// Without a kept item the read is an error with the same reason.
-	ref = &config.HealthchecksRef{Source: "hc", CheckUniqueKey: bad, HistoryMode: "transitions"}
-	outcome, _ = app.collectHCWindow(context.Background(), "s", ref, now.Add(-time.Hour), now)
+	ref = config.HealthchecksRef{Source: "hc", CheckUniqueKey: bad, HistoryMode: "transitions"}
+	outcome, _ = collectHCWindow(context.Background(), app, "s", ref, now.Add(-time.Hour), now)
 	if outcome.Status != "error" || outcome.Reason != "retry_exhausted" {
 		t.Fatalf("outcome=%+v, want an error with retry_exhausted", outcome)
 	}

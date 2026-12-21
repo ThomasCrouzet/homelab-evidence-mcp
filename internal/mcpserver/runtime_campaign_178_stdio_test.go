@@ -313,7 +313,7 @@ services:
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, _, _ = app.collectRegisteredFailedCrons(callCtx, time.Now().UTC().Add(-time.Hour), time.Now().UTC())
+		_, _, _ = collectRegisteredFailedCrons(callCtx, app, app.Cfg.Services, time.Now().UTC().Add(-time.Hour), time.Now().UTC())
 	}()
 	select {
 	case <-started:
@@ -331,7 +331,7 @@ services:
 	}
 
 	block.Store(false)
-	outcomes, _, _ := app.collectRegisteredFailedCrons(context.Background(), time.Now().UTC().Add(-time.Hour), time.Now().UTC())
+	outcomes, _, _ := collectRegisteredFailedCrons(context.Background(), app, app.Cfg.Services, time.Now().UTC().Add(-time.Hour), time.Now().UTC())
 	if len(outcomes) != 1 || outcomes[0].Status != "ok" {
 		t.Fatalf("a collection after cancellation failed: %+v", outcomes)
 	}

@@ -12,12 +12,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/adapters/beszel"
-	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/adapters/docker"
-	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/adapters/gatus"
-	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/adapters/healthchecks"
-	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/adapters/loki"
-	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/adapters/ntfy"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/audit"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/config"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/evidence"
@@ -64,18 +58,80 @@ type App struct {
 	Audit             *audit.Logger
 	Log               *slog.Logger
 
-	gatus  map[string]*gatus.Client
-	dock   map[string]*docker.Client
-	loki   map[string]*loki.Client
-	hc     map[string]*healthchecks.Client
-	beszel map[string]*beszel.Client
-	ntfy   map[string]*ntfy.Client
+	catalog *registry.Catalog
+	// clients holds the adapter of each configured source by kind and name.
+	clients map[evidence.SourceKind]map[string]any
 
 	budget *toolBudget
 }
 
+// Adapters gives the clients of one kind by source name.
+func (a *App) Adapters(kind evidence.SourceKind) map[string]any {
+	return a.clients[kind]
+}
+
+// Limits gives the effective limits.
+func (a *App) Limits() config.Limits { return a.Cfg.Limits }
+
+// RunSource runs one source read. It applies the per-source deadline and the
+// per-source accounting.
+func (a *App) RunSource(ctx context.Context, sourceName string, kind evidence.SourceKind, fn func(context.Context) ([]evidence.Item, error)) (evidence.SourceOutcome, []evidence.Item) {
+	t0 := time.Now()
+	requestCtx, info := httpx.WithRequestInfo(ctx)
+	if err := ctx.Err(); err != nil {
+		outcome := a.sourceErrorOutcome(ctx, ctx, sourceName, kind, err, t0)
+		outcome.CacheState, outcome.CacheAgeS = info.Snapshot()
+		return outcome, nil
+	}
+	// Each source enforces its own rate and in-flight limit in httpx. A
+	// saturated source therefore cannot hold a global slot that another source
+	// needs, and a cache hit or a coalesced wait takes no upstream slot.
+	sctx, cancel := context.WithTimeout(requestCtx, a.Cfg.Limits.PerSourceTimeout)
+	defer cancel()
+	items, err := fn(sctx)
+	for index := range items {
+		items[index].Untrusted = true
+	}
+	evidence.MarkSourceFreshness(items)
+	cacheState, cacheAge := info.Snapshot()
+	if err == nil {
+		cancelErr := ctx.Err()
+		if cancelErr == nil {
+			cancelErr = sctx.Err()
+		}
+		if cancelErr != nil {
+			// Keep validated partial evidence but never report a canceled or
+			// timed-out collection as a successful one.
+			outcome := a.sourceErrorOutcome(ctx, sctx, sourceName, kind, cancelErr, t0)
+			outcome.ItemCount = len(items)
+			outcome.CacheState, outcome.CacheAgeS = cacheState, cacheAge
+			return outcome, items
+		}
+	}
+	if err != nil {
+		outcome := a.sourceErrorOutcome(ctx, sctx, sourceName, kind, err, t0)
+		outcome.ItemCount = len(items)
+		outcome.CacheState, outcome.CacheAgeS = cacheState, cacheAge
+		return outcome, items
+	}
+	return evidence.SourceOutcome{
+		SourceName: sourceName,
+		Kind:       kind,
+		Status:     "ok",
+		ItemCount:  len(items),
+		Complete:   true,
+		CacheState: cacheState,
+		CacheAgeS:  cacheAge,
+		DurationMS: time.Since(t0).Milliseconds(),
+	}, items
+}
+
 // NewApp makes adapters and gets tokens.
 func NewApp(cfg *config.Config, log *slog.Logger, aud *audit.Logger) (*App, error) {
+	return newApp(builtinCatalog(), cfg, log, aud)
+}
+
+func newApp(catalog *registry.Catalog, cfg *config.Config, log *slog.Logger, aud *audit.Logger) (*App, error) {
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	}
@@ -121,22 +177,22 @@ func NewApp(cfg *config.Config, log *slog.Logger, aud *audit.Logger) (*App, erro
 	})
 	app := &App{
 		Cfg:               cfg,
-		Registry:          registry.New(cfg),
+		Registry:          registry.New(catalog, cfg),
 		HTTP:              hc,
 		SourceCacheBudget: sourceBudget,
 		Redact:            eng,
 		Cache:             evidence.NewCache(cfg.Limits.EvidenceCacheTTL, cfg.Limits.EvidenceCacheMax, cfg.Limits.EvidenceCacheMaxBytes),
 		Audit:             aud,
 		Log:               log,
-		gatus:             map[string]*gatus.Client{},
-		dock:              map[string]*docker.Client{},
-		loki:              map[string]*loki.Client{},
-		hc:                map[string]*healthchecks.Client{},
-		beszel:            map[string]*beszel.Client{},
-		ntfy:              map[string]*ntfy.Client{},
+		catalog:           catalog,
+		clients:           make(map[evidence.SourceKind]map[string]any, len(cfg.Sources)),
 		budget:            newToolBudget(cfg.Limits.MaxToolCallsPerMinute, cfg.Limits.MaxConcurrentTools),
 	}
 	for name, src := range cfg.Sources {
+		kind, ok := app.catalog.Lookup(evidence.SourceKind(src.Kind))
+		if !ok {
+			return nil, fmt.Errorf("source %s: unknown source kind %s", name, src.Kind)
+		}
 		client := hc
 		if src.CAFile != "" || len(src.AllowedCIDRs) > 0 {
 			// The isolated client inherits the global extra trust. A source
@@ -169,21 +225,21 @@ func NewApp(cfg *config.Config, log *slog.Logger, aud *audit.Logger) (*App, erro
 		if err := client.SetSourceLimits(name, src.HTTPLimits()); err != nil {
 			return nil, fmt.Errorf("source %s limits: %w", name, err)
 		}
-		headers := headersBySource[name]
-		switch src.Kind {
-		case "gatus":
-			app.gatus[name] = &gatus.Client{HTTP: client, DestName: name, Headers: headers, Redact: eng}
-		case "docker":
-			app.dock[name] = &docker.Client{HTTP: client, DestName: name, Headers: headers, Redact: eng, APIVersion: src.APIVersion}
-		case "loki":
-			app.loki[name] = &loki.Client{HTTP: client, DestName: name, Headers: headers, Redact: eng, MaxLineBytes: cfg.Limits.MaxLogLineBytes}
-		case "healthchecks":
-			app.hc[name] = &healthchecks.Client{HTTP: client, DestName: name, Headers: headers, Redact: eng}
-		case "beszel":
-			app.beszel[name] = &beszel.Client{HTTP: client, DestName: name, Headers: headers, Redact: eng}
-		case "ntfy":
-			app.ntfy[name] = &ntfy.Client{HTTP: client, DestName: name, Headers: headers, Redact: eng, MaxLineBytes: cfg.Limits.MaxLogLineBytes}
+		adapter, err := kind.NewAdapter(registry.AdapterEnv{
+			HTTP:     client,
+			DestName: name,
+			Headers:  headersBySource[name],
+			Redact:   eng,
+			Source:   src,
+			Limits:   cfg.Limits,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("source %s: %w", name, err)
 		}
+		if app.clients[kind.Name] == nil {
+			app.clients[kind.Name] = make(map[string]any, 1)
+		}
+		app.clients[kind.Name][name] = adapter
 	}
 	if cfg.Limits.WarnEmptyBindings {
 		for _, svc := range cfg.Services {

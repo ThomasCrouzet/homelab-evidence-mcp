@@ -39,7 +39,7 @@ func TestCompactIncident_SummaryMatchesRetainedItems(t *testing.T) {
 	bundle := compactFixture()
 	bundle.Items[1].Severity = evidence.SeverityError
 	bundle.Items[1].Freshness = evidence.FreshnessStale
-	got, err := compactIncident(bundle, 1, 1<<20)
+	got, err := compactIncident(builtinCatalog(), bundle, 1, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestCompactIncident_SummaryKeepsOmittedSourceWarning(t *testing.T) {
 	bundle := compactFixture()
 	bundle.Sources[1].Reason = "retention_limited"
 	bundle.Sources[1].Complete = false
-	got, err := compactIncident(bundle, 1, 1<<20)
+	got, err := compactIncident(builtinCatalog(), bundle, 1, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestCompactIncident_MetadataOverflowIsAnError(t *testing.T) {
 			Complete:   false,
 		})
 	}
-	if _, err := compactIncident(bundle, 1, 8192); err == nil {
+	if _, err := compactIncident(builtinCatalog(), bundle, 1, 8192); err == nil {
 		t.Fatal("metadata-only overflow must fail closed")
 	}
 }
@@ -104,7 +104,7 @@ func TestCompactIncident_AllItemsRemovedStaysBounded(t *testing.T) {
 	for index := range bundle.Items {
 		bundle.Items[index].Attributes["line"] = strings.Repeat("é", 4096)
 	}
-	got, err := compactIncident(bundle, 100, 8192)
+	got, err := compactIncident(builtinCatalog(), bundle, 100, 8192)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestCompactIncident_AllItemsRemovedStaysBounded(t *testing.T) {
 }
 
 func TestCompactIncident_ReservesPerSource(t *testing.T) {
-	bundle, err := compactIncident(compactFixture(), 5, 1<<20)
+	bundle, err := compactIncident(builtinCatalog(), compactFixture(), 5, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,11 +140,11 @@ func TestCompactIncident_ReservesPerSource(t *testing.T) {
 }
 
 func TestCompactIncident_ByteBudgetAndDeterminism(t *testing.T) {
-	first, err := compactIncident(compactFixture(), 5, 8192)
+	first, err := compactIncident(builtinCatalog(), compactFixture(), 5, 8192)
 	if err != nil {
 		t.Fatalf("items=%d bytes=%d summary=%q warnings=%v err=%v", len(first.Items), first.ByteSize, first.FactualSummary, first.Warnings, err)
 	}
-	second, err := compactIncident(compactFixture(), 5, 8192)
+	second, err := compactIncident(builtinCatalog(), compactFixture(), 5, 8192)
 	if err != nil {
 		t.Fatal(err)
 	}

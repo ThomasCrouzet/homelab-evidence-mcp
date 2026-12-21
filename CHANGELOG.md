@@ -31,6 +31,8 @@ This file records project changes. Its format uses
 - Add `--redact-test`, an offline check of the redaction rules against sanitized
   cases. It fails when a part of a listed value stays visible, and it prints rule
   positions, not matched values.
+- Add `docs/adding-an-adapter.md`, the guide to add a source kind through one
+  descriptor.
 - Document why this GET-only server cannot read Pi-hole v6 or TrueNAS 26 and
   later. See `docs/transport-blocked-sources.md`.
 

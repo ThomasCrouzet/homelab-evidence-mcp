@@ -44,6 +44,7 @@ Use these code style rules:
 - Do not include secrets in error messages.
 - If possible, use small packages in `internal/`.
 - Keep all adapter HTTP access behind `internal/httpx`.
+- To add a source kind, follow `docs/adding-an-adapter.md`.
 
 ## Tests
 

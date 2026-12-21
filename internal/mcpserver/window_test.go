@@ -144,7 +144,7 @@ func TestWithSourceTimeout_CanceledCallbackIsNotSuccess(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	items := []evidence.Item{{ID: "ev", Source: evidence.SourceGatus, Freshness: evidence.FreshnessLive}}
-	outcome, got := app.withSourceTimeout(ctx, "gatus", evidence.SourceGatus, func(context.Context) ([]evidence.Item, error) {
+	outcome, got := app.RunSource(ctx, "gatus", evidence.SourceGatus, func(context.Context) ([]evidence.Item, error) {
 		cancel()
 		return items, nil
 	})

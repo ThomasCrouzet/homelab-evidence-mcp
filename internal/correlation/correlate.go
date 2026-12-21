@@ -7,10 +7,11 @@ import (
 	"time"
 
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/evidence"
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/registry"
 )
 
 // BuildTimeline puts evidence in order and gives source-derived coverage.
-func BuildTimeline(serviceID string, start, end time.Time, items []evidence.Item, sources []evidence.SourceOutcome, maxItems int) evidence.Bundle {
+func BuildTimeline(catalog *registry.Catalog, serviceID string, start, end time.Time, items []evidence.Item, sources []evidence.SourceOutcome, maxItems int) evidence.Bundle {
 	now := time.Now().UTC()
 	cp := append([]evidence.Item(nil), items...)
 	var timelineTruncated bool
@@ -29,13 +30,13 @@ func BuildTimeline(serviceID string, start, end time.Time, items []evidence.Item
 		Truncated:          timelineTruncated || sourcesTruncated(sources),
 		RetrievedAt:        now,
 	}
-	RebuildDerived(&bundle, maxItems)
+	RebuildDerived(catalog, &bundle, maxItems)
 	return bundle
 }
 
 // RebuildDerived recomputes item counts and item warnings from the retained
 // items. Source coverage warnings stay present when related items are omitted.
-func RebuildDerived(bundle *evidence.Bundle, maxItems int) {
+func RebuildDerived(catalog *registry.Catalog, bundle *evidence.Bundle, maxItems int) {
 	var warnings []string
 	for _, s := range bundle.Sources {
 		if s.Truncated {
@@ -94,7 +95,7 @@ func RebuildDerived(bundle *evidence.Bundle, maxItems int) {
 	}
 
 	bundle.Warnings = boundWarnings(unique(warnings))
-	bundle.FactualSummary = factualSummary(bundle.ServiceID, bundle.RequestedStart, bundle.RequestedEnd, bundle.Items, bundle.Sources)
+	bundle.FactualSummary = factualSummary(catalog, bundle.ServiceID, bundle.RequestedStart, bundle.RequestedEnd, bundle.Items, bundle.Sources)
 }
 
 // boundWarnings keeps source failures visible while it bounds the detail.
@@ -117,7 +118,7 @@ func boundWarnings(warnings []string) []string {
 	return out
 }
 
-func factualSummary(serviceID string, start, end time.Time, items []evidence.Item, sources []evidence.SourceOutcome) string {
+func factualSummary(catalog *registry.Catalog, serviceID string, start, end time.Time, items []evidence.Item, sources []evidence.SourceOutcome) string {
 	ok, failed, incomplete := 0, 0, 0
 	for _, source := range sources {
 		switch source.Status {
@@ -138,59 +139,20 @@ func factualSummary(serviceID string, start, end time.Time, items []evidence.Ite
 	fmt.Fprintf(&b, " Sources with incomplete coverage=%d.", incomplete)
 	b.WriteString(" Item counts describe returned evidence, not total upstream records.")
 
-	var gatusFail, dockerBad, logErr, cronDown, beszelBad, ntfyBad int
-	for _, it := range items {
-		switch it.Source {
-		case evidence.SourceGatus:
-			if it.Severity == evidence.SeverityError || it.Severity == evidence.SeverityCritical {
-				gatusFail++
-			}
-		case evidence.SourceDocker:
-			if it.Severity == evidence.SeverityError || it.Severity == evidence.SeverityWarning {
-				dockerBad++
-			}
-		case evidence.SourceLoki:
-			if it.Severity == evidence.SeverityError || it.Severity == evidence.SeverityCritical {
-				logErr++
-			}
-		case evidence.SourceHealthchecks:
-			if it.Severity == evidence.SeverityError || it.Severity == evidence.SeverityWarning {
-				cronDown++
-			}
-		case evidence.SourceBeszel:
-			if it.Severity == evidence.SeverityError || it.Severity == evidence.SeverityWarning {
-				beszelBad++
-			}
-		case evidence.SourceNtfy:
-			if it.Severity == evidence.SeverityError || it.Severity == evidence.SeverityCritical || it.Severity == evidence.SeverityWarning {
-				ntfyBad++
-			}
-		}
+	counts := catalog.SeverityCounts(items)
+	total := 0
+	for _, count := range counts {
+		total += count.Count
 	}
-	if gatusFail+dockerBad+logErr+cronDown+beszelBad+ntfyBad == 0 {
+	if total == 0 {
 		b.WriteString(" The collected set has no error-severity items.")
 		b.WriteString(" If there is no evidence, this does not prove that no event occurred.")
 		b.WriteString(" The timeline uses observed_at order. Correlation does not identify a root cause.")
 		return b.String()
 	}
 	b.WriteString(" These are the counts by source with warning/error severity:")
-	if gatusFail > 0 {
-		fmt.Fprintf(&b, " gatus=%d", gatusFail)
-	}
-	if dockerBad > 0 {
-		fmt.Fprintf(&b, " docker=%d", dockerBad)
-	}
-	if logErr > 0 {
-		fmt.Fprintf(&b, " loki=%d", logErr)
-	}
-	if cronDown > 0 {
-		fmt.Fprintf(&b, " healthchecks=%d", cronDown)
-	}
-	if beszelBad > 0 {
-		fmt.Fprintf(&b, " beszel=%d", beszelBad)
-	}
-	if ntfyBad > 0 {
-		fmt.Fprintf(&b, " ntfy=%d", ntfyBad)
+	for _, count := range counts {
+		fmt.Fprintf(&b, " %s=%d", count.Name, count.Count)
 	}
 	b.WriteString(".")
 	b.WriteString(" The timeline uses observed_at order. Correlation does not identify a root cause.")

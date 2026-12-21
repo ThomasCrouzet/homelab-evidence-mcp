@@ -18,16 +18,26 @@ import (
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/config"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/evidence"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/httpx"
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/registry"
 )
 
-func (a *App) collectGatusStatus(ctx context.Context, serviceID string, ref *config.GatusRef) (evidence.SourceOutcome, []evidence.Item) {
+// adapterOf gives the client of one configured source with a checked type.
+// A missing client keeps an explicit source error instead of a nil read.
+func adapterOf[T any](host registry.Host, kind evidence.SourceKind, sourceName string) (*T, error) {
+	client, ok := host.Adapters(kind)[sourceName].(*T)
+	if !ok || client == nil {
+		return nil, fmt.Errorf("%s client missing", kind)
+	}
+	return client, nil
+}
+
+func collectGatusStatus(ctx context.Context, host registry.Host, serviceID string, ref config.GatusRef) (evidence.SourceOutcome, []evidence.Item) {
 	var status gatus.StatusResult
-	outcome, items := a.withSourceTimeout(ctx, ref.Source, evidence.SourceGatus, func(ctx context.Context) ([]evidence.Item, error) {
-		cli := a.gatus[ref.Source]
-		if cli == nil {
-			return nil, fmt.Errorf("gatus client missing")
+	outcome, items := host.RunSource(ctx, ref.Source, evidence.SourceGatus, func(ctx context.Context) ([]evidence.Item, error) {
+		cli, err := adapterOf[gatus.Client](host, evidence.SourceGatus, ref.Source)
+		if err != nil {
+			return nil, err
 		}
-		var err error
 		status, err = cli.Status(ctx, serviceID, ref.EndpointKey)
 		if err != nil {
 			return nil, err
@@ -55,17 +65,16 @@ func (a *App) collectGatusStatus(ctx context.Context, serviceID string, ref *con
 	return outcome, items
 }
 
-func (a *App) collectGatusWindow(ctx context.Context, serviceID string, ref *config.GatusRef, start, end time.Time, max int) (evidence.SourceOutcome, []evidence.Item) {
+func collectGatusWindow(ctx context.Context, host registry.Host, serviceID string, ref config.GatusRef, start, end time.Time, max int) (evidence.SourceOutcome, []evidence.Item) {
 	var window gatus.WindowResult
-	outcome, items := a.withSourceTimeout(ctx, ref.Source, evidence.SourceGatus, func(ctx context.Context) ([]evidence.Item, error) {
-		cli := a.gatus[ref.Source]
-		if cli == nil {
-			return nil, fmt.Errorf("gatus client missing")
+	outcome, items := host.RunSource(ctx, ref.Source, evidence.SourceGatus, func(ctx context.Context) ([]evidence.Item, error) {
+		cli, err := adapterOf[gatus.Client](host, evidence.SourceGatus, ref.Source)
+		if err != nil {
+			return nil, err
 		}
-		if max <= 0 || max > a.Cfg.Limits.MaxEvidenceItems {
-			max = a.Cfg.Limits.MaxEvidenceItems
+		if max <= 0 || max > host.Limits().MaxEvidenceItems {
+			max = host.Limits().MaxEvidenceItems
 		}
-		var err error
 		window, err = cli.EvidenceInWindow(ctx, serviceID, ref.EndpointKey, start, end, max)
 		return window.Items, err
 	})
@@ -94,11 +103,11 @@ func (a *App) collectGatusWindow(ctx context.Context, serviceID string, ref *con
 	return outcome, items
 }
 
-func (a *App) collectDockerStatus(ctx context.Context, serviceID string, ref *config.DockerRef) (evidence.SourceOutcome, []evidence.Item) {
-	outcome, items := a.withSourceTimeout(ctx, ref.Source, evidence.SourceDocker, func(ctx context.Context) ([]evidence.Item, error) {
-		cli := a.dock[ref.Source]
-		if cli == nil {
-			return nil, fmt.Errorf("docker client missing")
+func collectDockerStatus(ctx context.Context, host registry.Host, serviceID string, ref config.DockerRef) (evidence.SourceOutcome, []evidence.Item) {
+	outcome, items := host.RunSource(ctx, ref.Source, evidence.SourceDocker, func(ctx context.Context) ([]evidence.Item, error) {
+		cli, err := adapterOf[docker.Client](host, evidence.SourceDocker, ref.Source)
+		if err != nil {
+			return nil, err
 		}
 		return cli.Evidence(ctx, serviceID, ref.ContainerName)
 	})
@@ -110,14 +119,14 @@ func (a *App) collectDockerStatus(ctx context.Context, serviceID string, ref *co
 	return outcome, items
 }
 
-func (a *App) collectDockerWindow(ctx context.Context, serviceID string, ref *config.DockerRef, start, end time.Time) (evidence.SourceOutcome, []evidence.Item) {
+func collectDockerWindow(ctx context.Context, host registry.Host, serviceID string, ref config.DockerRef, start, end time.Time) (evidence.SourceOutcome, []evidence.Item) {
 	if windowIsHistorical(end) {
 		return unsupportedHistory(ref.Source, evidence.SourceDocker), nil
 	}
-	outcome, items := a.withSourceTimeout(ctx, ref.Source, evidence.SourceDocker, func(ctx context.Context) ([]evidence.Item, error) {
-		cli := a.dock[ref.Source]
-		if cli == nil {
-			return nil, fmt.Errorf("docker client missing")
+	outcome, items := host.RunSource(ctx, ref.Source, evidence.SourceDocker, func(ctx context.Context) ([]evidence.Item, error) {
+		cli, err := adapterOf[docker.Client](host, evidence.SourceDocker, ref.Source)
+		if err != nil {
+			return nil, err
 		}
 		current, err := cli.Evidence(ctx, serviceID, ref.ContainerName)
 		return filterCurrentSnapshots(current, start, end), err
@@ -127,13 +136,13 @@ func (a *App) collectDockerWindow(ctx context.Context, serviceID string, ref *co
 	return outcome, items
 }
 
-func (a *App) collectLoki(ctx context.Context, serviceID string, ref *config.LokiRef, start, end time.Time, text, rx string, limit int) (evidence.SourceOutcome, []evidence.Item) {
+func collectLoki(ctx context.Context, host registry.Host, serviceID string, ref config.LokiRef, start, end time.Time, text, rx string, limit int) (evidence.SourceOutcome, []evidence.Item) {
 	stats := loki.QueryStats{}
 	localTruncated := false
-	outcome, items := a.withSourceTimeout(ctx, ref.Source, evidence.SourceLoki, func(ctx context.Context) ([]evidence.Item, error) {
-		cli := a.loki[ref.Source]
-		if cli == nil {
-			return nil, fmt.Errorf("loki client missing")
+	outcome, items := host.RunSource(ctx, ref.Source, evidence.SourceLoki, func(ctx context.Context) ([]evidence.Item, error) {
+		cli, err := adapterOf[loki.Client](host, evidence.SourceLoki, ref.Source)
+		if err != nil {
+			return nil, err
 		}
 		result, cut, err := cli.Search(ctx, loki.QueryOptions{
 			ServiceID: serviceID,
@@ -154,14 +163,14 @@ func (a *App) collectLoki(ctx context.Context, serviceID string, ref *config.Lok
 	return outcome, items
 }
 
-func (a *App) collectHCStatus(ctx context.Context, serviceID string, ref *config.HealthchecksRef) (evidence.SourceOutcome, []evidence.Item) {
+func collectHCStatus(ctx context.Context, host registry.Host, serviceID string, ref config.HealthchecksRef) (evidence.SourceOutcome, []evidence.Item) {
 	filtered := false
-	outcome, items := a.withSourceTimeout(ctx, ref.Source, evidence.SourceHealthchecks, func(ctx context.Context) ([]evidence.Item, error) {
-		cli := a.hc[ref.Source]
-		if cli == nil {
-			return nil, fmt.Errorf("healthchecks client missing")
+	outcome, items := host.RunSource(ctx, ref.Source, evidence.SourceHealthchecks, func(ctx context.Context) ([]evidence.Item, error) {
+		cli, err := adapterOf[healthchecks.Client](host, evidence.SourceHealthchecks, ref.Source)
+		if err != nil {
+			return nil, err
 		}
-		result, err := cli.Status(ctx, serviceID, healthchecks.FilterFromRef(ref))
+		result, err := cli.Status(ctx, serviceID, healthchecks.FilterFromRef(&ref))
 		if errors.Is(err, healthchecks.ErrStatusFilterNoMatch) {
 			filtered = true
 			return nil, nil
@@ -194,33 +203,32 @@ func markHealthchecksIdentity(outcome *evidence.SourceOutcome, items []evidence.
 	}
 }
 
-func (a *App) collectHCWindow(ctx context.Context, serviceID string, ref *config.HealthchecksRef, start, end time.Time) (evidence.SourceOutcome, []evidence.Item) {
+func collectHCWindow(ctx context.Context, host registry.Host, serviceID string, ref config.HealthchecksRef, start, end time.Time) (evidence.SourceOutcome, []evidence.Item) {
 	if ref.HistoryMode == "transitions" {
 		transition := healthchecks.TransitionResult{}
-		outcome, items := a.withSourceTimeout(ctx, ref.Source, evidence.SourceHealthchecks, func(ctx context.Context) ([]evidence.Item, error) {
-			cli := a.hc[ref.Source]
-			if cli == nil {
-				return nil, fmt.Errorf("healthchecks client missing")
+		outcome, items := host.RunSource(ctx, ref.Source, evidence.SourceHealthchecks, func(ctx context.Context) ([]evidence.Item, error) {
+			cli, err := adapterOf[healthchecks.Client](host, evidence.SourceHealthchecks, ref.Source)
+			if err != nil {
+				return nil, err
 			}
-			f := healthchecks.FilterFromRef(ref)
+			f := healthchecks.FilterFromRef(&ref)
 			// Historical selection must not depend on the current state.
 			f.Status = ""
-			var err error
 			transition, err = cli.Transitions(ctx, serviceID, f, start, end)
 			return transition.Items, err
 		})
-		a.applyHCTransition(&outcome, transition, items)
+		applyHCTransition(&outcome, transition, items)
 		return outcome, items
 	}
 	if windowIsHistorical(end) {
 		return unsupportedHistory(ref.Source, evidence.SourceHealthchecks), nil
 	}
-	outcome, items := a.withSourceTimeout(ctx, ref.Source, evidence.SourceHealthchecks, func(ctx context.Context) ([]evidence.Item, error) {
-		cli := a.hc[ref.Source]
-		if cli == nil {
-			return nil, fmt.Errorf("healthchecks client missing")
+	outcome, items := host.RunSource(ctx, ref.Source, evidence.SourceHealthchecks, func(ctx context.Context) ([]evidence.Item, error) {
+		cli, err := adapterOf[healthchecks.Client](host, evidence.SourceHealthchecks, ref.Source)
+		if err != nil {
+			return nil, err
 		}
-		f := healthchecks.FilterFromRef(ref)
+		f := healthchecks.FilterFromRef(&ref)
 		// Incident paths and cron failure paths always select current down/grace/paused
 		// states. A binding status_filter of "up" must not hide failures.
 		f.Status = ""
@@ -232,7 +240,7 @@ func (a *App) collectHCWindow(ctx context.Context, serviceID string, ref *config
 	return outcome, items
 }
 
-func (a *App) applyHCTransition(outcome *evidence.SourceOutcome, transition healthchecks.TransitionResult, items []evidence.Item) {
+func applyHCTransition(outcome *evidence.SourceOutcome, transition healthchecks.TransitionResult, items []evidence.Item) {
 	outcome.QueriedChecks = transition.Requests
 	outcome.FailedChecks = transition.Failures
 	outcome.UnauthorizedChecks = transition.Unauthorized
@@ -271,29 +279,28 @@ func (a *App) applyHCTransition(outcome *evidence.SourceOutcome, transition heal
 }
 
 // collectHCWindowFrom uses one shared checks inventory for one binding.
-func (a *App) collectHCWindowFrom(ctx context.Context, snapshot healthchecks.Snapshot, serviceID string, ref *config.HealthchecksRef, start, end time.Time) (evidence.SourceOutcome, []evidence.Item) {
+func collectHCWindowFrom(ctx context.Context, host registry.Host, snapshot healthchecks.Snapshot, serviceID string, ref config.HealthchecksRef, start, end time.Time) (evidence.SourceOutcome, []evidence.Item) {
 	if ref.HistoryMode == "transitions" {
 		transition := healthchecks.TransitionResult{}
-		outcome, items := a.withSourceTimeout(ctx, ref.Source, evidence.SourceHealthchecks, func(ctx context.Context) ([]evidence.Item, error) {
-			cli := a.hc[ref.Source]
-			if cli == nil {
-				return nil, fmt.Errorf("healthchecks client missing")
+		outcome, items := host.RunSource(ctx, ref.Source, evidence.SourceHealthchecks, func(ctx context.Context) ([]evidence.Item, error) {
+			cli, err := adapterOf[healthchecks.Client](host, evidence.SourceHealthchecks, ref.Source)
+			if err != nil {
+				return nil, err
 			}
-			f := healthchecks.FilterFromRef(ref)
+			f := healthchecks.FilterFromRef(&ref)
 			f.Status = ""
-			var err error
 			transition, err = cli.TransitionsFrom(ctx, snapshot, serviceID, f, start, end)
 			return transition.Items, err
 		})
-		a.applyHCTransition(&outcome, transition, items)
+		applyHCTransition(&outcome, transition, items)
 		return outcome, items
 	}
-	outcome, items := a.withSourceTimeout(ctx, ref.Source, evidence.SourceHealthchecks, func(ctx context.Context) ([]evidence.Item, error) {
-		cli := a.hc[ref.Source]
-		if cli == nil {
-			return nil, fmt.Errorf("healthchecks client missing")
+	outcome, items := host.RunSource(ctx, ref.Source, evidence.SourceHealthchecks, func(ctx context.Context) ([]evidence.Item, error) {
+		cli, err := adapterOf[healthchecks.Client](host, evidence.SourceHealthchecks, ref.Source)
+		if err != nil {
+			return nil, err
 		}
-		f := healthchecks.FilterFromRef(ref)
+		f := healthchecks.FilterFromRef(&ref)
 		f.Status = ""
 		return cli.FailedInWindowFrom(snapshot, serviceID, f, start, end)
 	})
@@ -305,19 +312,24 @@ func (a *App) collectHCWindowFrom(ctx context.Context, snapshot healthchecks.Sna
 
 // collectRegisteredFailedCrons queries only the Healthchecks bindings declared
 // in the service registry. It does not enumerate unbound checks in a source.
-func (a *App) collectRegisteredFailedCrons(ctx context.Context, start, end time.Time) ([]evidence.SourceOutcome, []evidence.Item, bool) {
+func collectRegisteredFailedCrons(ctx context.Context, host registry.Host, services []config.Service, start, end time.Time) ([]evidence.SourceOutcome, []evidence.Item, bool) {
 	type binding struct {
 		service config.Service
-		ref     *config.HealthchecksRef
+		ref     config.HealthchecksRef
 	}
 	bindings := make([]binding, 0)
 	bound := map[string]bool{}
-	for _, svc := range a.Registry.All() {
-		if svc.Sources.Healthchecks == nil {
+	for _, svc := range services {
+		value := svc.Sources.Binding("healthchecks")
+		if value == nil {
 			continue
 		}
-		bindings = append(bindings, binding{service: svc, ref: svc.Sources.Healthchecks})
-		bound[svc.Sources.Healthchecks.Source] = true
+		ref, ok := value.(config.HealthchecksRef)
+		if !ok {
+			continue
+		}
+		bindings = append(bindings, binding{service: svc, ref: ref})
+		bound[ref.Source] = true
 	}
 	// Collect one checks inventory per source instance. Each fetch keeps the
 	// per-source deadline and the per-source limits. The number of active
@@ -343,14 +355,14 @@ func (a *App) collectRegisteredFailedCrons(ctx context.Context, start, end time.
 				defer wg.Done()
 				for name := range jobs {
 					var snapshot healthchecks.Snapshot
-					outcome, _ := a.withSourceTimeout(ctx, name, evidence.SourceHealthchecks, func(ctx context.Context) ([]evidence.Item, error) {
-						cli := a.hc[name]
-						if cli == nil {
-							return nil, fmt.Errorf("healthchecks client missing")
+					outcome, _ := host.RunSource(ctx, name, evidence.SourceHealthchecks, func(ctx context.Context) ([]evidence.Item, error) {
+						cli, err := adapterOf[healthchecks.Client](host, evidence.SourceHealthchecks, name)
+						if err != nil {
+							return nil, err
 						}
-						var err error
-						snapshot, err = cli.Fetch(ctx)
-						return nil, err
+						var fetchErr error
+						snapshot, fetchErr = cli.Fetch(ctx)
+						return nil, fetchErr
 					})
 					mu.Lock()
 					if outcome.Status == "ok" {
@@ -369,7 +381,8 @@ func (a *App) collectRegisteredFailedCrons(ctx context.Context, start, end time.
 		wg.Wait()
 	}
 
-	outcomes := make([]evidence.SourceOutcome, 0, len(bindings)+len(a.hc))
+	adapters := host.Adapters(evidence.SourceHealthchecks)
+	outcomes := make([]evidence.SourceOutcome, 0, len(bindings)+len(adapters))
 	items := make([]evidence.Item, 0)
 	if len(bindings) > 0 {
 		jobs := make(chan binding)
@@ -391,7 +404,7 @@ func (a *App) collectRegisteredFailedCrons(ctx context.Context, start, end time.
 						// the same explicit failure outcome.
 						outcome = failure
 					} else {
-						outcome, its = a.collectHCWindowFrom(ctx, snapshots[job.ref.Source], job.service.ID, job.ref, start, end)
+						outcome, its = collectHCWindowFrom(ctx, host, snapshots[job.ref.Source], job.service.ID, job.ref, start, end)
 					}
 					outcome.ServiceID = job.service.ID
 					mu.Lock()
@@ -408,7 +421,7 @@ func (a *App) collectRegisteredFailedCrons(ctx context.Context, start, end time.
 		wg.Wait()
 	}
 	excluded := false
-	for name := range a.hc {
+	for name := range adapters {
 		if bound[name] {
 			continue
 		}
@@ -424,11 +437,11 @@ func (a *App) collectRegisteredFailedCrons(ctx context.Context, start, end time.
 	return outcomes, items, excluded
 }
 
-func (a *App) collectBeszel(ctx context.Context, serviceID string, ref *config.BeszelRef) (evidence.SourceOutcome, []evidence.Item) {
-	outcome, items := a.withSourceTimeout(ctx, ref.Source, evidence.SourceBeszel, func(ctx context.Context) ([]evidence.Item, error) {
-		cli := a.beszel[ref.Source]
-		if cli == nil {
-			return nil, fmt.Errorf("beszel client missing")
+func collectBeszel(ctx context.Context, host registry.Host, serviceID string, ref config.BeszelRef) (evidence.SourceOutcome, []evidence.Item) {
+	outcome, items := host.RunSource(ctx, ref.Source, evidence.SourceBeszel, func(ctx context.Context) ([]evidence.Item, error) {
+		cli, err := adapterOf[beszel.Client](host, evidence.SourceBeszel, ref.Source)
+		if err != nil {
+			return nil, err
 		}
 		return cli.Evidence(ctx, serviceID, ref.SystemName)
 	})
@@ -441,14 +454,14 @@ func (a *App) collectBeszel(ctx context.Context, serviceID string, ref *config.B
 	return outcome, items
 }
 
-func (a *App) collectBeszelWindow(ctx context.Context, serviceID string, ref *config.BeszelRef, start, end time.Time) (evidence.SourceOutcome, []evidence.Item) {
+func collectBeszelWindow(ctx context.Context, host registry.Host, serviceID string, ref config.BeszelRef, start, end time.Time) (evidence.SourceOutcome, []evidence.Item) {
 	if windowIsHistorical(end) {
 		return unsupportedHistory(ref.Source, evidence.SourceBeszel), nil
 	}
-	outcome, items := a.withSourceTimeout(ctx, ref.Source, evidence.SourceBeszel, func(ctx context.Context) ([]evidence.Item, error) {
-		cli := a.beszel[ref.Source]
-		if cli == nil {
-			return nil, fmt.Errorf("beszel client missing")
+	outcome, items := host.RunSource(ctx, ref.Source, evidence.SourceBeszel, func(ctx context.Context) ([]evidence.Item, error) {
+		cli, err := adapterOf[beszel.Client](host, evidence.SourceBeszel, ref.Source)
+		if err != nil {
+			return nil, err
 		}
 		current, err := cli.Evidence(ctx, serviceID, ref.SystemName)
 		return filterCurrentSnapshots(current, start, end), err
@@ -487,14 +500,13 @@ func markBeszelCollection(outcome *evidence.SourceOutcome, items []evidence.Item
 	}
 }
 
-func (a *App) collectNtfy(ctx context.Context, serviceID string, ref *config.NtfyRef, start, end time.Time, limit int) (evidence.SourceOutcome, []evidence.Item) {
+func collectNtfy(ctx context.Context, host registry.Host, serviceID string, ref config.NtfyRef, start, end time.Time, limit int) (evidence.SourceOutcome, []evidence.Item) {
 	result := ntfy.Result{}
-	outcome, items := a.withSourceTimeout(ctx, ref.Source, evidence.SourceNtfy, func(ctx context.Context) ([]evidence.Item, error) {
-		cli := a.ntfy[ref.Source]
-		if cli == nil {
-			return nil, fmt.Errorf("ntfy client missing")
+	outcome, items := host.RunSource(ctx, ref.Source, evidence.SourceNtfy, func(ctx context.Context) ([]evidence.Item, error) {
+		cli, err := adapterOf[ntfy.Client](host, evidence.SourceNtfy, ref.Source)
+		if err != nil {
+			return nil, err
 		}
-		var err error
 		result, err = cli.HistoryDetail(ctx, serviceID, ref.Topic, start, end, limit)
 		return result.Items, err
 	})
@@ -521,8 +533,8 @@ func (a *App) collectNtfy(ctx context.Context, serviceID string, ref *config.Ntf
 // needs reachability, authorization, decoding, and a matching topic. The
 // replay buffer cannot prove an unbounded history, so a bounded replay alone
 // does not make the binding incomplete. The evidence paths keep that limit.
-func (a *App) collectNtfyDiagnostic(ctx context.Context, serviceID string, ref *config.NtfyRef, start, end time.Time, limit int) (evidence.SourceOutcome, []evidence.Item) {
-	outcome, items := a.collectNtfy(ctx, serviceID, ref, start, end, limit)
+func collectNtfyDiagnostic(ctx context.Context, host registry.Host, serviceID string, ref config.NtfyRef, start, end time.Time, limit int) (evidence.SourceOutcome, []evidence.Item) {
+	outcome, items := collectNtfy(ctx, host, serviceID, ref, start, end, limit)
 	if outcome.Status != "ok" {
 		return outcome, items
 	}
@@ -540,57 +552,7 @@ func (a *App) collectNtfyDiagnostic(ctx context.Context, serviceID string, ref *
 	return outcome, items
 }
 
-func (a *App) withSourceTimeout(ctx context.Context, sourceName string, kind evidence.SourceKind, fn func(context.Context) ([]evidence.Item, error)) (evidence.SourceOutcome, []evidence.Item) {
-	t0 := time.Now()
-	requestCtx, info := httpx.WithRequestInfo(ctx)
-	if err := ctx.Err(); err != nil {
-		outcome := a.sourceErrorOutcome(ctx, ctx, sourceName, kind, err, t0)
-		outcome.CacheState, outcome.CacheAgeS = info.Snapshot()
-		return outcome, nil
-	}
-	// Each source enforces its own rate and in-flight limit in httpx. A
-	// saturated source therefore cannot hold a global slot that another source
-	// needs, and a cache hit or a coalesced wait takes no upstream slot.
-	sctx, cancel := context.WithTimeout(requestCtx, a.Cfg.Limits.PerSourceTimeout)
-	defer cancel()
-	items, err := fn(sctx)
-	for index := range items {
-		items[index].Untrusted = true
-	}
-	evidence.MarkSourceFreshness(items)
-	cacheState, cacheAge := info.Snapshot()
-	if err == nil {
-		cancelErr := ctx.Err()
-		if cancelErr == nil {
-			cancelErr = sctx.Err()
-		}
-		if cancelErr != nil {
-			// Keep validated partial evidence but never report a canceled or
-			// timed-out collection as a successful one.
-			outcome := a.sourceErrorOutcome(ctx, sctx, sourceName, kind, cancelErr, t0)
-			outcome.ItemCount = len(items)
-			outcome.CacheState, outcome.CacheAgeS = cacheState, cacheAge
-			return outcome, items
-		}
-	}
-	if err != nil {
-		outcome := a.sourceErrorOutcome(ctx, sctx, sourceName, kind, err, t0)
-		outcome.ItemCount = len(items)
-		outcome.CacheState, outcome.CacheAgeS = cacheState, cacheAge
-		return outcome, items
-	}
-	return evidence.SourceOutcome{
-		SourceName: sourceName,
-		Kind:       kind,
-		Status:     "ok",
-		ItemCount:  len(items),
-		Complete:   true,
-		CacheState: cacheState,
-		CacheAgeS:  cacheAge,
-		DurationMS: time.Since(t0).Milliseconds(),
-	}, items
-}
-
+// sourceErrorOutcome reports a failed collection with the stable reason code.
 func (a *App) sourceErrorOutcome(ctx, sourceCtx context.Context, sourceName string, kind evidence.SourceKind, err error, started time.Time) evidence.SourceOutcome {
 	status := "error"
 	reason := reasonForError(err)
@@ -618,7 +580,13 @@ func (a *App) sourceErrorOutcome(ctx, sourceCtx context.Context, sourceName stri
 	}
 }
 
+// reasonForError gives the reason code of a failed collection. An adapter
+// selects a code with an error that has a Reason method.
 func reasonForError(err error) string {
+	var coded interface{ Reason() string }
+	if errors.As(err, &coded) {
+		return coded.Reason()
+	}
 	if errors.Is(err, healthchecks.ErrNoMatch) {
 		return "unmatched_binding"
 	}
@@ -693,7 +661,7 @@ func markDiscarded(outcome *evidence.SourceOutcome, discarded int) {
 	outcome.Reason = "partial_invalid_records"
 }
 
-// markSnapshotHistory reports that a snapshot-only source cannot answer a
+// windowIsHistorical reports that a snapshot-only source cannot answer a
 // window that ends in the past.
 func windowIsHistorical(end time.Time) bool {
 	return end.Before(time.Now().UTC().Add(-30 * time.Second))

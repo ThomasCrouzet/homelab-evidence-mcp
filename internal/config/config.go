@@ -165,57 +165,40 @@ type Service struct {
 	Sources     ServiceSources
 }
 
-// ServiceSources connects optional identities to adapters.
+// ServiceSources connects optional identities to source kinds. Each kind
+// declares and registers its own binding in its own file.
 type ServiceSources struct {
-	Gatus        *GatusRef
-	Docker       *DockerRef
-	Loki         *LokiRef
-	Healthchecks *HealthchecksRef
-	Beszel       *BeszelRef
-	Ntfy         *NtfyRef
+	byKind map[string]Binding
 }
 
-// GatusRef connects a service to a Gatus endpoint key.
-type GatusRef struct {
-	Source      string
-	EndpointKey string
+// Binding gives the binding of one kind, or nil when the service has no
+// binding of that kind.
+func (s ServiceSources) Binding(kind string) Binding {
+	if s.byKind == nil {
+		return nil
+	}
+	return s.byKind[kind]
 }
 
-// DockerRef connects a service to a Docker container name.
-type DockerRef struct {
-	Source        string
-	ContainerName string
+// KindNames gives the bound kinds in name order.
+func (s ServiceSources) KindNames() []string {
+	kinds := make([]string, 0, len(s.byKind))
+	for kind := range s.byKind {
+		kinds = append(kinds, kind)
+	}
+	sort.Strings(kinds)
+	return kinds
 }
 
-// LokiRef connects a service to a LogQL selector from the configuration.
-type LokiRef struct {
-	Source   string
-	Selector string
-}
+// Len gives the number of bindings.
+func (s ServiceSources) Len() int { return len(s.byKind) }
 
-// HealthchecksRef connects a service to Healthchecks filters.
-type HealthchecksRef struct {
-	Source         string
-	CheckName      string
-	CheckTags      []string
-	CheckUUID      string
-	CheckUniqueKey string
-	// StatusFilter selects one status. An empty value accepts all statuses.
-	StatusFilter string
-	// HistoryMode selects snapshot or transitions for windowed reads.
-	HistoryMode string
-}
-
-// BeszelRef connects a service to a Beszel system.
-type BeszelRef struct {
-	Source     string
-	SystemName string
-}
-
-// NtfyRef connects a service to an ntfy topic in the configuration.
-type NtfyRef struct {
-	Source string
-	Topic  string
+// set stores one validated binding.
+func (s *ServiceSources) set(binding Binding) {
+	if s.byKind == nil {
+		s.byKind = make(map[string]Binding, 1)
+	}
+	s.byKind[binding.Kind()] = binding
 }
 
 // RedactRule contains a redaction rule.
@@ -296,50 +279,6 @@ type fileService struct {
 	ID          string             `yaml:"id"`
 	DisplayName string             `yaml:"display_name"`
 	Sources     fileServiceSources `yaml:"sources"`
-}
-
-type fileServiceSources struct {
-	Gatus        *fileGatusRef        `yaml:"gatus"`
-	Docker       *fileDockerRef       `yaml:"docker"`
-	Loki         *fileLokiRef         `yaml:"loki"`
-	Healthchecks *fileHealthchecksRef `yaml:"healthchecks"`
-	Beszel       *fileBeszelRef       `yaml:"beszel"`
-	Ntfy         *fileNtfyRef         `yaml:"ntfy"`
-}
-
-type fileGatusRef struct {
-	Source      string `yaml:"source"`
-	EndpointKey string `yaml:"endpoint_key"`
-}
-
-type fileDockerRef struct {
-	Source        string `yaml:"source"`
-	ContainerName string `yaml:"container_name"`
-}
-
-type fileLokiRef struct {
-	Source   string `yaml:"source"`
-	Selector string `yaml:"selector"`
-}
-
-type fileHealthchecksRef struct {
-	Source         string   `yaml:"source"`
-	CheckName      string   `yaml:"check_name"`
-	CheckTags      []string `yaml:"check_tags"`
-	CheckUUID      string   `yaml:"check_uuid"`
-	CheckUniqueKey string   `yaml:"check_unique_key"`
-	StatusFilter   string   `yaml:"status_filter"`
-	HistoryMode    string   `yaml:"history_mode"`
-}
-
-type fileBeszelRef struct {
-	Source     string `yaml:"source"`
-	SystemName string `yaml:"system_name"`
-}
-
-type fileNtfyRef struct {
-	Source string `yaml:"source"`
-	Topic  string `yaml:"topic"`
 }
 
 type fileRedact struct {
@@ -769,10 +708,8 @@ func parseSource(name string, fs fileSource) (Source, ValidationErrors) {
 	var errs ValidationErrors
 	kind := strings.ToLower(strings.TrimSpace(fs.Kind))
 	tokenFile := strings.TrimSpace(fs.TokenFile)
-	switch kind {
-	case "gatus", "docker", "loki", "healthchecks", "beszel", "ntfy":
-	default:
-		errs = append(errs, ValidationError{"sources." + name + ".kind", "must be gatus, docker, loki, healthchecks, beszel, or ntfy"})
+	if BindingCodecFor(kind).Kind == "" {
+		errs = append(errs, ValidationError{"sources." + name + ".kind", "must be " + orList(BindingKinds())})
 	}
 	apiVersion := strings.TrimSpace(fs.APIVersion)
 	if apiVersion != "" {
@@ -1032,153 +969,8 @@ func parseService(path string, f fileService, sources map[string]Source) (Servic
 	} else if hasControl(dn) {
 		errs = append(errs, ValidationError{path + ".display_name", "must not contain control characters"})
 	}
-	ss := ServiceSources{}
-	if f.Sources.Gatus != nil {
-		ref := f.Sources.Gatus
-		if err := checkSourceRef(path+".sources.gatus", ref.Source, "gatus", sources); err != nil {
-			errs = append(errs, *err)
-		}
-		endpointKey := strings.TrimSpace(ref.EndpointKey)
-		if endpointKey == "" {
-			errs = append(errs, ValidationError{path + ".sources.gatus.endpoint_key", "required"})
-		} else if len([]rune(endpointKey)) > maxBindingRunes {
-			errs = append(errs, ValidationError{path + ".sources.gatus.endpoint_key", "must be <= 256 characters"})
-		} else if hasControl(endpointKey) {
-			errs = append(errs, ValidationError{path + ".sources.gatus.endpoint_key", "must not contain control characters"})
-		}
-		ss.Gatus = &GatusRef{Source: ref.Source, EndpointKey: endpointKey}
-	}
-	if f.Sources.Docker != nil {
-		ref := f.Sources.Docker
-		if err := checkSourceRef(path+".sources.docker", ref.Source, "docker", sources); err != nil {
-			errs = append(errs, *err)
-		}
-		containerName := strings.TrimSpace(ref.ContainerName)
-		if containerName == "" {
-			errs = append(errs, ValidationError{path + ".sources.docker.container_name", "required"})
-		} else if len([]rune(containerName)) > maxBindingRunes {
-			errs = append(errs, ValidationError{path + ".sources.docker.container_name", "must be <= 256 characters"})
-		} else if hasControl(containerName) {
-			errs = append(errs, ValidationError{path + ".sources.docker.container_name", "must not contain control characters"})
-		}
-		ss.Docker = &DockerRef{Source: ref.Source, ContainerName: containerName}
-	}
-	if f.Sources.Loki != nil {
-		ref := f.Sources.Loki
-		if err := checkSourceRef(path+".sources.loki", ref.Source, "loki", sources); err != nil {
-			errs = append(errs, *err)
-		}
-		sel := strings.TrimSpace(ref.Selector)
-		if sel == "" {
-			errs = append(errs, ValidationError{path + ".sources.loki.selector", "required"})
-		} else if !validLokiSelector(sel) {
-			errs = append(errs, ValidationError{path + ".sources.loki.selector", "must be a simple label selector {k=\"v\"} with optional |= filters"})
-		} else if repeatsLokiEqualityLabel(sel) {
-			errs = append(errs, ValidationError{path + ".sources.loki.selector", "must not repeat an equality label key"})
-		}
-		ss.Loki = &LokiRef{Source: ref.Source, Selector: sel}
-	}
-	if f.Sources.Healthchecks != nil {
-		ref := f.Sources.Healthchecks
-		if err := checkSourceRef(path+".sources.healthchecks", ref.Source, "healthchecks", sources); err != nil {
-			errs = append(errs, *err)
-		}
-		checkName := strings.TrimSpace(ref.CheckName)
-		checkUUID := strings.TrimSpace(ref.CheckUUID)
-		checkUniqueKey := strings.TrimSpace(ref.CheckUniqueKey)
-		checkTags := make([]string, 0, len(ref.CheckTags))
-		if len(ref.CheckTags) > maxHealthcheckTags {
-			errs = append(errs, ValidationError{path + ".sources.healthchecks.check_tags", "must contain at most 32 tags"})
-		}
-		for i, tag := range ref.CheckTags {
-			tag = strings.TrimSpace(tag)
-			tagPath := fmt.Sprintf("%s.sources.healthchecks.check_tags[%d]", path, i)
-			if tag == "" {
-				errs = append(errs, ValidationError{tagPath, "must not be empty"})
-				continue
-			}
-			if len([]rune(tag)) > maxTagRunes {
-				errs = append(errs, ValidationError{tagPath, "must be <= 128 characters"})
-				continue
-			}
-			if hasControl(tag) {
-				errs = append(errs, ValidationError{tagPath, "must not contain control characters"})
-				continue
-			}
-			checkTags = append(checkTags, tag)
-		}
-		if checkName == "" && checkUUID == "" && checkUniqueKey == "" && len(checkTags) == 0 {
-			errs = append(errs, ValidationError{path + ".sources.healthchecks", "check_name, check_uuid, check_unique_key, or check_tags required"})
-		}
-		if checkUUID != "" && checkUniqueKey != "" {
-			errs = append(errs, ValidationError{path + ".sources.healthchecks", "set only one of check_uuid or check_unique_key"})
-		}
-		if len([]rune(checkName)) > maxBindingRunes {
-			errs = append(errs, ValidationError{path + ".sources.healthchecks.check_name", "must be <= 256 characters"})
-		} else if hasControl(checkName) {
-			errs = append(errs, ValidationError{path + ".sources.healthchecks.check_name", "must not contain control characters"})
-		}
-		if len([]rune(checkUUID)) > maxBindingRunes {
-			errs = append(errs, ValidationError{path + ".sources.healthchecks.check_uuid", "must be <= 256 characters"})
-		} else if hasControl(checkUUID) {
-			errs = append(errs, ValidationError{path + ".sources.healthchecks.check_uuid", "must not contain control characters"})
-		}
-		if checkUniqueKey != "" && !healthcheckKeyRe.MatchString(checkUniqueKey) {
-			errs = append(errs, ValidationError{path + ".sources.healthchecks.check_unique_key", "must match " + healthcheckKeyRe.String()})
-		}
-		sf := strings.ToLower(strings.TrimSpace(ref.StatusFilter))
-		if sf != "" {
-			switch sf {
-			case "up", "down", "grace", "paused", "new":
-			default:
-				errs = append(errs, ValidationError{path + ".sources.healthchecks.status_filter", "must be up, down, grace, paused, or new"})
-			}
-		}
-		hm := strings.ToLower(strings.TrimSpace(ref.HistoryMode))
-		if hm == "" {
-			hm = "snapshot"
-		}
-		switch hm {
-		case "snapshot", "transitions":
-		default:
-			errs = append(errs, ValidationError{path + ".sources.healthchecks.history_mode", "must be snapshot or transitions"})
-		}
-		ss.Healthchecks = &HealthchecksRef{
-			Source:         ref.Source,
-			CheckName:      checkName,
-			CheckTags:      checkTags,
-			CheckUUID:      checkUUID,
-			CheckUniqueKey: checkUniqueKey,
-			StatusFilter:   sf,
-			HistoryMode:    hm,
-		}
-	}
-	if f.Sources.Beszel != nil {
-		ref := f.Sources.Beszel
-		if err := checkSourceRef(path+".sources.beszel", ref.Source, "beszel", sources); err != nil {
-			errs = append(errs, *err)
-		}
-		systemName := strings.TrimSpace(ref.SystemName)
-		if systemName == "" {
-			errs = append(errs, ValidationError{path + ".sources.beszel.system_name", "required"})
-		} else if len([]rune(systemName)) > maxBindingRunes {
-			errs = append(errs, ValidationError{path + ".sources.beszel.system_name", "must be <= 256 characters"})
-		} else if hasControl(systemName) {
-			errs = append(errs, ValidationError{path + ".sources.beszel.system_name", "must not contain control characters"})
-		}
-		ss.Beszel = &BeszelRef{Source: ref.Source, SystemName: systemName}
-	}
-	if f.Sources.Ntfy != nil {
-		ref := f.Sources.Ntfy
-		if err := checkSourceRef(path+".sources.ntfy", ref.Source, "ntfy", sources); err != nil {
-			errs = append(errs, *err)
-		}
-		topic := strings.TrimSpace(ref.Topic)
-		if !topicRe.MatchString(topic) {
-			errs = append(errs, ValidationError{path + ".sources.ntfy.topic", "must match " + topicRe.String()})
-		}
-		ss.Ntfy = &NtfyRef{Source: ref.Source, Topic: topic}
-	}
+	ss, bindingErrs := f.Sources.validate(path+".sources", sources)
+	errs = append(errs, bindingErrs...)
 	if len(errs) > 0 {
 		return Service{}, errs
 	}
@@ -1477,9 +1269,7 @@ func AuthHeaders(src Source, token string) map[string]string {
 
 // HasAnyBinding shows if a service has at least one source.
 func HasAnyBinding(s Service) bool {
-	ss := s.Sources
-	return ss.Gatus != nil || ss.Docker != nil || ss.Loki != nil ||
-		ss.Healthchecks != nil || ss.Beszel != nil || ss.Ntfy != nil
+	return s.Sources.Len() > 0
 }
 
 func readSecretFile(path string) (string, error) {

@@ -52,11 +52,11 @@ services:
 	if err != nil {
 		t.Fatal(err)
 	}
-	okOutcome, _ := app.collectGatusStatus(context.Background(), "allowed", cfg.Services[0].Sources.Gatus)
+	okOutcome, _ := collectGatusStatus(context.Background(), app, "allowed", cfg.Services[0].Sources.Binding("gatus").(config.GatusRef))
 	if okOutcome.Status != "ok" {
 		t.Fatalf("allowed address failed: %+v", okOutcome)
 	}
-	blockedOutcome, _ := app.collectGatusStatus(context.Background(), "blocked", cfg.Services[1].Sources.Gatus)
+	blockedOutcome, _ := collectGatusStatus(context.Background(), app, "blocked", cfg.Services[1].Sources.Binding("gatus").(config.GatusRef))
 	if blockedOutcome.Status == "ok" {
 		t.Fatalf("dial outside the allowed network was accepted: %+v", blockedOutcome)
 	}

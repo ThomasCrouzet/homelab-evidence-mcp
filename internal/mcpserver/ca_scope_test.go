@@ -66,11 +66,11 @@ services:
 	if err != nil {
 		t.Fatal(err)
 	}
-	okOutcome, _ := app.collectGatusStatus(context.Background(), "trusted", cfg.Services[0].Sources.Gatus)
+	okOutcome, _ := collectGatusStatus(context.Background(), app, "trusted", cfg.Services[0].Sources.Binding("gatus").(config.GatusRef))
 	if okOutcome.Status != "ok" {
 		t.Fatalf("per-source CA did not trust its source: %+v", okOutcome)
 	}
-	badOutcome, _ := app.collectGatusStatus(context.Background(), "untrusted", cfg.Services[1].Sources.Gatus)
+	badOutcome, _ := collectGatusStatus(context.Background(), app, "untrusted", cfg.Services[1].Sources.Binding("gatus").(config.GatusRef))
 	if badOutcome.Status == "ok" {
 		t.Fatalf("untrusted certificate was accepted: %+v", badOutcome)
 	}

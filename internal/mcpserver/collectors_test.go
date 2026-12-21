@@ -58,7 +58,7 @@ func TestWithSourceTimeoutSkipsCanceledWork(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	called := false
-	outcome, items := app.withSourceTimeout(ctx, "source", evidence.SourceGatus, func(context.Context) ([]evidence.Item, error) {
+	outcome, items := app.RunSource(ctx, "source", evidence.SourceGatus, func(context.Context) ([]evidence.Item, error) {
 		called = true
 		return nil, nil
 	})
@@ -77,13 +77,13 @@ func TestHistoricalSnapshotWindowsSkipUpstream(t *testing.T) {
 		collect func() (evidence.SourceOutcome, []evidence.Item)
 	}{
 		{name: "docker", collect: func() (evidence.SourceOutcome, []evidence.Item) {
-			return app.collectDockerWindow(ctx, "svc", &config.DockerRef{Source: "docker"}, past, end)
+			return collectDockerWindow(ctx, app, "svc", config.DockerRef{Source: "docker"}, past, end)
 		}},
 		{name: "beszel", collect: func() (evidence.SourceOutcome, []evidence.Item) {
-			return app.collectBeszelWindow(ctx, "svc", &config.BeszelRef{Source: "beszel"}, past, end)
+			return collectBeszelWindow(ctx, app, "svc", config.BeszelRef{Source: "beszel"}, past, end)
 		}},
 		{name: "healthchecks snapshot", collect: func() (evidence.SourceOutcome, []evidence.Item) {
-			return app.collectHCWindow(ctx, "svc", &config.HealthchecksRef{Source: "hc"}, past, end)
+			return collectHCWindow(ctx, app, "svc", config.HealthchecksRef{Source: "hc"}, past, end)
 		}},
 	}
 	for _, tc := range cases {
