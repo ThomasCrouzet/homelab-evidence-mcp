@@ -269,7 +269,9 @@ outcomes. Available data depends on your bindings and source availability.
 ## Configuration
 
 `--config` selects one YAML file loaded at startup.
-The parser rejects unknown keys and multiple YAML documents.
+The parser rejects unknown keys and multiple YAML documents. An error gives the
+position and the permitted keys. It does not print the unknown key or an invalid
+name, because the text can be a misplaced secret.
 Tokens come from the environment or files; `.env` files are not loaded.
 Set only one of `token_env`, `token_file`, and `auth` per source.
 
@@ -288,6 +290,11 @@ Set only one of `token_env`, `token_file`, and `auth` per source.
   `limits.max_incident_response_bytes` defaults to 256 KiB and is the response
   byte budget for every evidence tool; the minimum is 8 KiB and the maximum is
   4 MiB.
+- **Scopes:** `hosts` and `dependency_groups` are optional. Each member must name
+  a configured service and must appear once. They add `host_id` and `group_id`
+  to `incident_context`. `limits.max_scope_members` defaults
+  to `16` and accepts `1` through `64`. See
+  [docs/incident-context.md](docs/incident-context.md#scopes).
 - **Timeouts:** `limits.per_source_timeout` defaults to `3s`;
   `limits.total_timeout` defaults to `10s`.
 - **Source limits:** `limits.max_source_requests_per_minute` accepts `1`

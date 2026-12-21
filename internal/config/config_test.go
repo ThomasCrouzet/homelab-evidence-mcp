@@ -217,7 +217,7 @@ sources:
     base_urll: https://typo.example.internal
 `)
 	_, err := Parse(raw)
-	if err == nil || !strings.Contains(err.Error(), "field base_urll not found") {
+	if err == nil || !strings.Contains(err.Error(), "unknown key in sources.gatus") {
 		t.Fatalf("got %v", err)
 	}
 }

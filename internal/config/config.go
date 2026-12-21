@@ -16,12 +16,12 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/evidence"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/httpx"
-	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/redaction"
 	"gopkg.in/yaml.v3"
 )
 
@@ -52,13 +52,17 @@ const (
 
 // Config contains the runtime configuration after validation.
 type Config struct {
-	Version  int
-	Limits   Limits
-	Audit    Audit
-	TLS      TLS
-	Sources  map[string]Source
+	Version int
+	Limits  Limits
+	Audit   Audit
+	TLS     TLS
+	Sources map[string]Source
+	// Services holds the configured services in configuration order.
 	Services []Service
-	Redact   []RedactRule
+	// Hosts and Groups are optional scopes for incident_context.
+	Hosts  []Host
+	Groups []DependencyGroup
+	Redact []RedactRule
 }
 
 // Limits contains the global budgets set at startup.
@@ -88,7 +92,9 @@ type Limits struct {
 	// MaxConcurrentSourceRequests bounds the in-flight upstream requests of one
 	// source instance. A source can set its own value.
 	MaxConcurrentSourceRequests int
-	WarnEmptyBindings           bool
+	// MaxScopeMembers bounds the member services that one scope call reads.
+	MaxScopeMembers   int
+	WarnEmptyBindings bool
 }
 
 // RetryPolicy bounds opt-in retries of transient GET failures for one source.
@@ -215,6 +221,8 @@ type fileConfig struct {
 	TLS      fileTLS               `yaml:"tls"`
 	Sources  map[string]fileSource `yaml:"sources"`
 	Services []fileService         `yaml:"services"`
+	Hosts    []fileHost            `yaml:"hosts"`
+	Groups   []fileDependencyGroup `yaml:"dependency_groups"`
 	Redact   []fileRedact          `yaml:"redact"`
 }
 
@@ -238,6 +246,7 @@ type fileLimits struct {
 	MaxSourceRequestsPerMinute int    `yaml:"max_source_requests_per_minute"`
 	MaxConcurrentSourceReqs    int    `yaml:"max_concurrent_source_requests"`
 	MaxConcurrentTools         int    `yaml:"max_concurrent_tools"`
+	MaxScopeMembers            int    `yaml:"max_scope_members"`
 	WarnEmptyBindings          *bool  `yaml:"warn_empty_bindings"`
 }
 
@@ -320,8 +329,6 @@ var (
 	healthcheckKeyRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,256}$`)
 	dockerVersionRe  = regexp.MustCompile(`^[0-9]+\.[0-9]+$`)
 	dockerPathRe     = regexp.MustCompile(`(^|/)v[0-9]+\.[0-9]+$`)
-	yamlScalarRe     = regexp.MustCompile("(?s)!\\S*\\s+('[^']*'|\"[^\"]*\"|`.*?`( into))")
-	yamlAnchorRe     = regexp.MustCompile(`(?s)unknown anchor '.*' referenced`)
 )
 
 // LoadFile reads and validates a YAML file.
@@ -364,16 +371,18 @@ func Parse(raw []byte) (*Config, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	dec.KnownFields(true)
 	if err := dec.Decode(&fc); err != nil {
-		return nil, ValidationErrors{{Path: ".", Message: "yaml parse error: " + sanitizeYAMLErr(err)}}
+		return nil, ValidationErrors{{Path: ".", Message: "yaml parse error: " + yamlErrorText(err, raw)}}
 	}
 	var trailing any
 	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
 		if err == nil {
 			return nil, ValidationErrors{{Path: ".", Message: "multiple YAML documents are not allowed"}}
 		}
-		return nil, ValidationErrors{{Path: ".", Message: "yaml parse error: " + sanitizeYAMLErr(err)}}
+		return nil, ValidationErrors{{Path: ".", Message: "yaml parse error: " + yamlErrorText(err, raw)}}
 	}
 
+	// Only an error needs the key positions.
+	keys := sync.OnceValue(func() yamlKeys { return readYAMLKeys(raw) })
 	var errs ValidationErrors
 	if fc.Version != schemaVersion {
 		errs = append(errs, ValidationError{"version", fmt.Sprintf("must be %d", schemaVersion)})
@@ -404,10 +413,10 @@ func Parse(raw []byte) (*Config, error) {
 	for _, name := range sourceNames {
 		fs := fc.Sources[name]
 		if !sourceNameRe.MatchString(name) {
-			errs = append(errs, ValidationError{"sources." + name, "invalid source name"})
+			errs = append(errs, ValidationError{"sources", keys().line("sources", name) + "invalid source name: must match " + sourceNameRe.String()})
 			continue
 		}
-		src, serr := parseSource(name, fs)
+		src, serr := parseSource(name, fs, keys)
 		if len(serr) > 0 {
 			errs = append(errs, serr...)
 			continue
@@ -444,6 +453,9 @@ func Parse(raw []byte) (*Config, error) {
 		seenIDs[svc.ID] = struct{}{}
 		services = append(services, svc)
 	}
+
+	hosts, groups, scopeErrs := parseScopes(fc.Hosts, fc.Groups, services)
+	errs = append(errs, scopeErrs...)
 
 	var redact []RedactRule
 	redactFiles := fc.Redact
@@ -484,13 +496,18 @@ func Parse(raw []byte) (*Config, error) {
 		TLS:      tlsCfg,
 		Sources:  sources,
 		Services: services,
+		Hosts:    hosts,
+		Groups:   groups,
 		Redact:   redact,
 	}, nil
 }
 
 func parseLimits(f fileLimits) (Limits, ValidationErrors) {
 	var errs ValidationErrors
+	scopeMembers, merr := parseMaxScopeMembers(f.MaxScopeMembers)
+	errs = append(errs, merr...)
 	l := Limits{
+		MaxScopeMembers:             scopeMembers,
 		MaxLogLines:                 f.MaxLogLines,
 		MaxEvidenceItems:            f.MaxEvidenceItems,
 		MaxLogLineBytes:             f.MaxLogLineBytes,
@@ -704,7 +721,8 @@ func parseAudit(f fileAudit) (Audit, ValidationErrors) {
 	return a, errs
 }
 
-func parseSource(name string, fs fileSource) (Source, ValidationErrors) {
+// parseSource validates one source. It uses keys only to place an error.
+func parseSource(name string, fs fileSource, keys func() yamlKeys) (Source, ValidationErrors) {
 	var errs ValidationErrors
 	kind := strings.ToLower(strings.TrimSpace(fs.Kind))
 	tokenFile := strings.TrimSpace(fs.TokenFile)
@@ -826,16 +844,16 @@ func parseSource(name string, fs fileSource) (Source, ValidationErrors) {
 			continue
 		}
 		if isSensitiveHeaderName(hk) {
-			errs = append(errs, ValidationError{"sources." + name + ".headers." + hk, "authentication headers must use token_env/token_file with token_header"})
+			errs = append(errs, keys().headerError(name, hk, "authentication headers must use token_env/token_file with token_header"))
 		}
 		if isReservedHeaderName(hk) {
-			errs = append(errs, ValidationError{"sources." + name + ".headers." + hk, "reserved header name"})
+			errs = append(errs, keys().headerError(name, hk, "reserved header name"))
 		}
 		if len(hv) > 4096 || hasControl(hv) {
-			errs = append(errs, ValidationError{"sources." + name + ".headers." + hk, "invalid header value"})
+			errs = append(errs, keys().headerError(name, hk, "invalid header value"))
 		}
 		if looksLikeSecret(hv) {
-			errs = append(errs, ValidationError{"sources." + name + ".headers." + hk, "value looks like a literal secret"})
+			errs = append(errs, keys().headerError(name, hk, "value looks like a literal secret"))
 		}
 	}
 	th := strings.TrimSpace(fs.TokenHeader)
@@ -872,10 +890,8 @@ func parseSource(name string, fs fileSource) (Source, ValidationErrors) {
 			}
 		}
 		if collision != "" {
-			errs = append(errs, ValidationError{
-				"sources." + name + ".headers." + collision,
-				"conflicts with the effective authentication header " + effectiveAuth,
-			})
+			errs = append(errs, keys().headerError(name, collision,
+				"conflicts with the effective authentication header "+effectiveAuth))
 		}
 	}
 	authCfg, authErrs := parseAuthSource(name, fs)
@@ -1207,18 +1223,6 @@ func isReservedHeaderName(name string) bool {
 	default:
 		return false
 	}
-}
-
-func sanitizeYAMLErr(err error) string {
-	msg := err.Error()
-	msg = yamlScalarRe.ReplaceAllString(msg, "!!value [REDACTED]$2")
-	msg = yamlAnchorRe.ReplaceAllString(msg, "unknown anchor [REDACTED]")
-	if eng, buildErr := redaction.New(nil); buildErr == nil {
-		msg, _ = eng.Apply(msg)
-	}
-	msg = redaction.SanitizeControl(msg)
-	msg, _ = redaction.Truncate(msg, 200)
-	return msg
 }
 
 // ResolveToken gives a source's token, or an empty string.

@@ -169,6 +169,9 @@ type Bundle struct {
 	Warnings              []string  `json:"warnings,omitempty"`
 	FactualSummary        string    `json:"factual_summary,omitempty"`
 	RetrievedAt           time.Time `json:"retrieved_at"`
+	// Scope is set only for a host or dependency-group call. A service call
+	// leaves it empty, so its output does not change.
+	Scope *ScopeSummary `json:"scope,omitempty"`
 }
 
 // KeepNewest puts items in order and keeps the newest max entries.

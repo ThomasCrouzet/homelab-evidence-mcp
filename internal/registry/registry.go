@@ -22,6 +22,11 @@ type Registry struct {
 	byID  map[string]config.Service
 	order []string
 	cat   *Catalog
+	// hosts and groups hold the optional incident scopes.
+	hosts     []HostView
+	hostByID  map[string]HostView
+	groups    []GroupView
+	groupByID map[string]GroupView
 }
 
 // New makes a registry from a validated configuration and the kind catalog.
@@ -35,6 +40,7 @@ func New(cat *Catalog, cfg *config.Config) *Registry {
 		r.order = append(r.order, s.ID)
 	}
 	sort.Strings(r.order)
+	r.newScopes(cfg)
 	return r
 }
 

@@ -31,7 +31,8 @@ carries the same facts in pretty-printed JSON.
 - Source `reason` is a coverage code. See the
   [evidence model](evidence-model.md#outcome-and-coverage).
 - `complete` is required on every evidence result. It keeps the same value as
-  `source_complete` in every evidence tool. `delivery_complete` reports local
+  `source_complete`. A host or dependency-group result is the exception: there,
+  `complete` is also false after a local loss. `delivery_complete` reports local
   output loss instead. `truncated` combines `upstream_truncated` and
   `local_truncated`.
 - `byte_size` and `byte_budget` are required on every result that has a
@@ -40,7 +41,7 @@ carries the same facts in pretty-printed JSON.
   MCP envelope allowance. A result does not exceed its budget.
 - `service_id` is optional and identifies a per-binding source outcome.
 - `discarded` counts unusable source records. `cache_state` is `hit`, `miss`,
-  `mixed`, or `disabled`; `cache_age_seconds` is optional.
+  `mixed`, `coalesced`, or `disabled`; `cache_age_seconds` is optional.
 - Compact `incident_context` adds `compact`, `byte_budget`, `byte_size`,
   `selection_truncated`, `byte_budget_truncated`, `omitted_items`, and
   `omitted_sources`. See [compact incident context](incident-context.md).
@@ -48,6 +49,18 @@ carries the same facts in pretty-printed JSON.
 - `evidence_capabilities` reports `source_cache.bytes` as the aggregate cached
   source response body bytes and `source_cache.max_bytes` as the effective
   shared cap. `limits.source_cache_max_bytes` repeats that cap.
+- A host or dependency-group `incident_context` call adds `scope`. The block
+  states `configured_members`, `member_limit`, `omitted_members`, one row for
+  each member, and the configured `dependency` of a group. The membership and
+  the dependency are configuration, not observations. See
+  [scopes](incident-context.md#scopes).
+- `list_services` adds `hosts` and `dependency_groups` when the configuration
+  declares a scope. `evidence_capabilities` adds their identifiers and
+  `scope_limits.max_scope_members`. The schemas declare these fields and `scope`
+  only for such a configuration.
+- Scope member `outcome` is `ok`, `no_evidence`, `partial`, `failed`,
+  `no_bound_sources`, `unresolved`, or `omitted`. A scope result adds the reasons
+  `empty_scope`, `member_limit`, and `unresolved_member`.
 
 `attributes` stays an open object. Each adapter documents its allowlisted keys.
 Numeric fields keep their JSON number type. Text fields are size-limited and
@@ -62,6 +75,9 @@ stable `reason` from this closed set:
 
 - `invalid_arguments`: a parameter is missing or malformed. Fix the arguments.
 - `unknown_service`: no configured service has that id. Call `list_services`.
+- `unknown_host`: no configured host has that id. Call `list_services`.
+- `unknown_group`: no configured dependency group has that id. Call
+  `list_services`.
 - `binding_missing`: the service lacks the source that the tool needs. Use
   another tool or correct the configuration.
 - `evidence_not_found`: the evidence id expired or was evicted. Collect the

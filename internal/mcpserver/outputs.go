@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"reflect"
+	"slices"
 
 	"github.com/google/jsonschema-go/jsonschema"
 
@@ -32,6 +33,16 @@ type CapabilitiesOut struct {
 	Features           []string              `json:"features"`
 	CompatibilityNotes []string              `json:"compatibility_notes"`
 	Warnings           []string              `json:"warnings"`
+	// Hosts and DependencyGroups list the configured scopes. They are absent
+	// when the configuration declares none.
+	Hosts            []string        `json:"hosts,omitempty"`
+	DependencyGroups []string        `json:"dependency_groups,omitempty"`
+	ScopeLimits      *ScopeLimitsOut `json:"scope_limits,omitempty"`
+}
+
+// ScopeLimitsOut states the bounds of a host or dependency-group call.
+type ScopeLimitsOut struct {
+	MaxScopeMembers int `json:"max_scope_members"`
 }
 
 // ListServicesOut is the output of list_services.
@@ -40,6 +51,10 @@ type ListServicesOut struct {
 	Total    int                    `json:"total"`
 	Offset   int                    `json:"offset"`
 	Limit    int                    `json:"limit"`
+	// Hosts and DependencyGroups let a client find a scope. They hold the full
+	// configured membership and they are absent when none is configured.
+	Hosts            []registry.HostView  `json:"hosts,omitempty"`
+	DependencyGroups []registry.GroupView `json:"dependency_groups,omitempty"`
 }
 
 // ServiceStatusOut is the output of service_status.
@@ -111,14 +126,42 @@ type GetEvidenceOut struct {
 }
 
 var (
-	capabilitiesSchema    = mustOutputSchema[CapabilitiesOut]()
-	listServicesSchema    = mustOutputSchema[ListServicesOut]()
+	capabilitiesSchema    = withoutProperties(mustOutputSchema[CapabilitiesOut](), "hosts", "dependency_groups", "scope_limits")
+	listServicesSchema    = withoutProperties(mustOutputSchema[ListServicesOut](), "hosts", "dependency_groups")
 	serviceStatusSchema   = mustOutputSchema[ServiceStatusOut]()
-	incidentContextSchema = mustOutputSchema[IncidentContextOut]()
+	incidentContextSchema = withoutProperties(mustOutputSchema[IncidentContextOut](), "scope")
 	searchLogsSchema      = mustOutputSchema[SearchLogsOut]()
 	failedCronsSchema     = mustOutputSchema[FailedCronsOut]()
 	getEvidenceSchema     = mustOutputSchema[GetEvidenceOut]()
+
+	// The scoped schemas serve a configuration with a host or a group.
+	scopedCapabilitiesSchema    = mustOutputSchema[CapabilitiesOut]()
+	scopedListServicesSchema    = mustOutputSchema[ListServicesOut]()
+	scopedIncidentContextSchema = scopedIncidentSchema()
 )
+
+// withoutProperties removes the optional scope properties from a schema.
+func withoutProperties(schema *jsonschema.Schema, names ...string) *jsonschema.Schema {
+	for _, name := range names {
+		delete(schema.Properties, name)
+		schema.PropertyOrder = slices.DeleteFunc(schema.PropertyOrder, func(property string) bool { return property == name })
+	}
+	return schema
+}
+
+// scopedIncidentSchema adds the closed vocabularies of a scope response.
+func scopedIncidentSchema() *jsonschema.Schema {
+	schema := mustOutputSchema[IncidentContextOut]()
+	member := schema.Properties["scope"].Properties["members"].Items
+	for _, reason := range []*jsonschema.Schema{schema.Properties["reason"], member.Properties["reason"]} {
+		reason.Enum = append(reason.Enum, stringEnum(evidence.ScopeReasonEmpty,
+			evidence.ScopeReasonMemberLimit, evidence.ScopeReasonUnresolvedMember)...)
+	}
+	member.Properties["outcome"].Enum = stringEnum(evidence.ScopeOutcomeOK, evidence.ScopeOutcomeNoEvidence,
+		evidence.ScopeOutcomePartial, evidence.ScopeOutcomeFailed, evidence.ScopeOutcomeNoBoundSources,
+		evidence.ScopeOutcomeUnresolved, evidence.ScopeOutcomeOmitted)
+	return schema
+}
 
 func mustOutputSchema[T any]() *jsonschema.Schema {
 	options := &jsonschema.ForOptions{TypeSchemas: map[reflect.Type]*jsonschema.Schema{

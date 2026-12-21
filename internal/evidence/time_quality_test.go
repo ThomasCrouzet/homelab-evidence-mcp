@@ -319,3 +319,42 @@ func ids(items []Item) []string {
 	}
 	return out
 }
+
+// TestOrderConfidenceBy detects a wrong order claim for a timeline with several
+// reads of one source kind.
+func TestOrderConfidenceBy(t *testing.T) {
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	item := func(service string, source SourceKind, offset time.Duration) Item {
+		return Item{ServiceID: service, Source: source, ObservedAt: at.Add(offset), RetrievedAt: at.Add(time.Hour)}
+	}
+	instance := func(it Item) OrderOrigin {
+		return OrderOrigin{Read: it.ServiceID + string(it.Source), Clock: string(it.Source)}
+	}
+	client := func(it Item) OrderOrigin {
+		return OrderOrigin{Read: it.ServiceID + string(it.Source), Clock: it.ServiceID + string(it.Source)}
+	}
+	shared := func(it Item) OrderOrigin { return OrderOrigin{Read: string(it.Source), Clock: string(it.Source)} }
+	for _, tc := range []struct {
+		name   string
+		items  []Item
+		origin func(Item) OrderOrigin
+		pairs  int
+	}{
+		{"one clock", []Item{item("a", SourceNtfy, 0), item("b", SourceNtfy, time.Second)}, instance, 0},
+		{"two clocks", []Item{item("a", SourceLoki, 0), item("b", SourceLoki, time.Second)}, client, 1},
+		{"two clocks far apart", []Item{item("a", SourceLoki, 0), item("b", SourceLoki, time.Minute)}, client, 0},
+		{"two snapshots of one instance", []Item{item("a", SourceDocker, 0), item("b", SourceDocker, time.Minute)}, instance, 1},
+		{"one shared snapshot", []Item{item("a", SourceDocker, 0), item("b", SourceDocker, 0)}, shared, 0},
+		{"exact time after a snapshot of one instance", []Item{
+			{ServiceID: "a", Source: SourceHealthchecks, ObservedAt: at, RetrievedAt: at},
+			{ServiceID: "b", Source: SourceHealthchecks, ObservedAt: at.Add(time.Minute), RetrievedAt: at.Add(time.Hour),
+				Attributes: map[string]any{"current": false}},
+		}, instance, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, pairs := OrderConfidenceBy(tc.items, tc.origin); pairs != tc.pairs {
+				t.Fatalf("pairs=%d, want %d", pairs, tc.pairs)
+			}
+		})
+	}
+}
