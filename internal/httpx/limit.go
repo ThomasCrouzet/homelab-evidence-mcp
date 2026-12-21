@@ -13,7 +13,7 @@ import (
 
 // ErrRateLimitExceeded reports that a source used its whole sliding-minute request
 // budget. The rejected request sent nothing upstream.
-var ErrRateLimitExceeded = errors.New("source request rate limit exceeded")
+var ErrRateLimitExceeded = errors.New("source request budget exceeded")
 
 // ErrConcurrencyLimitExceeded reports that a source reached its in-flight ceiling and
 // no slot became free before the caller deadline. The rejected request sent
@@ -78,14 +78,15 @@ func (p RetryPolicy) withDefaults() RetryPolicy {
 type sourceLimiter struct {
 	mu       sync.Mutex
 	limits   SourceLimits
+	now      func() time.Time
 	sem      chan struct{}
 	recent   []time.Time
 	inFlight int
 }
 
-func newSourceLimiter(limits SourceLimits) *sourceLimiter {
+func newSourceLimiter(limits SourceLimits, now func() time.Time) *sourceLimiter {
 	limits.Retry = limits.Retry.withDefaults()
-	l := &sourceLimiter{limits: limits}
+	l := &sourceLimiter{limits: limits, now: now}
 	if limits.MaxInFlight > 0 {
 		l.sem = make(chan struct{}, limits.MaxInFlight)
 	}
@@ -95,10 +96,11 @@ func newSourceLimiter(limits SourceLimits) *sourceLimiter {
 // acquire reserves one in-flight slot and one rate slot for one real request.
 // The caller must call the returned release function after the attempt ends.
 // A rate rejection releases the in-flight slot before it returns.
-func (l *sourceLimiter) acquire(ctx context.Context, now time.Time) (func(), error) {
+func (l *sourceLimiter) acquire(ctx context.Context) (func(), error) {
 	if l == nil {
 		return func() {}, nil
 	}
+	now := l.now()
 	if l.sem != nil {
 		select {
 		case l.sem <- struct{}{}:
@@ -111,7 +113,7 @@ func (l *sourceLimiter) acquire(ctx context.Context, now time.Time) (func(), err
 	if limit := l.limits.MaxRequestsPerMinute; limit > 0 && len(l.recent) >= limit {
 		l.mu.Unlock()
 		l.releaseSlot()
-		return nil, fmt.Errorf("%w: %d per minute", ErrRateLimitExceeded, limit)
+		return nil, fmt.Errorf("%w (%d per minute)", ErrRateLimitExceeded, limit)
 	}
 	l.recent = append(l.recent, now)
 	l.inFlight++
@@ -205,7 +207,7 @@ func (c *LockedClient) limiterFor(destName string, headers map[string]string) *s
 	if c.limiters == nil {
 		c.limiters = make(map[string]*sourceLimiter)
 	}
-	limiter := newSourceLimiter(limits)
+	limiter := newSourceLimiter(limits, c.clock)
 	c.limiters[key] = limiter
 	return limiter
 }

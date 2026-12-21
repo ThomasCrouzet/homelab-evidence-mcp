@@ -546,7 +546,7 @@ func (c *LockedClient) fetch(ctx context.Context, destName string, full *url.URL
 		}
 		// Every attempt spends one in-flight slot and one rate slot of its own
 		// source, so a retry cannot exceed the source budget.
-		release, err := limiter.acquire(ctx, c.clock())
+		release, err := limiter.acquire(ctx)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -554,6 +554,11 @@ func (c *LockedClient) fetch(ctx context.Context, destName string, full *url.URL
 		release()
 		if attemptErr != nil {
 			lastErr = attemptErr
+			// A partial body stays usable, so the adapter can keep the records
+			// it decoded before the size limit stopped the read.
+			if errors.Is(attemptErr, ErrBodyTooLarge) {
+				return resp, body, attemptErr
+			}
 			if !transient {
 				return nil, nil, attemptErr
 			}
