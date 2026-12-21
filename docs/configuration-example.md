@@ -7,8 +7,8 @@ This example uses only fictional names, domains, and identifiers.
 This example has this topology:
 
 - The MCP client host runs `homelab-evidence-mcp` as a stdio process.
-- The monitoring host gives access to Gatus, Loki, Healthchecks, Beszel, and
-  ntfy.
+- The monitoring host gives access to Gatus, Loki, Healthchecks, Beszel, ntfy,
+   and Prometheus.
 - Each Docker host gives access through a read-limited socket proxy.
 
 ## Pilot services
@@ -17,7 +17,8 @@ Use these pilot service connections:
 
 - **`reverse-proxy`**: Use the Gatus endpoint key `infra_proxy`, container `caddy`,
   and Loki selector `{container="caddy"}`. Use the Healthchecks tag `proxy`,
-  Beszel system `proxy-host`, and ntfy topic `proxy-alerts`.
+  Beszel system `proxy-host`, ntfy topic `proxy-alerts`, and the Prometheus
+  query `proxy_up`.
 - **`media`**: Use the Gatus endpoint key `media_app`, container `media`, and Loki
   selector `{container="media"}`. Use the Healthchecks tag `media`. Beszel and
   ntfy are optional.

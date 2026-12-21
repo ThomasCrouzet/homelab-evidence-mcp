@@ -17,6 +17,7 @@ func builtinKinds() []registry.Kind {
 		healthchecksKind(),
 		beszelKind(),
 		ntfyKind(),
+		prometheusKind(),
 	}
 }
 

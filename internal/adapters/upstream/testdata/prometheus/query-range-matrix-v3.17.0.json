@@ -1,0 +1,30 @@
+{
+  "status": "success",
+  "data": {
+    "resultType": "matrix",
+    "result": [
+      {
+        "metric": {
+          "__name__": "up",
+          "job": "api",
+          "instance": "localhost:9090"
+        },
+        "values": [
+          [1795089540, "1"],
+          [1795089600, "1"]
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "up",
+          "job": "web",
+          "instance": "localhost:9090"
+        },
+        "values": [
+          [1795089540, "1"],
+          [1795089600, "0"]
+        ]
+      }
+    ]
+  }
+}

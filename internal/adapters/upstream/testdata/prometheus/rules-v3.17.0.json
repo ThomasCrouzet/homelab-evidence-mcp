@@ -1,0 +1,25 @@
+{
+  "status": "success",
+  "data": {
+    "groups": [
+      {
+        "name": "api",
+        "file": "api.rules.yml",
+        "rules": [
+          {
+            "name": "ApiDown",
+            "query": "up{job=\"api\"} == 0",
+            "type": "alerting",
+            "health": "ok",
+            "lastEvaluation": "2026-11-19T12:00:00Z",
+            "evaluationTime": 0.0002,
+            "alerts": []
+          }
+        ],
+        "interval": 60,
+        "evaluationTime": 0.0004
+      }
+    ],
+    "groupNextToken": ""
+  }
+}

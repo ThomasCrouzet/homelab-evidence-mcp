@@ -6,7 +6,8 @@ Each evidence item has these fields:
 
 - `id` is an opaque, process-local identifier.
 - `service_id` is the canonical service identifier.
-- `source` is `gatus`, `docker`, `loki`, `healthchecks`, `beszel`, or `ntfy`.
+- `source` is `gatus`, `docker`, `loki`, `healthchecks`, `beszel`, `ntfy`, or
+  `prometheus`.
 - `source_id` is the source-specific identity.
 - `kind` is `endpoint_check`, `container_state`, `log_line`, `cron_check`,
   `metric_sample`, `notification`, or `alert_state`.
@@ -83,6 +84,9 @@ The sources set `observed_at` as follows:
   never a substitute source time.
   The ntfy replay endpoint is a short-lived cache. Every ntfy source reports
   `retention_limited: true` and `complete: false`.
+- **Prometheus**: `observed_at` contains the sample time, or the alert active
+  time. It never contains the read time. A rule has no source time, so its
+  freshness is `unknown`.
 
 When the source response cache supplies a current snapshot, `observed_at`
 keeps its initial time. `retrieved_at` contains the time the source response

@@ -66,6 +66,14 @@ release that the live check used.
   route
   Gap: no live PocketBase access-rule check. Upstream documentation does not
   publish the `systems` or `data` pagination wrappers
+- **Prometheus**:
+  Compatibility: unverified
+  Upstream version: Prometheus v3.17.0
+  Evidence: documented replay of the six responses under
+  `internal/adapters/upstream/testdata/prometheus/`
+  Access path: `GET /api/v1/query`, `GET /api/v1/query_range`,
+  `GET /api/v1/rules`, and `GET /api/v1/alerts` with an optional token
+  Gap: no live Prometheus or token-scope check. No scrape target is queried.
 - **ntfy**:
   Compatibility: unverified
   Upstream version: ntfy v2.37.2
@@ -87,6 +95,8 @@ the upstream scope:
 - Loki: use a token with query permission only.
 - Beszel: use a token with read access to the systems collection.
 - ntfy: use a token that can read the configured topic.
+- Prometheus: use a token that can read the query API. The queries are
+  read-only PromQL expressions that the operator names in the configuration.
 - Gatus: the status route is read-only. If the deployment uses a token, give it
   read access only.
 

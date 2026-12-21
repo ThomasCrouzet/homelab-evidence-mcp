@@ -261,7 +261,8 @@ func TestStdioScopeTruth(t *testing.T) {
 			t.Fatalf("the budget dropped the detail of the failure: %+v", out.Sources)
 		}
 		for _, member := range out.Scope.Members {
-			if len(member.Sources) != 1 || len(member.AbsentSources) != 5 {
+			// Every other registered kind must appear as absent.
+			if len(member.Sources) != 1 || len(member.AbsentSources) != len(builtinKinds())-1 {
 				t.Fatalf("the row does not account for every kind: %+v", member)
 			}
 			reference := member.Sources[0]

@@ -291,3 +291,37 @@ The ntfy adapter has this behavior:
   cache hit. Other response headers are not retained.
 - The adapter sorts messages before it uses the limit.
 - Local item truncation remains visible with or without the upstream signal.
+
+## Prometheus
+
+The Prometheus adapter reads the query API of a Prometheus-compatible server:
+
+| Read | Endpoint |
+| --- | --- |
+| Instant query | `GET /api/v1/query` |
+| Range query | `GET /api/v1/query_range` |
+| Rules | `GET /api/v1/rules?exclude_alerts=true` |
+| Current alerts | `GET /api/v1/alerts` |
+
+The operator names every PromQL query in the configuration. A tool argument
+cannot carry a query, a matcher, a step, or a URL.
+
+- Only metrics named in `metrics` produce items. A series whose `__name__` is
+  not allowlisted is discarded and counted.
+- Only labels named in `labels` reach the item attributes.
+- The sample time is `observed_at`, and the alert active time is `observed_at`.
+  The read time stays in `retrieved_at`. A rule has no source time, so its
+  freshness is `unknown`.
+- `NaN`, `+Inf`, and `-Inf` keep their state in `attributes.value_state`. The
+  adapter never turns them into zero. A string result is text with state
+  `string`. A stale marker also reads `NaN`, so `NaN` is not evidence of zero.
+- `series_limit` bounds the series of each query and the whole item set.
+  `sample_limit` bounds the samples of one range series. A cut sets `truncated`
+  and makes the read incomplete.
+- Upstream `warnings` or `infos` make the read partial with reason
+  `partial_fetch`. A cut sample list uses `truncated`.
+- A rule whose health is `ok` is not evidence. A rule whose health is `err` or
+  `unknown` produces an `alert_state` item.
+- Alert labels and the `summary` annotation pass redaction and truncation
+  before they reach the item attributes.
+- A window longer than the configured `retention` sets `retention_limited`.

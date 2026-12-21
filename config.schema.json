@@ -98,7 +98,7 @@
         "properties": {
           "kind": {
             "type": "string",
-            "enum": ["gatus", "docker", "loki", "healthchecks", "beszel", "ntfy"]
+            "enum": ["gatus", "docker", "loki", "healthchecks", "beszel", "ntfy", "prometheus"]
           },
           "base_url": {
             "type": "string",
@@ -397,6 +397,45 @@
                 "properties": {
                   "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
                   "topic": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" }
+                }
+              },
+              "prometheus": {
+                "type": "object",
+                "required": ["source", "queries", "metrics", "labels", "step", "retention"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "queries": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 16,
+                    "items": {
+                      "type": "object",
+                      "required": ["name", "query"],
+                      "additionalProperties": false,
+                      "properties": {
+                        "name": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}$" },
+                        "query": { "type": "string", "minLength": 1, "maxLength": 1024 },
+                        "warning_below": { "type": "number" }
+                      }
+                    }
+                  },
+                  "metrics": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "items": { "type": "string", "pattern": "^[A-Za-z_:][A-Za-z0-9_:]{0,255}$" }
+                  },
+                  "labels": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 32,
+                    "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$" }
+                  },
+                  "step": { "type": "string", "pattern": "^[0-9]+(ns|us|ms|s|m|h)$" },
+                  "retention": { "type": "string", "pattern": "^[0-9]+(ns|us|ms|s|m|h)$" },
+                  "series_limit": { "type": "integer", "minimum": 1, "maximum": 1000 },
+                  "sample_limit": { "type": "integer", "minimum": 1, "maximum": 1000 }
                 }
               }
             }

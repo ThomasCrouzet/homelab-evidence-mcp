@@ -47,6 +47,19 @@ Verification levels:
   priority.
 - `ntfy/replay-array-v2.37.2.json`: ntfy v2.37.2.
   Level: documented-replay. Covers the JSON array form with high priority.
+- `prometheus/query-vector-v3.17.0.json`: Prometheus v3.17.0 HTTP API.
+  Level: documented-replay. Covers an instant vector with one sample.
+- `prometheus/query-range-matrix-v3.17.0.json`: Prometheus v3.17.0 HTTP API.
+  Level: documented-replay. Covers a range matrix with two series and two
+  samples each.
+- `prometheus/rules-v3.17.0.json`: Prometheus v3.17.0 HTTP API.
+  Level: documented-replay. Covers a healthy rule group.
+- `prometheus/alerts-v3.17.0.json`: Prometheus v3.17.0 HTTP API.
+  Level: documented-replay. Covers one firing alert with an active time.
+- `prometheus/query-scalar-v3.17.0.json`: Prometheus v3.17.0 HTTP API.
+  Level: documented-replay. Covers a scalar result.
+- `prometheus/query-empty-v3.17.0.json`: Prometheus v3.17.0 HTTP API.
+  Level: documented-replay. Covers an empty instant vector.
 
 ## Upstream references
 
@@ -58,6 +71,8 @@ Verification levels:
 - Beszel: <https://github.com/henrygd/beszel/releases/tag/v0.21.1>
 - ntfy: <https://github.com/binwiederhier/ntfy/releases/tag/v2.37.2> and
   <https://docs.ntfy.sh/subscribe/api/>
+- Prometheus: <https://github.com/prometheus/prometheus/blob/v3.17.0/docs/querying/api.md>
+  and <https://github.com/prometheus/prometheus/releases/tag/v3.17.0>
 
 ## Review
 

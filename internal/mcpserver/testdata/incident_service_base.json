@@ -129,6 +129,21 @@
       "discarded": 0,
       "omitted": 0,
       "duration_ms": 0
+    },
+    {
+      "source_name": "",
+      "service_id": "svc-a",
+      "kind": "prometheus",
+      "status": "absent",
+      "reason": "no_binding",
+      "item_count": 0,
+      "complete": true,
+      "truncated": false,
+      "upstream_truncated": false,
+      "local_truncated": false,
+      "discarded": 0,
+      "omitted": 0,
+      "duration_ms": 0
     }
   ],
   "order_confidence": "exact",

@@ -18,7 +18,8 @@
 ## Why homelab-evidence-mcp?
 
 For homelab operators investigating an incident, this Go binary collects
-evidence from Gatus, Docker Engine, Loki, Healthchecks, Beszel, and ntfy.
+evidence from Gatus, Docker Engine, Loki, Healthchecks, Beszel, ntfy, and
+Prometheus.
 A configured `service_id` connects each service's identities across sources.
 The MCP client receives one redacted timeline with timestamps, source states,
 and collection limits.
@@ -40,7 +41,7 @@ Source requests send credentials and query parameters to configured APIs.
 Redacted results go to the MCP client, which may send them to its model provider.
 The optional audit file persists operation metadata locally.
 
-![Six GET-only adapters feed a service registry and a redacted evidence timeline.](docs/diagrams/evidence-flow.svg)
+![Seven GET-only adapters feed a service registry and a redacted evidence timeline.](docs/diagrams/evidence-flow.svg)
 
 <!-- readme:section capabilities -->
 ## Source adapters
@@ -56,6 +57,7 @@ All routes below use `GET`.
 | Healthchecks | `/api/v3/checks/`, optional flips | States or transitions |
 | Beszel | `/api/collections/systems/records` | Host snapshot |
 | ntfy | `/{topic}/json?poll=1&since=<unix>` | Notifications |
+| Prometheus | `/api/v1/query` and others | Metric samples, alerts |
 
 Gatus selects the latest status by the greatest valid timestamp. An undated
 record or a record without a success field makes the snapshot coverage
@@ -66,7 +68,10 @@ also put the version in `base_url`.
 Docker evidence excludes `Config.Env` and raw mounts.
 Healthchecks evidence excludes ping URLs and UUIDs.
 Beszel also supports `/api/systems` and compatible fallback routes.
-Loki selectors and ntfy topics come from configuration, not tool arguments.
+Loki selectors, ntfy topics, and PromQL expressions come from configuration,
+not tool arguments.
+Prometheus also reads `/api/v1/query_range`, `/api/v1/rules`, and
+`/api/v1/alerts`.
 See [tested API contracts](docs/api-compatibility.md) for formats and limits.
 
 ### Evidence model
