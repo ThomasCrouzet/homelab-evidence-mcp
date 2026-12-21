@@ -705,3 +705,23 @@ func TestChecksKeepOneOrderAcrossRestarts(t *testing.T) {
 		}
 	}
 }
+
+// This test detects a read that sorts the checks of a snapshot in place.
+// Concurrent reads share the snapshot, so such a sort is a data race.
+func TestReadsKeepTheSharedSnapshotOrder(t *testing.T) {
+	cli := setup(t, 200, map[string]any{"checks": []map[string]any{
+		{"name": "bravo", "slug": "bravo", "status": "down", "unique_key": "key-b"},
+		{"name": "alpha", "slug": "alpha", "status": "down", "unique_key": "key-a"},
+	}})
+	snapshot, err := cli.Fetch(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := cli.now()
+	if _, err := cli.FailedInWindowFrom(snapshot, "", Filter{}, at.Add(-time.Hour), at); err != nil {
+		t.Fatal(err)
+	}
+	if first := snapshot.checks[0].Name; first != "bravo" {
+		t.Fatalf("first snapshot check=%q, want bravo", first)
+	}
+}
