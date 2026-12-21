@@ -11,10 +11,65 @@ import (
 
 const replacement = "[REDACTED]"
 
+// exactRule is a literal rule. index keeps the published rule number.
+type exactRule struct {
+	text  string
+	index int
+}
+
+// regexRule is a pattern rule. index keeps the published rule number.
+type regexRule struct {
+	re    *regexp.Regexp
+	index int
+}
+
 // Engine holds compiled redaction rules.
 type Engine struct {
-	exact   []string
-	regexps []*regexp.Regexp
+	exact      []exactRule
+	regexps    []regexRule
+	configured int
+	builtin    int
+}
+
+// RuleCounts gives the number of configured rules and the number of built-in
+// rules. A configured rule keeps its position in the configuration. A built-in
+// rule follows the configured rules.
+func (e *Engine) RuleCounts() (configured, builtin int) {
+	if e == nil {
+		return 0, 0
+	}
+	return e.configured, e.builtin
+}
+
+// MatchedRules gives the index of each rule that redacts a part of s, in
+// ascending order. It returns no matched text, so a caller can report a rule
+// index without revealing a secret value.
+func (e *Engine) MatchedRules(s string) []int {
+	if e == nil || s == "" {
+		return nil
+	}
+	seen := make([]bool, e.configured+e.builtin)
+	for _, rule := range e.exact {
+		if strings.Contains(s, rule.text) {
+			seen[rule.index] = true
+		}
+	}
+	for _, rule := range e.regexps {
+		// An empty match redacts nothing.
+		for _, loc := range rule.re.FindAllStringIndex(s, -1) {
+			if loc[1] > loc[0] {
+				seen[rule.index] = true
+				break
+			}
+		}
+	}
+	var out []int
+	for index, hit := range seen {
+		if hit {
+			out = append(out, index)
+		}
+	}
+	return out
 }
 
 // Rule contains a rule from the configuration.
@@ -25,17 +80,17 @@ type Rule struct {
 
 // New makes an engine and gives an error for each incorrect regular expression.
 func New(rules []Rule) (*Engine, error) {
-	e := &Engine{}
+	e := &Engine{configured: len(rules)}
 	for i, r := range rules {
 		if r.Exact != "" {
-			e.exact = append(e.exact, r.Exact)
+			e.exact = append(e.exact, exactRule{text: r.Exact, index: i})
 		}
 		if r.Regex != "" {
 			re, err := regexp.Compile(r.Regex)
 			if err != nil {
 				return nil, fmt.Errorf("redaction rule[%d] regex: %w", i, err)
 			}
-			e.regexps = append(e.regexps, re)
+			e.regexps = append(e.regexps, regexRule{re: re, index: i})
 		}
 	}
 	// Built-in patterns remain active. They do not replace a DLP system.
@@ -54,20 +109,21 @@ func New(rules []Rule) (*Engine, error) {
 		// keeps adjacent lines intact.
 		`(?i)\b(set-cookie|cookie)\s*[:=][ \t]*[^=\s;\r\n]+=[^\r\n]*`,
 	}
-	for _, p := range builtins {
+	for j, p := range builtins {
 		re, err := regexp.Compile(p)
 		if err != nil {
 			return nil, fmt.Errorf("builtin redaction: %w", err)
 		}
-		e.regexps = append(e.regexps, re)
+		e.regexps = append(e.regexps, regexRule{re: re, index: len(rules) + j})
 	}
+	e.builtin = len(builtins)
 	return e, nil
 }
 
-// Apply redacts s and gives the text plus the number of merged redacted regions.
-func (e *Engine) Apply(s string) (string, int) {
-	if e == nil || s == "" {
-		return s, 0
+// Mask reports, for each byte of s, that Apply replaces the byte.
+func (e *Engine) Mask(s string) []bool {
+	if e == nil {
+		return make([]bool, len(s))
 	}
 	// Match each rule against the original text. This prevents rules from
 	// processing replacement markers that earlier rules inserted.
@@ -84,7 +140,8 @@ func (e *Engine) Apply(s string) (string, int) {
 			}
 		}
 	}
-	for _, ex := range e.exact {
+	for _, rule := range e.exact {
+		ex := rule.text
 		if ex == "" {
 			continue
 		}
@@ -102,13 +159,13 @@ func (e *Engine) Apply(s string) (string, int) {
 			break
 		}
 	}
-	for _, re := range e.regexps {
+	for _, rule := range e.regexps {
 		if covered == len(s) {
 			break
 		}
 		// Search the complete input once. Slicing changes the meaning of
 		// anchors and word boundaries at each new slice boundary.
-		for _, loc := range re.FindAllStringIndex(s, -1) {
+		for _, loc := range rule.re.FindAllStringIndex(s, -1) {
 			start := loc[0]
 			end := loc[1]
 			if end > start {
@@ -116,6 +173,15 @@ func (e *Engine) Apply(s string) (string, int) {
 			}
 		}
 	}
+	return redacted
+}
+
+// Apply redacts s and gives the text plus the number of merged redacted regions.
+func (e *Engine) Apply(s string) (string, int) {
+	if e == nil || s == "" {
+		return s, 0
+	}
+	redacted := e.Mask(s)
 
 	var out strings.Builder
 	out.Grow(len(s))

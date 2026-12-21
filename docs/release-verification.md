@@ -50,6 +50,9 @@ requests and branch pushes, not on tags.
 Attestations use the pinned GitHub build-provenance action, with `id-token`
 and `attestations` permissions scoped to the publish job.
 
+The platform metadata and the live verification claims need an update for each
+release. The steps are in the [release checklist](release-checklist.md).
+
 ## macOS signing
 
 The two macOS binaries carry a Developer ID signature with the hardened

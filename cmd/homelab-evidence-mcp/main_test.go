@@ -12,7 +12,7 @@ import (
 
 func TestRun_Version(t *testing.T) {
 	var out, errb bytes.Buffer
-	code := run([]string{"--version"}, &out, &errb)
+	code := run([]string{"--version"}, nil, &out, &errb)
 	if code != 0 {
 		t.Fatalf("code=%d err=%s", code, errb.String())
 	}
@@ -23,7 +23,7 @@ func TestRun_Version(t *testing.T) {
 
 func TestRun_MissingConfig(t *testing.T) {
 	var out, errb bytes.Buffer
-	code := run(nil, &out, &errb)
+	code := run(nil, nil, &out, &errb)
 	if code != 2 {
 		t.Fatalf("code=%d", code)
 	}
@@ -34,7 +34,7 @@ func TestRun_MissingConfig(t *testing.T) {
 
 func TestRun_RejectsInvalidLogLevel(t *testing.T) {
 	var out, errb bytes.Buffer
-	code := run([]string{"--config", "unused.yaml", "--log-level", "verbose"}, &out, &errb)
+	code := run([]string{"--config", "unused.yaml", "--log-level", "verbose"}, nil, &out, &errb)
 	if code != 2 || !strings.Contains(errb.String(), "--log-level") {
 		t.Fatalf("code=%d err=%s", code, errb.String())
 	}
@@ -42,7 +42,7 @@ func TestRun_RejectsInvalidLogLevel(t *testing.T) {
 
 func TestRun_RejectsPositionalArguments(t *testing.T) {
 	var out, errb bytes.Buffer
-	code := run([]string{"unexpected"}, &out, &errb)
+	code := run([]string{"unexpected"}, nil, &out, &errb)
 	if code != 2 || !strings.Contains(errb.String(), "positional") {
 		t.Fatalf("code=%d err=%s", code, errb.String())
 	}
@@ -68,7 +68,7 @@ services:
 		t.Fatal(err)
 	}
 	var out, errb bytes.Buffer
-	code := run([]string{"--config", p, "--validate"}, &out, &errb)
+	code := run([]string{"--config", p, "--validate"}, nil, &out, &errb)
 	if code != 0 {
 		t.Fatalf("code=%d err=%s", code, errb.String())
 	}
@@ -94,7 +94,7 @@ sources:
 		t.Fatal(err)
 	}
 	var out, errb bytes.Buffer
-	code := run([]string{"--config", p, "--validate"}, &out, &errb)
+	code := run([]string{"--config", p, "--validate"}, nil, &out, &errb)
 	if code != 0 {
 		t.Fatalf("code=%d err=%s", code, errb.String())
 	}
@@ -110,7 +110,7 @@ func TestRun_ValidateBad(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out, errb bytes.Buffer
-	code := run([]string{"--config", p, "--validate"}, &out, &errb)
+	code := run([]string{"--config", p, "--validate"}, nil, &out, &errb)
 	if code == 0 {
 		t.Fatal("expected failure")
 	}
@@ -118,7 +118,7 @@ func TestRun_ValidateBad(t *testing.T) {
 
 func TestRun_JsonRequiresDoctor(t *testing.T) {
 	var out, errb bytes.Buffer
-	code := run([]string{"--config", "unused.yaml", "--json"}, &out, &errb)
+	code := run([]string{"--config", "unused.yaml", "--json"}, nil, &out, &errb)
 	if code != 2 || !strings.Contains(errb.String(), "--json") {
 		t.Fatalf("code=%d err=%s", code, errb.String())
 	}
@@ -126,7 +126,7 @@ func TestRun_JsonRequiresDoctor(t *testing.T) {
 
 func TestRun_RejectsDoctorWithValidate(t *testing.T) {
 	var out, errb bytes.Buffer
-	code := run([]string{"--config", "unused.yaml", "--doctor", "--validate"}, &out, &errb)
+	code := run([]string{"--config", "unused.yaml", "--doctor", "--validate"}, nil, &out, &errb)
 	if code != 2 || !strings.Contains(errb.String(), "--doctor") {
 		t.Fatalf("code=%d err=%s", code, errb.String())
 	}
@@ -139,7 +139,7 @@ func TestRun_ValidateBadExitCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out, errb bytes.Buffer
-	if code := run([]string{"--config", p, "--validate"}, &out, &errb); code != 2 {
+	if code := run([]string{"--config", p, "--validate"}, nil, &out, &errb); code != 2 {
 		t.Fatalf("code=%d err=%s", code, errb.String())
 	}
 }
@@ -154,7 +154,7 @@ func TestRun_DoctorConfigErrorIsExitTwoAndSanitized(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out, errb bytes.Buffer
-	if code := run([]string{"--config", p, "--doctor"}, &out, &errb); code != 2 {
+	if code := run([]string{"--config", p, "--doctor"}, nil, &out, &errb); code != 2 {
 		t.Fatalf("code=%d err=%s", code, errb.String())
 	}
 	if strings.Contains(errb.String(), dir) || strings.Contains(out.String(), dir) {
@@ -163,7 +163,7 @@ func TestRun_DoctorConfigErrorIsExitTwoAndSanitized(t *testing.T) {
 
 	out.Reset()
 	errb.Reset()
-	if code := run([]string{"--config", p, "--doctor", "--json"}, &out, &errb); code != 2 {
+	if code := run([]string{"--config", p, "--doctor", "--json"}, nil, &out, &errb); code != 2 {
 		t.Fatalf("json code=%d err=%s", code, errb.String())
 	}
 	var body map[string]string
@@ -200,10 +200,81 @@ services:
 		t.Fatal(err)
 	}
 	var out, errb bytes.Buffer
-	if code := run([]string{"--config", p}, &out, &errb); code != 1 {
+	if code := run([]string{"--config", p}, nil, &out, &errb); code != 1 {
 		t.Fatalf("code=%d err=%s", code, errb.String())
 	}
 	if strings.Contains(errb.String(), dir) || strings.Contains(errb.String(), "missing-token") {
 		t.Fatalf("private token path leaked: %s", errb.String())
+	}
+}
+
+// TestRedactTestRunsTheSanitizedSuite runs the offline redaction command
+// through the real flag set. The command needs no configuration file.
+func TestRedactTestRunsTheSanitizedSuite(t *testing.T) {
+	suite := filepath.Join("..", "..", "internal", "redactcheck", "testdata", "redaction-suite.json")
+	rules := filepath.Join("..", "..", "internal", "redactcheck", "testdata", "redaction-rules.json")
+	var out, errb bytes.Buffer
+	code := run([]string{"--redact-test", "--redact-cases", suite, "--redact-rules", rules}, nil, &out, &errb)
+	if code != 0 {
+		t.Fatalf("code=%d out=%s err=%s", code, out.String(), errb.String())
+	}
+	if !strings.Contains(out.String(), "case custom-session-id: ok") {
+		t.Fatalf("out=%s", out.String())
+	}
+	if errb.Len() != 0 {
+		t.Fatalf("err=%s", errb.String())
+	}
+}
+
+// TestRedactTestReadsCasesFromStdin runs the offline redaction command through
+// the flag defaults and standard input.
+func TestRedactTestReadsCasesFromStdin(t *testing.T) {
+	var out, errb bytes.Buffer
+	suite := `{"version":1,"cases":[{"id":"stdin","input":"password=EXAMPLE-STDIN-VALUE","removed":["EXAMPLE-STDIN-VALUE"]}]}`
+	code := run([]string{"--redact-test"}, strings.NewReader(suite), &out, &errb)
+	if code != 0 {
+		t.Fatalf("code=%d out=%s err=%s", code, out.String(), errb.String())
+	}
+	if !strings.Contains(out.String(), "case stdin: ok") {
+		t.Fatalf("out=%s", out.String())
+	}
+}
+
+// TestRedactTestReportsFailureWithExitOne proves the documented exit code and
+// that the report holds no matched value.
+func TestRedactTestReportsFailureWithExitOne(t *testing.T) {
+	var out, errb bytes.Buffer
+	suite := `{"version":1,"cases":[{"id":"leak","input":"plain EXAMPLE-LEAK-VALUE","removed":["EXAMPLE-LEAK-VALUE"]}]}`
+	code := run([]string{"--redact-test"}, strings.NewReader(suite), &out, &errb)
+	if code != 1 {
+		t.Fatalf("code=%d out=%s", code, out.String())
+	}
+	if strings.Contains(out.String(), "EXAMPLE-LEAK-VALUE") {
+		t.Fatalf("the report reveals the value: %s", out.String())
+	}
+	if !strings.Contains(out.String(), "case leak: FAIL") {
+		t.Fatalf("out=%s", out.String())
+	}
+}
+
+// TestRedactTestRejectsConflictingFlags proves that the command rejects a mode
+// that would need a configuration file or a network read.
+func TestRedactTestRejectsConflictingFlags(t *testing.T) {
+	tests := [][]string{
+		{"--redact-test", "--config", "cfg.yaml"},
+		{"--redact-test", "--doctor"},
+		{"--redact-test", "--validate"},
+		{"--redact-test", "--json"},
+		{"--redact-cases", "cases.json"},
+		{"--redact-rules", "rules.json"},
+	}
+	for _, args := range tests {
+		var out, errb bytes.Buffer
+		if code := run(args, strings.NewReader(""), &out, &errb); code != 2 {
+			t.Fatalf("args=%v code=%d err=%s", args, code, errb.String())
+		}
+		if errb.Len() == 0 {
+			t.Fatalf("args=%v has no diagnostic", args)
+		}
 	}
 }

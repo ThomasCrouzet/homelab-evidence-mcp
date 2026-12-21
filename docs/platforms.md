@@ -1,25 +1,49 @@
 # Platform validation matrix
 
+Project version: 0.3.0
+
+Metadata release: v0.3.0
+
+Release run: 46358967375
+
 The release workflow builds five targets and runs the native smoke suite on
-each advertised target. The last verified column records the most recent
-release with evidence. Source revisions after that release are not verified
-until the next release run.
+each advertised target. The matrix separates build verification from fixture
+verification and live verification. A cell holds the release that proves the
+check, or `none`. A live cell also needs a record in
+[verification records](verification-records.md).
 
-- **Linux amd64** (`ubuntu-latest`): native release smoke and executable E2E.
-  Last verified: v0.2.1.
-- **Linux arm64** (`ubuntu-24.04-arm`): native release smoke. Last verified:
-  v0.2.1.
-- **macOS amd64** (`macos-15-intel`): native release smoke on the signed
-  binary. Last verified: v0.2.1 (unsigned).
-- **macOS arm64** (`macos-15`): native release smoke on the signed binary.
-  Last verified: v0.2.1 (unsigned).
-- **Windows amd64** (`windows-latest`): native release smoke. Last verified:
-  v0.2.1.
+`Project version` is the source version. `Metadata release` is the release that
+the matrix describes. The two differ between a version bump and the end of its
+release run, because no run proves the new version yet.
 
-The matrix does not list a target without a build in the release workflow.
-Linux arm64 has a GitHub-hosted arm64 runner. macOS Intel uses the remaining
-`macos-15-intel` label, which GitHub documents until 2027. The matrix must be
-updated if a label is retired.
+A test in `internal/docscheck` fails when `Project version` differs from
+`internal/version/version.txt`. It also fails on each commit after a release tag
+until this page names that release. The test does not read the release run. A
+maintainer confirms the run with the [release checklist](release-checklist.md).
+
+## Verification matrix
+
+| Target | Runner | Build verified | Fixture verified | Live verified |
+| --- | --- | --- | --- | --- |
+| `linux_amd64` | `ubuntu-latest` | v0.3.0 | v0.3.0 | none |
+| `linux_arm64` | `ubuntu-24.04-arm` | v0.3.0 | v0.3.0 | none |
+| `darwin_amd64` | `macos-15-intel` | v0.3.0 | v0.3.0 | none |
+| `darwin_arm64` | `macos-15` | v0.3.0 | v0.3.0 | none |
+| `windows_amd64` | `windows-latest` | v0.3.0 | v0.3.0 | none |
+
+These definitions apply:
+
+- **Build verification** means the release workflow built the target and the
+  candidate executed on a native runner.
+- **Fixture verification** means the loopback fixture suite passed on that
+  target. It proves the code path, not a live upstream service.
+- **Live verification** means a read ran against a real service and a sanitized
+  record exists. No target and no adapter holds that level today.
+
+Release run 46358967375 proves the build and fixture cells. Its `native smoke`
+jobs passed for the three unsigned targets, and its `native smoke (signed ...)`
+jobs passed for the two signed macOS targets. The `verify and build` job of the
+same run passed the executable E2E suite on `linux_amd64`.
 
 ## What native smoke executes
 

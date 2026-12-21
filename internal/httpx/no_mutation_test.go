@@ -34,6 +34,11 @@ func TestAdapterSourcesHaveNoMutationHTTP(t *testing.T) {
 	forbidden := []string{
 		"http.MethodPost", "http.MethodPut", "http.MethodPatch", "http.MethodDelete",
 		"MethodPost", "MethodPut", "MethodPatch", "MethodDelete",
+		`"POST"`, `"PUT"`, `"PATCH"`, `"DELETE"`,
+		// An adapter must use this package for its requests. Another client,
+		// a raw socket, or a WebSocket needs an explicit project decision.
+		"http.NewRequest", "http.Client{", "http.DefaultClient", "http.Get(",
+		"net.Dial", "tls.Dial", "websocket",
 	}
 	for _, f := range files {
 		b, err := os.ReadFile(f)

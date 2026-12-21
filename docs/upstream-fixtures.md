@@ -15,7 +15,8 @@ replays from live execution. The review date is 2026-11-05.
 
 The current corpus has no live-verified combination. Every adapter has at least
 one documented replay. The fixture files and provenance are under
-`internal/adapters/upstream/testdata/`.
+`internal/adapters/upstream/testdata/`. A live claim needs a sanitized record;
+see [verification records](verification-records.md).
 
 ## Matrix
 

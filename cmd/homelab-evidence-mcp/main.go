@@ -18,17 +18,19 @@ import (
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/audit"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/config"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/mcpserver"
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/redactcheck"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/redaction"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/version"
 )
 
 func main() {
-	code := run(os.Args[1:], os.Stdout, os.Stderr)
+	code := run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 	os.Exit(code)
 }
 
-// Tests use run with specified stdout and stderr writers.
-func run(args []string, stdout, stderr io.Writer) int {
+// run executes the command. Tests pass their own streams, so no test reads the
+// process standard input.
+func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("homelab-evidence-mcp", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	configPath := fs.String("config", "", "path to YAML configuration file")
@@ -37,6 +39,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	doctor := fs.Bool("doctor", false, "run bounded read-only source diagnostics then exit")
 	jsonOutput := fs.Bool("json", false, "use JSON output with --doctor")
 	logLevel := fs.String("log-level", "info", "log level: debug, info, warn, error")
+	redactTest := fs.Bool("redact-test", false, "evaluate redaction rules against sanitized cases then exit")
+	redactCases := fs.String("redact-cases", "-", "redaction test cases file, or - for standard input")
+	redactRules := fs.String("redact-rules", "", "redaction test rules file (JSON)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -47,6 +52,25 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if *showVersion {
 		_, _ = fmt.Fprintln(stdout, version.Version)
 		return 0
+	}
+	if *redactTest {
+		if *validateOnly || *doctor || *jsonOutput {
+			_, _ = fmt.Fprintln(stderr, "error: use --redact-test alone")
+			return 2
+		}
+		if *configPath != "" {
+			_, _ = fmt.Fprintln(stderr, "error: use --redact-rules, not --config, with --redact-test")
+			return 2
+		}
+		return redactcheck.Run(redactcheck.Options{
+			CasesPath: *redactCases,
+			RulesPath: *redactRules,
+			Stdin:     stdin,
+		}, stdout, stderr)
+	}
+	if *redactCases != "-" || *redactRules != "" {
+		_, _ = fmt.Fprintln(stderr, "error: --redact-cases and --redact-rules require --redact-test")
+		return 2
 	}
 	if *configPath == "" {
 		_, _ = fmt.Fprintln(stderr, "error: --config is necessary")

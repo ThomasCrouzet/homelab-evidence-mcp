@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "header-authorization",
+      "input": "GET /status HTTP/1.1\nHost: gatus.example.com\nAuthorization: Bearer EXAMPLE-BEARER-VALUE-123\n",
+      "removed": ["EXAMPLE-BEARER-VALUE-123", "Bearer"],
+      "preserved": ["GET /status HTTP/1.1", "gatus.example.com"]
+    },
+    {
+      "id": "header-cookie",
+      "input": "Cookie: session=EXAMPLE-SESSION-COOKIE-456\nAccept: */*\n",
+      "removed": ["EXAMPLE-SESSION-COOKIE-456"],
+      "preserved": ["Accept: */*"]
+    },
+    {
+      "id": "json-api-key",
+      "input": "{\"service\":\"beszel\",\"api_key\":\"EXAMPLE-API-KEY-789\",\"state\":\"up\"}",
+      "removed": ["EXAMPLE-API-KEY-789"],
+      "preserved": ["\"service\":\"beszel\"", "\"state\":\"up\""]
+    },
+    {
+      "id": "json-password",
+      "input": "{\"user\":\"operator\",\"password\":\"EXAMPLE-PASSWORD-VALUE\",\"status\":\"ok\"}",
+      "removed": ["EXAMPLE-PASSWORD-VALUE"],
+      "preserved": ["\"user\":\"operator\"", "\"status\":\"ok\""]
+    },
+    {
+      "id": "url-query-token",
+      "input": "probe https://api.example.com/v1/health?access_token=EXAMPLE-URL-TOKEN-321",
+      "removed": ["EXAMPLE-URL-TOKEN-321"],
+      "preserved": ["api.example.com/v1/health", "probe "]
+    },
+    {
+      "id": "log-line-password",
+      "input": "2026-01-02T03:04:05Z level=warn msg=\"login failed\" password=EXAMPLE-LOG-PASSWORD user=operator\n",
+      "removed": ["EXAMPLE-LOG-PASSWORD"],
+      "preserved": ["level=warn", "msg=\"login failed\"", "user=operator"]
+    },
+    {
+      "id": "log-provider-key",
+      "input": "provider key sk-EXAMPLEPROVIDERKEY0123456789 used for a request",
+      "removed": ["sk-EXAMPLEPROVIDERKEY0123456789"],
+      "preserved": ["provider key ", "used for a request"]
+    },
+    {
+      "id": "custom-session-id",
+      "input": "request id=EXAMPLE-SESSION-ABC123 path=/admin",
+      "removed": ["EXAMPLE-SESSION-ABC123"],
+      "preserved": ["path=/admin", "request id="],
+      "expect_rules": [0]
+    },
+    {
+      "id": "custom-exact-value",
+      "input": "bridge token EXAMPLE-LOCAL-TOKEN-VALUE attached to the tunnel",
+      "removed": ["EXAMPLE-LOCAL-TOKEN-VALUE"],
+      "preserved": ["bridge token ", "attached to the tunnel"],
+      "expect_rules": [1]
+    },
+    {
+      "id": "benign-log-line",
+      "input": "GET /api/v1/endpoints/statuses 200 12ms host=status.example.com\n",
+      "removed": [],
+      "preserved": ["GET /api/v1/endpoints/statuses", "200 12ms", "status.example.com"]
+    }
+  ]
+}
