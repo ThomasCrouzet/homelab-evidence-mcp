@@ -2,7 +2,8 @@
 
 This page lists the steps to add a source kind. A new kind adds its own files,
 one entry in `builtinKinds`, and one shape in `config.schema.json`. It does not
-edit a switch, a count, or a field list in another package.
+edit a switch, a count, or a field list in another package. Its proof is one
+conformance case file. See [conformance suite](#conformance-suite).
 
 ## How the source kinds connect
 
@@ -100,9 +101,15 @@ The examples use the kind `prom`.
    `httptest` server. Cover the read, the missing data, the truncation, the
    redaction, and `coverage`.
 
-7. Add the kind to `config.example.yaml`, `README.md`,
+7. Add a replay fixture below `internal/adapters/upstream/testdata/`, and add it
+   to `PROVENANCE.md` in that directory. Then add
+   `internal/mcpserver/conformance_case_prom_test.go`. See
+   [conformance suite](#conformance-suite).
+
+8. Add the kind to `config.example.yaml`, `README.md`,
    `docs/api-compatibility.md`, `docs/configuration-example.md`, and
-   `docs/upstream-fixtures.md`.
+   `docs/upstream-fixtures.md`. The matrix row in `docs/upstream-fixtures.md`
+   needs the lines `Compatibility:`, `Upstream version:`, and `Evidence:`.
 
 ## Shared vocabulary
 
@@ -167,6 +174,8 @@ These tests fail when a step is missing:
 | 2 or 4 | `TestCodecsAndDescriptorsMatch` |
 | 5, kind name | `TestConfigSchemaListsEveryRegisteredKind` |
 | 5, binding keys | `TestServiceSchemaExposesEverySourceShape` |
+| 6 or 7, case file | `TestAdapterConformance` |
+| 8, matrix row | `TestRepositoryPages` |
 
 Run these commands before you commit:
 
@@ -176,3 +185,264 @@ make lint-docs
 make lint-private
 make test
 ```
+
+## Conformance suite
+
+The suite is `TestAdapterConformance` in
+`internal/mcpserver/conformance_test.go`. It runs offline in `make test`. It
+uses the real adapter, the real HTTP client, the real source limits, and a local
+fixture server. The `e2e` check names the test that starts the executable.
+
+Add one file, `internal/mcpserver/conformance_case_<kind>_test.go`, with one
+`init` function that calls `registerConformanceCase`. Do not edit a shared
+table. A registered kind without a case fails the test.
+
+```bash
+go test ./internal/mcpserver -run 'TestAdapterConformance/prom' -count=1 -v
+```
+
+The suite runs every check for every read function of the kind: `snapshot`,
+`window`, `logs`, and `crons`. If a read needs other bodies or limits, change
+the case in `Reads`.
+
+### Rules for every read
+
+- The adapter sends only `GET` requests, and only through the HTTP client of
+  the server.
+- Each request has the configured credential.
+- The credential does not reach the evidence. Its first characters and its
+  lower-case form do not reach the evidence.
+- The evidence has no control character and no text above 16 KiB.
+- Each item has an identifier, a source, a service, a summary, a severity, and
+  two times.
+- One read sends a maximum of 200 requests. Set a bound on each page walk.
+
+### Checks
+
+- `fixture`: the normal read gives complete evidence. It uses each declared
+  endpoint and sends the declared number of requests.
+- `source-time`: `observed_at` is the source time, and `retrieved_at` is the
+  read time. A kind without a source time reports `collection_derived`.
+- `hostile`: unsafe text, long text, deep nesting, and wrong value types.
+  The adapter removes control characters. It keeps markup, because the evidence
+  is marked untrusted. It reports a cut text with `truncated`.
+- `truncated`: a body that stops inside a record, and an interrupted transfer.
+- `body-budget`: a body above `max_body_bytes`.
+- `item-budget`: the record bound, and one record above it. The read reports
+  `truncated`.
+- `policy`: one failed attempt with the retry policy, a read above
+  `max_requests_per_minute`, a header credential, and no credential.
+- `redaction`: the credential in each text of the source, and across each limit
+  where the adapter cuts a text. The item reports `redactions_applied`.
+- `status-codes`: status 401 and 403 give `authentication_failed`. Status 404
+  and 500 give an error. The adapter does not repeat the request. A failure of
+  one endpoint does not look complete.
+- `error-body`: a body with status 200 that reports an error.
+- `timeout`: a stalled source gives `timeout` at the source deadline.
+- `partial`: valid records stay beside an invalid record, and the outcome shows
+  the loss.
+- `pagination`: the read gets each page one time and shows the last page. A lost
+  page does not look complete.
+- `e2e`: the package has the named `TestStdio*` test, and its file configures a
+  source of this kind.
+
+The suite compares each damaged read with the normal read. A read that looks
+normal fails. A read that never shows the test text also fails, because it
+proves nothing.
+
+### Case fields
+
+`conformanceCase` documents each field. These fields fit special sources:
+
+| Source | Fields |
+| --- | --- |
+| Several pages | `Pages`, `LastPageText` |
+| Several endpoints | `Routes`, `RequestsPerRead` |
+| Error with status 200 | `ErrorBody` |
+| Plain text, for example Prometheus | `PlainText`, `Truncated` |
+| Logs and a snapshot | `Reads` |
+| Source time without a zone | `NoZoneReason` |
+
+`Text` puts a value into a text field that the evidence shows. The suite also
+puts the value into each quoted string of the normal body, so put every field
+that the adapter reads into the fixture.
+
+If a check does not apply, set the related `Reason` field. The test prints the
+reason with `-v`, and a reviewer must agree with it. The suite refuses a false
+reason when it can detect one:
+
+- a kind in the executable without an executable test
+- a log read without a record bound, or more than one item without a bound
+- `NoTextReason` when the evidence shows source text
+- `PartialReason` when an invalid record does not fail the read
+- `CredentialRequiredReason` when the server starts without a credential
+
+## Example adapter
+
+This adapter passes every check. The test code compiles it, and the docscheck
+test refuses a difference between this page and
+`internal/mcpserver/example_adapter_test.go`.
+
+<!-- markdownlint-disable MD010 MD013 -->
+<!-- conformance-example:start -->
+```go
+// exampleRef binds one target of the example kind.
+type exampleRef struct {
+	Source string
+	Target string
+}
+
+// Kind gives the source kind of the binding.
+func (r exampleRef) Kind() string { return "example" }
+
+// SourceName gives the configured source of the binding.
+func (r exampleRef) SourceName() string { return r.Source }
+
+// exampleClient reads the state of one target.
+type exampleClient struct {
+	http    *httpx.LockedClient
+	dest    string
+	headers map[string]string
+	redact  *redaction.Engine
+}
+
+// newExampleClient builds the client of one configured source.
+func newExampleClient(env registry.AdapterEnv) (any, error) {
+	return &exampleClient{http: env.HTTP, dest: env.DestName, headers: env.Headers, redact: env.Redact}, nil
+}
+
+// exampleState is the decoded response of one target.
+type exampleState struct {
+	Target string `json:"target"`
+	Value  string `json:"value"`
+	Time   string `json:"time"`
+}
+
+// exampleSnapshot reads the state and gives one evidence item.
+func exampleSnapshot(ctx context.Context, host registry.Host, serviceID string,
+	binding config.Binding, _ registry.Window) (evidence.SourceOutcome, []evidence.Item) {
+	ref, ok := binding.(exampleRef)
+	if !ok {
+		return evidence.SourceOutcome{Status: "error", Reason: "invalid_binding"}, nil
+	}
+	return host.RunSource(ctx, ref.Source, "example", func(ctx context.Context) ([]evidence.Item, error) {
+		client, err := adapterOf[exampleClient](host, "example", ref.Source)
+		if err != nil {
+			return nil, err
+		}
+		return client.read(ctx, serviceID, ref.Target)
+	})
+}
+
+// read sends one GET request and decodes the response.
+func (c *exampleClient) read(ctx context.Context, serviceID, target string) ([]evidence.Item, error) {
+	path := "/v1/state?target=" + url.QueryEscape(target)
+	resp, body, err := c.http.Get(ctx, c.dest, path, c.headers) //nolint:bodyclose
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
+		return nil, fmt.Errorf("example authentication failed")
+	case resp.StatusCode != http.StatusOK:
+		return nil, fmt.Errorf("example HTTP %d", resp.StatusCode)
+	}
+	var state exampleState
+	if err := json.Unmarshal(body, &state); err != nil {
+		return nil, fmt.Errorf("example decode: %w", err)
+	}
+	if state.Value == "" {
+		return nil, fmt.Errorf("example decode: the response has no value")
+	}
+	observed, err := time.Parse(time.RFC3339, state.Time)
+	if err != nil {
+		observed = httpx.CollectionTime(resp, time.Now())
+	}
+	summary, redactions, truncated := redaction.ApplyAndTruncate(c.redact, strings.TrimSpace(state.Value), 256)
+	return []evidence.Item{{
+		ID:          evidence.NewOpaqueID("ev"),
+		ServiceID:   serviceID,
+		Source:      "example",
+		SourceID:    target,
+		Kind:        evidence.KindMetricSample,
+		ObservedAt:  observed.UTC(),
+		RetrievedAt: httpx.CollectionTime(resp, time.Now()).UTC(),
+		Severity:    evidence.SeverityInfo,
+		Summary:     summary,
+		Freshness:   evidence.FreshnessLive,
+		// Report each change of the source text.
+		Truncated:         truncated,
+		RedactionsApplied: redactions,
+		Attributes: map[string]any{
+			"source_time_known": err == nil,
+			"source_zone_known": true,
+		},
+	}}, nil
+}
+
+// exampleKind describes the example kind.
+func exampleKind() registry.Kind {
+	return registry.Kind{
+		Name:              "example",
+		Tools:             []registry.Tool{registry.ToolServiceStatus},
+		SummarySeverities: []evidence.Severity{evidence.SeverityInfo, evidence.SeverityWarning},
+		Capabilities:      []string{"state"},
+		Feature:           "evidence_states",
+		CompatibilityNote: "GET /v1/state returns the state of one target",
+		Binding: config.BindingCodec{
+			Kind: "example",
+			Rank: 70,
+			NewFileBinding: func() any {
+				return &fileExampleRef{}
+			},
+			Validate: func(file any, path string, sources map[string]config.Source) (config.Binding, config.ValidationErrors) {
+				typed, ok := file.(*fileExampleRef)
+				if !ok {
+					return nil, config.ValidationErrors{config.ValidationError{Path: path, Message: "binding is not an example binding"}}
+				}
+				var problems config.ValidationErrors
+				if _, ok := sources[typed.Source]; !ok {
+					problems = append(problems, config.ValidationError{Path: path + ".source", Message: "source is not configured"})
+				}
+				if typed.Target == "" {
+					problems = append(problems, config.ValidationError{Path: path + ".target", Message: "target is required"})
+				}
+				if len(problems) > 0 {
+					return nil, problems
+				}
+				return exampleRef{Source: typed.Source, Target: typed.Target}, nil
+			},
+		},
+		NewAdapter: newExampleClient,
+		Collector:  registry.Collector{Snapshot: exampleSnapshot},
+	}
+}
+
+// fileExampleRef holds the YAML keys of one example binding.
+type fileExampleRef struct {
+	Source string `yaml:"source"`
+	Target string `yaml:"target"`
+}
+```
+<!-- conformance-example:end -->
+<!-- markdownlint-enable MD010 MD013 -->
+
+## Review checklist
+
+The suite cannot prove these items. Examine each one:
+
+- Each `Reason` field of the case is true for the upstream release.
+- The fixture follows the identified upstream document, and `PROVENANCE.md`
+  names the release and the level. The fixture has every field that the adapter
+  reads.
+- The adapter redacts a text before it cuts the text or changes its case.
+- The adapter reports an empty value, a missing record, and an unknown state as
+  such. It does not report them as healthy.
+- Each page walk has a bound, and the adapter reports the bound.
+- The severity and the summary state facts and no cause.
+- The executable test reads the kind and examines the result.
+- The binding cannot select a URL, a path, or a query from a tool argument.
+- The compatibility note and the documents name the same routes as the adapter.
+- The matrix row states `Compatibility: unverified` until a record exists. See
+  [verification records](verification-records.md).
+- No file has a private address, a credential, or a private hostname.

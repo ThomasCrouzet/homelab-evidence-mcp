@@ -426,7 +426,7 @@ func (c *Client) itemFrom(serviceID string, row systemRow, observedAt, retrieved
 	if name == "" {
 		name = row.Info.Hostname
 	}
-	st := strings.ToLower(strings.TrimSpace(row.Status))
+	st, statusRedactions := c.Redact.ApplyLower(strings.TrimSpace(row.Status))
 	var sev evidence.Severity
 	rawSummary := fmt.Sprintf("beszel system %s status=%s", name, st)
 	switch st {
@@ -446,7 +446,7 @@ func (c *Client) itemFrom(serviceID string, row systemRow, observedAt, retrieved
 		sev = evidence.SeverityUnknown
 	}
 	cleanName, nameRedactions, nameCut := redaction.ApplyAndTruncate(c.Redact, name, 256)
-	cleanStatus, statusRedactions, statusCut := redaction.ApplyAndTruncate(c.Redact, st, 64)
+	cleanStatus, statusCut := redaction.Truncate(st, 64)
 	attrs := map[string]any{
 		"system_name": cleanName,
 		"status":      cleanStatus,
@@ -489,18 +489,19 @@ func (c *Client) itemFrom(serviceID string, row systemRow, observedAt, retrieved
 	}
 	sum, summaryRedactions, summaryCut := redaction.ApplyAndTruncate(c.Redact, rawSummary, 512)
 	return evidence.Item{
-		ID:                evidence.NewOpaqueID("ev"),
-		ServiceID:         serviceID,
-		Source:            evidence.SourceBeszel,
-		SourceID:          cleanName,
-		Kind:              evidence.KindMetricSample,
-		ObservedAt:        observedAt,
-		RetrievedAt:       retrievedAt,
-		Summary:           sum,
-		Severity:          sev,
-		Attributes:        attrs,
-		Truncated:         nameCut || statusCut || summaryCut,
-		RedactionsApplied: nameRedactions + statusRedactions + summaryRedactions,
+		ID:          evidence.NewOpaqueID("ev"),
+		ServiceID:   serviceID,
+		Source:      evidence.SourceBeszel,
+		SourceID:    cleanName,
+		Kind:        evidence.KindMetricSample,
+		ObservedAt:  observedAt,
+		RetrievedAt: retrievedAt,
+		Summary:     sum,
+		Severity:    sev,
+		Attributes:  attrs,
+		Truncated:   nameCut || statusCut || summaryCut,
+		// The summary shows the status too.
+		RedactionsApplied: nameRedactions + 2*statusRedactions + summaryRedactions,
 		Freshness:         evidence.ComputeFreshness(observedAt, retrievedAt),
 	}
 }

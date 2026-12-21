@@ -208,6 +208,13 @@ func (e *Engine) Apply(s string) (string, int) {
 	return SanitizeControl(out.String()), regions
 }
 
+// ApplyLower redacts s and gives the other text in lower case. A change to
+// lower case before the redaction hides a secret from an exact rule.
+func (e *Engine) ApplyLower(s string) (string, int) {
+	s, redactions := e.Apply(SanitizeControl(s))
+	return strings.ReplaceAll(strings.ToLower(s), strings.ToLower(replacement), replacement), redactions
+}
+
 // ApplyAndTruncate sanitizes and redacts the text. It then sets a maximum size.
 func ApplyAndTruncate(e *Engine, s string, max int) (string, int, bool) {
 	s = SanitizeControl(s)

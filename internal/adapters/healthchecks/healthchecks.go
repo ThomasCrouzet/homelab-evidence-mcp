@@ -535,7 +535,7 @@ func (c *Client) transitionItem(serviceID string, ch check, at time.Time, up int
 }
 
 func (c *Client) itemFrom(serviceID string, ch check, observedAt, retrievedAt time.Time) evidence.Item {
-	st := strings.ToLower(strings.TrimSpace(ch.Status))
+	st, statusRedactions := c.Redact.ApplyLower(strings.TrimSpace(ch.Status))
 	var sev evidence.Severity
 	rawSummary := fmt.Sprintf("healthchecks %q status=%s", ch.Name, st)
 	switch st {
@@ -555,10 +555,11 @@ func (c *Client) itemFrom(serviceID string, ch check, observedAt, retrievedAt ti
 
 	name, nameRedactions, nameCut := redaction.ApplyAndTruncate(c.Redact, ch.Name, 256)
 	slug, slugRedactions, slugCut := redaction.ApplyAndTruncate(c.Redact, ch.Slug, 256)
-	status, statusRedactions, statusCut := redaction.ApplyAndTruncate(c.Redact, st, 64)
+	status, statusCut := redaction.Truncate(st, 64)
 	sourceRef, sourceVerified := c.checkSourceID(ch)
 	sourceID, sourceRedactions, sourceCut := redaction.ApplyAndTruncate(c.Redact, sourceRef, 256)
-	redactions := nameRedactions + slugRedactions + statusRedactions + sourceRedactions
+	// The summary shows the status too.
+	redactions := nameRedactions + slugRedactions + 2*statusRedactions + sourceRedactions
 	truncated := nameCut || slugCut || statusCut || sourceCut
 	attrs := map[string]any{
 		"name":    name,

@@ -46,7 +46,7 @@ defect and start this checklist again with a new version.
 | `release-status.md` | `Project version` | the source version |
 | `release-status.md` | `Latest release` | `Metadata release` |
 | `release-status.md` | `go install` example | `Metadata release` |
-| `upstream-fixtures.md` | `Verification:` lines | one for each adapter |
+| `upstream-fixtures.md` | `Compatibility:` lines | one for each adapter |
 
 The test compares text and local tags. It does not read GitHub, so it cannot
 confirm that `Release run` proves a cell. Step 1 is the proof. A checkout
