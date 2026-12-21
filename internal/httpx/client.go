@@ -91,8 +91,11 @@ type LockedClient struct {
 	cacheBytes   int64
 	cacheKey     [32]byte
 	budget       *CacheBudget
-	flightMu     sync.Mutex
 	flights      map[string]*flight
+	flightMu     sync.Mutex
+	limitsMu     sync.Mutex
+	limits       map[string]SourceLimits
+	limiters     map[string]*sourceLimiter
 	hits         atomic.Uint64
 	misses       atomic.Uint64
 	coalesced    atomic.Uint64
@@ -123,7 +126,8 @@ type Options struct {
 	// RootCAs contains the trust pool with additional certificates. TLS certificate verification is always active.
 	// The client does not give a skip-verify option.
 	RootCAs *x509.CertPool
-	// Now supplies the clock for snapshot collection times. Nil uses time.Now.
+	// Now supplies the clock for snapshot collection times and for the sliding
+	// request window. Nil uses time.Now.
 	Now func() time.Time
 	// AllowedCIDRs limits every dial to an address in one of these networks.
 	// An empty slice keeps the normal resolver and dial behavior.
@@ -208,6 +212,7 @@ func NewLockedClient(opts Options) *LockedClient {
 		now:          opts.Now,
 		cache:        make(map[string]cacheEntry),
 		flights:      make(map[string]*flight),
+		limits:       make(map[string]SourceLimits),
 		lookupIPAddr: net.DefaultResolver.LookupIPAddr,
 		dialContext:  dialer.DialContext,
 	}
@@ -506,6 +511,34 @@ func (c *LockedClient) fetch(ctx context.Context, destName string, full *url.URL
 		req.Header.Set(canonical, v)
 	}
 
+	// One attempt per read. Every real request spends one in-flight slot and
+	// one rate slot of its own source.
+	limiter := c.limiterFor(destName, headers)
+	release, err := limiter.acquire(ctx, c.clock())
+	if err != nil {
+		return nil, nil, err
+	}
+	resp, body, attemptErr := c.attempt(ctx, destName, req, admitter)
+	release()
+	if attemptErr != nil {
+		return nil, nil, attemptErr
+	}
+	// One collection time describes this snapshot for the direct response and
+	// every later cache hit. The header is internal and set after remote
+	// headers are removed. CollectionTime reads it in both paths.
+	collectedAt := c.clock()
+	info.recordMissTime(collectedAt)
+	resp.Header.Set(cacheTimeHeader, collectedAt.Format(time.RFC3339Nano))
+	if c.cacheTTL > 0 && resp.StatusCode == http.StatusOK {
+		if lifetime, storable := sourceCacheLifetime(resp.Header, c.cacheTTL); storable && lifetime > 0 {
+			c.cachePutWithTTL(cacheKey, resp.StatusCode, body, collectedAt, lifetime, headerFlag(resp.Header, UpstreamTruncatedHeader))
+		}
+	}
+	return resp, body, nil
+}
+
+// attempt performs one admitted upstream request and reads the response body.
+func (c *LockedClient) attempt(ctx context.Context, destName string, req *http.Request, admitter Admitter) (*http.Response, []byte, error) {
 	if admitter != nil {
 		// This boundary is after the cache and coalescing decisions and directly
 		// before the network request, so a warm hit and a coalesced wait do not
@@ -549,18 +582,6 @@ func (c *LockedClient) fetch(ctx context.Context, destName string, full *url.URL
 		body = decoded
 		resp.Header.Del("Content-Encoding")
 		resp.Header.Del("Content-Length")
-	}
-	// One collection time describes this snapshot for the direct response and
-	// every later cache hit. The header is internal and set after remote headers
-	// are removed. CollectionTime reads it in both paths.
-	collectedAt := c.clock()
-	info.recordMissTime(collectedAt)
-	resp.Header.Set(cacheTimeHeader, collectedAt.Format(time.RFC3339Nano))
-
-	if c.cacheTTL > 0 && resp.StatusCode == http.StatusOK {
-		if lifetime, storable := sourceCacheLifetime(resp.Header, c.cacheTTL); storable && lifetime > 0 {
-			c.cachePutWithTTL(cacheKey, resp.StatusCode, body, collectedAt, lifetime, headerFlag(resp.Header, UpstreamTruncatedHeader))
-		}
 	}
 	return resp, body, nil
 }

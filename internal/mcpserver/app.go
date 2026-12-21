@@ -29,8 +29,11 @@ import (
 )
 
 const (
-	serverName                  = "homelab-evidence-mcp"
-	maxConcurrentSourceRequests = 8
+	serverName = "homelab-evidence-mcp"
+	// maxCollectionWorkers bounds the collection goroutines of one tool call or
+	// doctor run. It is not a source limit: each source enforces its own rate
+	// and in-flight ceiling in httpx.
+	maxCollectionWorkers = 8
 )
 
 var (
@@ -69,8 +72,7 @@ type App struct {
 	beszel map[string]*beszel.Client
 	ntfy   map[string]*ntfy.Client
 
-	budget    *toolBudget
-	sourceSem chan struct{}
+	budget *toolBudget
 }
 
 // NewApp makes adapters and gets tokens.
@@ -136,7 +138,6 @@ func NewApp(cfg *config.Config, log *slog.Logger, aud *audit.Logger) (*App, erro
 		beszel:            map[string]*beszel.Client{},
 		ntfy:              map[string]*ntfy.Client{},
 		budget:            newToolBudget(cfg.Limits.MaxToolCallsPerMinute, cfg.Limits.MaxConcurrentTools),
-		sourceSem:         make(chan struct{}, maxConcurrentSourceRequests),
 	}
 	for name, src := range cfg.Sources {
 		client := hc
@@ -165,6 +166,12 @@ func NewApp(cfg *config.Config, log *slog.Logger, aud *audit.Logger) (*App, erro
 		if err := client.RegisterDestination(name, src.BaseURL); err != nil {
 			return nil, fmt.Errorf("source %s: %w", name, err)
 		}
+		// Every adapter uses the same limiter path. The source keeps its own
+		// rate window and in-flight counter, so a saturated source cannot
+		// hold a slot that another source needs.
+		if err := client.SetSourceLimits(name, src.HTTPLimits()); err != nil {
+			return nil, fmt.Errorf("source %s limits: %w", name, err)
+		}
 		headers := config.AuthHeaders(src, tokens[name])
 		switch src.Kind {
 		case "gatus":
@@ -174,7 +181,7 @@ func NewApp(cfg *config.Config, log *slog.Logger, aud *audit.Logger) (*App, erro
 		case "loki":
 			app.loki[name] = &loki.Client{HTTP: client, DestName: name, Headers: headers, Redact: eng, MaxLineBytes: cfg.Limits.MaxLogLineBytes}
 		case "healthchecks":
-			app.hc[name] = &healthchecks.Client{HTTP: client, DestName: name, Headers: headers, Redact: eng, RequestLimit: cfg.Limits.MaxSourceRequestsPerMinute}
+			app.hc[name] = &healthchecks.Client{HTTP: client, DestName: name, Headers: headers, Redact: eng}
 		case "beszel":
 			app.beszel[name] = &beszel.Client{HTTP: client, DestName: name, Headers: headers, Redact: eng}
 		case "ntfy":

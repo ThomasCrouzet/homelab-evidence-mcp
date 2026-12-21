@@ -288,12 +288,16 @@ Set only one of `token_env` and `token_file` per source.
   4 MiB.
 - **Timeouts:** `limits.per_source_timeout` defaults to `3s`;
   `limits.total_timeout` defaults to `10s`.
-- **Source rate:** `limits.max_source_requests_per_minute` accepts `1`
-  through `1000`; a missing value and `0` resolve to `100`. Only the
-  Healthchecks adapter enforces this bound, for one source instance over a
-  sliding minute today. `evidence_capabilities` reports the effective value.
-  It counts real upstream GET requests. A warm source cache hit and a
-  coalesced wait send no request and consume no slot.
+- **Source limits:** `limits.max_source_requests_per_minute` accepts `1`
+  through `1000`; a missing value and `0` resolve to `100`.
+  `limits.max_concurrent_source_requests` accepts `1` through `64`; a missing
+  value and `0` resolve to `4`. Both bounds apply to every source kind and to
+  one source instance. A source can override either value with
+  `max_requests_per_minute` or `max_concurrent_requests`.
+  `evidence_capabilities` reports the effective values. The limits count real
+  upstream GET requests only. A warm source cache hit and a coalesced wait
+  send no request and consume no slot. See
+  [docs/source-limits.md](docs/source-limits.md).
 - **Caches:** `limits.source_cache_ttl` defaults to `15s`; `0` disables the
   source response cache. `limits.source_cache_max_bytes` defaults to 32 MiB.
   Every source response cache in one server process shares this budget. A

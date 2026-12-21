@@ -331,8 +331,8 @@ func (a *App) collectRegisteredFailedCrons(ctx context.Context, start, end time.
 		var wg sync.WaitGroup
 		var mu sync.Mutex
 		workers := len(sourceNames)
-		if workers > maxConcurrentSourceRequests {
-			workers = maxConcurrentSourceRequests
+		if workers > maxCollectionWorkers {
+			workers = maxCollectionWorkers
 		}
 		for worker := 0; worker < workers; worker++ {
 			wg.Add(1)
@@ -373,8 +373,8 @@ func (a *App) collectRegisteredFailedCrons(ctx context.Context, start, end time.
 		var wg sync.WaitGroup
 		var mu sync.Mutex
 		workers := len(bindings)
-		if workers > maxConcurrentSourceRequests {
-			workers = maxConcurrentSourceRequests
+		if workers > maxCollectionWorkers {
+			workers = maxCollectionWorkers
 		}
 		for worker := 0; worker < workers; worker++ {
 			wg.Add(1)
@@ -545,16 +545,9 @@ func (a *App) withSourceTimeout(ctx context.Context, sourceName string, kind evi
 		outcome.CacheState, outcome.CacheAgeS = info.Snapshot()
 		return outcome, nil
 	}
-	if a.sourceSem != nil {
-		select {
-		case a.sourceSem <- struct{}{}:
-			defer func() { <-a.sourceSem }()
-		case <-ctx.Done():
-			outcome := a.sourceErrorOutcome(ctx, ctx, sourceName, kind, ctx.Err(), t0)
-			outcome.CacheState, outcome.CacheAgeS = info.Snapshot()
-			return outcome, nil
-		}
-	}
+	// Each source enforces its own rate and in-flight limit in httpx. A
+	// saturated source therefore cannot hold a global slot that another source
+	// needs, and a cache hit or a coalesced wait takes no upstream slot.
 	sctx, cancel := context.WithTimeout(requestCtx, a.Cfg.Limits.PerSourceTimeout)
 	defer cancel()
 	items, err := fn(sctx)
@@ -634,8 +627,11 @@ func reasonForError(err error) string {
 	if errors.Is(err, beszel.ErrSystemAmbiguous) {
 		return "ambiguous_binding"
 	}
-	if errors.Is(err, healthchecks.ErrRequestBudget) {
+	if errors.Is(err, httpx.ErrRateLimitExceeded) {
 		return "request_budget_exceeded"
+	}
+	if errors.Is(err, httpx.ErrConcurrencyLimitExceeded) {
+		return "source_concurrency_limited"
 	}
 	if err == nil {
 		return "upstream_error"

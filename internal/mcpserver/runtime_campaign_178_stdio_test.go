@@ -107,24 +107,36 @@ services:
 	}
 }
 
-// This test detects shared inventories that bypass the global source
-// semaphore while other tools collect sources at the same time.
-func TestStdioSharedHealthchecksInventoryUsesGlobalSourceSlots(t *testing.T) {
+// This test detects a shared inventory that exceeds the per-source in-flight
+// limit while other tools collect other sources at the same time.
+func TestStdioConcurrentCallsBoundEachSource(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 	t.Setenv("HC_RUNTIME_TOKEN", "runtime-token")
 
-	var inFlight, maxInFlight, requests atomic.Int32
+	var requests atomic.Int32
+	// The in-flight ceiling applies to one source. Each source uses its own
+	// path prefix, so the test tracks a peak for each source.
+	var peakMu sync.Mutex
+	peaks := map[string]int32{}
+	inFlightBySource := map[string]*atomic.Int32{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
-		current := inFlight.Add(1)
-		for {
-			observed := maxInFlight.Load()
-			if current <= observed || maxInFlight.CompareAndSwap(observed, current) {
-				break
-			}
+		source := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")[0]
+		peakMu.Lock()
+		counter, ok := inFlightBySource[source]
+		if !ok {
+			counter = &atomic.Int32{}
+			inFlightBySource[source] = counter
 		}
-		defer inFlight.Add(-1)
+		peakMu.Unlock()
+		current := counter.Add(1)
+		peakMu.Lock()
+		if current > peaks[source] {
+			peaks[source] = current
+		}
+		peakMu.Unlock()
+		defer counter.Add(-1)
 		select {
 		case <-time.After(200 * time.Millisecond):
 		case <-r.Context().Done():
@@ -229,9 +241,16 @@ sources:
 		t.Fatalf("concurrent tool call failed: %v", err)
 	}
 
-	observed := int(maxInFlight.Load())
-	if observed > maxConcurrentSourceRequests {
-		t.Fatalf("%d concurrent source collections exceeded the limit of %d", observed, maxConcurrentSourceRequests)
+	// Each source keeps its own queue and its own ceiling.
+	peakMu.Lock()
+	defer peakMu.Unlock()
+	for source, peak := range peaks {
+		if peak > 4 {
+			t.Fatalf("source %s saw %d concurrent upstream requests, want at most 4", source, peak)
+		}
+	}
+	if len(peaks) < gatusSources+healthchecksSources {
+		t.Fatalf("only %d sources served a request, want %d", len(peaks), gatusSources+healthchecksSources)
 	}
 	if requests.Load() < gatusSources+healthchecksSources {
 		t.Fatalf("only %d source requests were made", requests.Load())
@@ -301,7 +320,7 @@ services:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the canceled shared inventory did not return")
 	}
-	if held := len(app.sourceSem); held != 0 {
+	if held := app.HTTP.SourceUsage("hc-cancel").InFlight; held != 0 {
 		t.Fatalf("%d source slots stayed acquired after cancellation", held)
 	}
 

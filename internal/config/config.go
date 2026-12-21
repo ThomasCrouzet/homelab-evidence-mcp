@@ -37,6 +37,10 @@ const (
 	maxServices         = 1000
 	maxHeadersPerSource = 64
 	maxRedactRules      = 128
+	// defaultSourceInFlight bounds the concurrent upstream requests of one
+	// source when limits.max_concurrent_source_requests is absent.
+	defaultSourceInFlight = 4
+	maxSourceInFlight     = 64
 )
 
 // Config contains the runtime configuration after validation.
@@ -71,9 +75,21 @@ type Limits struct {
 	SourceCacheMaxBytes   int64
 	MaxToolCallsPerMinute int
 	MaxConcurrentTools    int
-	// MaxSourceRequestsPerMinute bounds one source instance in a sliding minute.
+	// MaxSourceRequestsPerMinute bounds one source instance in a sliding
+	// minute. Every adapter uses it. A source can set its own value.
 	MaxSourceRequestsPerMinute int
-	WarnEmptyBindings          bool
+	// MaxConcurrentSourceRequests bounds the in-flight upstream requests of one
+	// source instance. A source can set its own value.
+	MaxConcurrentSourceRequests int
+	WarnEmptyBindings           bool
+}
+
+// HTTPXLimits converts the effective source limits into the HTTP client form.
+func (s Source) HTTPLimits() httpx.SourceLimits {
+	return httpx.SourceLimits{
+		MaxRequestsPerMinute: s.MaxRequestsPerMinute,
+		MaxInFlight:          s.MaxConcurrentRequests,
+	}
 }
 
 // Audit contains settings for the optional audit log. The application always sends events to stderr.
@@ -88,11 +104,18 @@ type TLS struct {
 	CAFile string
 }
 
-// Source contains the configuration for one named adapter.
+// Source is a configured adapter. Per-source limits override the global
+// defaults from limits.
 type Source struct {
 	Kind       string // gatus | docker | loki | healthchecks | beszel | ntfy
 	BaseURL    string
 	APIVersion string // optional Docker Engine API prefix, for example v1.56
+	// MaxRequestsPerMinute bounds this source in a sliding minute. The value is
+	// always the effective one.
+	MaxRequestsPerMinute int
+	// MaxConcurrentRequests bounds the in-flight upstream requests of this
+	// source. The value is always the effective one.
+	MaxConcurrentRequests int
 	// CAFile adds trust only for this source. It replaces the global pool.
 	CAFile string
 	// AllowedCIDRs limits dial-time resolved addresses for this source.
@@ -199,6 +222,7 @@ type fileLimits struct {
 	SourceCacheMaxBytes        *int64 `yaml:"source_cache_max_bytes"`
 	MaxToolCallsPerMinute      int    `yaml:"max_tool_calls_per_minute"`
 	MaxSourceRequestsPerMinute int    `yaml:"max_source_requests_per_minute"`
+	MaxConcurrentSourceReqs    int    `yaml:"max_concurrent_source_requests"`
 	MaxConcurrentTools         int    `yaml:"max_concurrent_tools"`
 	WarnEmptyBindings          *bool  `yaml:"warn_empty_bindings"`
 }
@@ -214,15 +238,17 @@ type fileTLS struct {
 }
 
 type fileSource struct {
-	Kind         string            `yaml:"kind"`
-	BaseURL      string            `yaml:"base_url"`
-	APIVersion   string            `yaml:"api_version"`
-	CAFile       string            `yaml:"ca_file"`
-	AllowedCIDRs []string          `yaml:"allowed_cidrs"`
-	TokenEnv     string            `yaml:"token_env"`
-	TokenFile    string            `yaml:"token_file"`
-	TokenHeader  string            `yaml:"token_header"`
-	Headers      map[string]string `yaml:"headers"`
+	Kind                  string            `yaml:"kind"`
+	BaseURL               string            `yaml:"base_url"`
+	APIVersion            string            `yaml:"api_version"`
+	CAFile                string            `yaml:"ca_file"`
+	AllowedCIDRs          []string          `yaml:"allowed_cidrs"`
+	TokenEnv              string            `yaml:"token_env"`
+	TokenFile             string            `yaml:"token_file"`
+	TokenHeader           string            `yaml:"token_header"`
+	Headers               map[string]string `yaml:"headers"`
+	MaxRequestsPerMinute  int               `yaml:"max_requests_per_minute"`
+	MaxConcurrentRequests int               `yaml:"max_concurrent_requests"`
 }
 
 type fileService struct {
@@ -405,6 +431,14 @@ func Parse(raw []byte) (*Config, error) {
 			errs = append(errs, serr...)
 			continue
 		}
+		// A source without its own limit inherits the global default. The
+		// effective value reaches every consumer.
+		if src.MaxRequestsPerMinute == 0 {
+			src.MaxRequestsPerMinute = limits.MaxSourceRequestsPerMinute
+		}
+		if src.MaxConcurrentRequests == 0 {
+			src.MaxConcurrentRequests = limits.MaxConcurrentSourceRequests
+		}
 		sources[name] = src
 	}
 
@@ -476,14 +510,15 @@ func Parse(raw []byte) (*Config, error) {
 func parseLimits(f fileLimits) (Limits, ValidationErrors) {
 	var errs ValidationErrors
 	l := Limits{
-		MaxLogLines:                f.MaxLogLines,
-		MaxEvidenceItems:           f.MaxEvidenceItems,
-		MaxLogLineBytes:            f.MaxLogLineBytes,
-		MaxBodyBytes:               int64(f.MaxBodyBytes),
-		MaxToolCallsPerMinute:      f.MaxToolCallsPerMinute,
-		MaxConcurrentTools:         f.MaxConcurrentTools,
-		MaxSourceRequestsPerMinute: f.MaxSourceRequestsPerMinute,
-		WarnEmptyBindings:          true,
+		MaxLogLines:                 f.MaxLogLines,
+		MaxEvidenceItems:            f.MaxEvidenceItems,
+		MaxLogLineBytes:             f.MaxLogLineBytes,
+		MaxBodyBytes:                int64(f.MaxBodyBytes),
+		MaxToolCallsPerMinute:       f.MaxToolCallsPerMinute,
+		MaxConcurrentTools:          f.MaxConcurrentTools,
+		MaxSourceRequestsPerMinute:  f.MaxSourceRequestsPerMinute,
+		MaxConcurrentSourceRequests: f.MaxConcurrentSourceReqs,
+		WarnEmptyBindings:           true,
 	}
 	if f.WarnEmptyBindings != nil {
 		l.WarnEmptyBindings = *f.WarnEmptyBindings
@@ -614,6 +649,15 @@ func parseLimits(f fileLimits) (Limits, ValidationErrors) {
 	}
 	if l.MaxSourceRequestsPerMinute > 1000 {
 		errs = append(errs, ValidationError{"limits.max_source_requests_per_minute", "must be <= 1000"})
+	}
+	if l.MaxConcurrentSourceRequests <= 0 {
+		if l.MaxConcurrentSourceRequests < 0 {
+			errs = append(errs, ValidationError{"limits.max_concurrent_source_requests", "must be positive"})
+		}
+		l.MaxConcurrentSourceRequests = defaultSourceInFlight
+	}
+	if l.MaxConcurrentSourceRequests > maxSourceInFlight {
+		errs = append(errs, ValidationError{"limits.max_concurrent_source_requests", fmt.Sprintf("must be <= %d", maxSourceInFlight)})
 	}
 	if l.MaxConcurrentTools <= 0 {
 		if l.MaxConcurrentTools < 0 {
@@ -757,6 +801,27 @@ func parseSource(name string, fs fileSource) (Source, ValidationErrors) {
 	if kind == "healthchecks" && fs.TokenEnv == "" && tokenFile == "" {
 		errs = append(errs, ValidationError{"sources." + name, "healthchecks requires token_env or token_file"})
 	}
+	perMinute := fs.MaxRequestsPerMinute
+	switch {
+	case perMinute < 0:
+		errs = append(errs, ValidationError{"sources." + name + ".max_requests_per_minute", "must be positive"})
+		perMinute = 0
+	case perMinute > 1000:
+		errs = append(errs, ValidationError{"sources." + name + ".max_requests_per_minute", "must be <= 1000"})
+		perMinute = 0
+	}
+	inFlight := fs.MaxConcurrentRequests
+	switch {
+	case inFlight < 0:
+		errs = append(errs, ValidationError{"sources." + name + ".max_concurrent_requests", "must be positive"})
+		inFlight = 0
+	case inFlight > maxSourceInFlight:
+		errs = append(errs, ValidationError{
+			"sources." + name + ".max_concurrent_requests",
+			fmt.Sprintf("must be <= %d", maxSourceInFlight),
+		})
+		inFlight = 0
+	}
 	headerNames := make([]string, 0, len(fs.Headers))
 	for headerName := range fs.Headers {
 		headerNames = append(headerNames, headerName)
@@ -836,15 +901,17 @@ func parseSource(name string, fs fileSource) (Source, ValidationErrors) {
 		return Source{}, errs
 	}
 	return Source{
-		Kind:         kind,
-		BaseURL:      strings.TrimRight(base, "/"),
-		APIVersion:   apiVersion,
-		CAFile:       strings.TrimSpace(fs.CAFile),
-		AllowedCIDRs: allowedCIDRs,
-		TokenEnv:     fs.TokenEnv,
-		TokenFile:    tokenFile,
-		TokenHeader:  th,
-		Headers:      fs.Headers,
+		Kind:                  kind,
+		BaseURL:               strings.TrimRight(base, "/"),
+		APIVersion:            apiVersion,
+		MaxRequestsPerMinute:  perMinute,
+		MaxConcurrentRequests: inFlight,
+		CAFile:                strings.TrimSpace(fs.CAFile),
+		AllowedCIDRs:          allowedCIDRs,
+		TokenEnv:              fs.TokenEnv,
+		TokenFile:             tokenFile,
+		TokenHeader:           th,
+		Headers:               fs.Headers,
 	}, nil
 }
 

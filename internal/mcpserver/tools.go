@@ -151,7 +151,7 @@ func (a *App) toolCapabilities(ctx context.Context, _ *mcp.CallToolRequest, _ em
 				"source_cache_max_bytes":         a.SourceCacheBudget.Limit(),
 				"max_tool_calls_per_minute":      a.Cfg.Limits.MaxToolCallsPerMinute,
 				"max_concurrent_tools":           a.Cfg.Limits.MaxConcurrentTools,
-				"max_concurrent_sources":         maxConcurrentSourceRequests,
+				"max_concurrent_sources":         a.Cfg.Limits.MaxConcurrentSourceRequests,
 				"max_source_requests_per_minute": a.Cfg.Limits.MaxSourceRequestsPerMinute,
 				"evidence_cache_ttl":             a.Cfg.Limits.EvidenceCacheTTL.String(),
 				"evidence_cache_max":             a.Cfg.Limits.EvidenceCacheMax,

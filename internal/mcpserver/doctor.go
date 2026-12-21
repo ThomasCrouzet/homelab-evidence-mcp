@@ -81,8 +81,8 @@ func (a *App) Doctor(ctx context.Context) DoctorReport {
 	services := make(chan config.Service)
 	var wg sync.WaitGroup
 	workers := len(a.Cfg.Services)
-	if workers > maxConcurrentSourceRequests {
-		workers = maxConcurrentSourceRequests
+	if workers > maxCollectionWorkers {
+		workers = maxCollectionWorkers
 	}
 	for worker := 0; worker < workers; worker++ {
 		wg.Add(1)

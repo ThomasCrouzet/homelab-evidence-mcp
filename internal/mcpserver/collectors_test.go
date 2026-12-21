@@ -2,8 +2,6 @@ package mcpserver
 
 import (
 	"context"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -55,8 +53,7 @@ func TestSourceErrorOutcomeDistinguishesCancellation(t *testing.T) {
 
 func TestWithSourceTimeoutSkipsCanceledWork(t *testing.T) {
 	app := &App{
-		Cfg:       &config.Config{Limits: config.Limits{PerSourceTimeout: time.Second}},
-		sourceSem: make(chan struct{}, 1),
+		Cfg: &config.Config{Limits: config.Limits{PerSourceTimeout: time.Second}},
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -70,52 +67,48 @@ func TestWithSourceTimeoutSkipsCanceledWork(t *testing.T) {
 	}
 }
 
-func TestWithSourceTimeoutLimitsConcurrency(t *testing.T) {
-	app := &App{
-		Cfg: &config.Config{Limits: config.Limits{
-			PerSourceTimeout: time.Second,
-		}},
-		sourceSem: make(chan struct{}, 2),
+// TestWithSourceTimeoutDoesNotHoldAGlobalSlot proves a stuck source does not
+// hold a shared slot that another source needs. Each source enforces its own
+// limit in httpx.
+func TestWithSourceTimeoutDoesNotHoldAGlobalSlot(t *testing.T) {
+	app := &App{Cfg: &config.Config{Limits: config.Limits{PerSourceTimeout: 2 * time.Second}}}
+	releaseSlow := make(chan struct{})
+	slowStarted := make(chan struct{})
+	slowDone := make(chan struct{})
+	go func() {
+		defer close(slowDone)
+		_, _ = app.withSourceTimeout(context.Background(), "slow", evidence.SourceGatus, func(context.Context) ([]evidence.Item, error) {
+			close(slowStarted)
+			<-releaseSlow
+			return nil, nil
+		})
+	}()
+	select {
+	case <-slowStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the slow source did not start")
 	}
 
-	var current atomic.Int64
-	var maximum atomic.Int64
-	var wg sync.WaitGroup
-	outcomes := make(chan evidence.SourceOutcome, 8)
-	for i := 0; i < 8; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			outcome, _ := app.withSourceTimeout(
-				context.Background(),
-				"source",
-				evidence.SourceHealthchecks,
-				func(context.Context) ([]evidence.Item, error) {
-					active := current.Add(1)
-					for {
-						previous := maximum.Load()
-						if active <= previous || maximum.CompareAndSwap(previous, active) {
-							break
-						}
-					}
-					time.Sleep(20 * time.Millisecond)
-					current.Add(-1)
-					return nil, nil
-				},
-			)
-			outcomes <- outcome
-		}()
-	}
-	wg.Wait()
-	close(outcomes)
-
-	if got := maximum.Load(); got > 2 {
-		t.Fatalf("max concurrency=%d, want <= 2", got)
-	}
-	for outcome := range outcomes {
+	fastDone := make(chan evidence.SourceOutcome, 1)
+	go func() {
+		outcome, _ := app.withSourceTimeout(context.Background(), "fast", evidence.SourceBeszel, func(context.Context) ([]evidence.Item, error) {
+			return nil, nil
+		})
+		fastDone <- outcome
+	}()
+	select {
+	case outcome := <-fastDone:
 		if outcome.Status != "ok" {
-			t.Fatalf("unexpected outcome: %+v", outcome)
+			t.Fatalf("the unrelated source outcome is %+v", outcome)
 		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("an unrelated source waited for the stuck source")
+	}
+	close(releaseSlow)
+	select {
+	case <-slowDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stuck source did not return after release")
 	}
 }
 
