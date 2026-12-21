@@ -136,7 +136,7 @@ func TestFetch_ExhaustedBudgetBlocksColdRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := cli.Fetch(context.Background()); !errors.Is(err, httpx.ErrRateLimitExceeded) {
-		t.Fatalf("err=%v, want ErrRequestBudget", err)
+		t.Fatalf("err=%v, want ErrRateLimitExceeded", err)
 	}
 	if got := calls.Load(); got != 1 {
 		t.Fatalf("upstream requests=%d, want 1: the rejected cold read must send nothing", got)
@@ -408,7 +408,7 @@ func TestFetch_BudgetIsIsolatedPerSource(t *testing.T) {
 	}
 }
 
-func TestFetch_CredentialsKeepSeparateCacheAndBudget(t *testing.T) {
+func TestFetch_CredentialsKeepSeparateCacheAndShareBudget(t *testing.T) {
 	var calls atomic.Int32
 	var lastKey atomic.Value
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -429,8 +429,8 @@ func TestFetch_CredentialsKeepSeparateCacheAndBudget(t *testing.T) {
 	if err := shared.RegisterDestination("hc", server.URL); err != nil {
 		t.Fatal(err)
 	}
-	// Each credential has its own sliding window on the shared destination.
-	if err := shared.SetSourceLimits("hc", httpx.SourceLimits{MaxRequestsPerMinute: 1}); err != nil {
+	// The cache separates the credentials. The budget belongs to the source.
+	if err := shared.SetSourceLimits("hc", httpx.SourceLimits{MaxRequestsPerMinute: 2}); err != nil {
 		t.Fatal(err)
 	}
 	eng, err := redaction.New(nil)
@@ -456,5 +456,9 @@ func TestFetch_CredentialsKeepSeparateCacheAndBudget(t *testing.T) {
 	}
 	if got, _ := lastKey.Load().(string); got != "token-beta" {
 		t.Fatalf("last upstream key=%q, want the beta credential", got)
+	}
+	gamma := &Client{HTTP: shared, DestName: "hc", Headers: map[string]string{"X-Api-Key": "token-gamma"}, Redact: eng, Now: clock.Now}
+	if _, err := gamma.Fetch(context.Background()); !errors.Is(err, httpx.ErrRateLimitExceeded) {
+		t.Fatalf("third credential err=%v, want the shared source budget", err)
 	}
 }

@@ -92,10 +92,9 @@ type LockedClient struct {
 	cacheBytes   int64
 	cacheKey     [32]byte
 	budget       *CacheBudget
-	flights      map[string]*flight
 	flightMu     sync.Mutex
+	flights      map[string]*flight
 	limitsMu     sync.Mutex
-	limits       map[string]SourceLimits
 	limiters     map[string]*sourceLimiter
 	jitter       func() float64
 	wait         func(ctx context.Context, delay time.Duration) error
@@ -194,7 +193,7 @@ func NewLockedClient(opts Options) *LockedClient {
 				}
 			}
 			if attempted {
-				return nil, errors.New("all permitted destination addresses failed")
+				return nil, errAllAddressesFailed
 			}
 			return nil, errors.New("destination resolved outside the allowed address policy")
 		}
@@ -223,7 +222,7 @@ func NewLockedClient(opts Options) *LockedClient {
 		now:          opts.Now,
 		cache:        make(map[string]cacheEntry),
 		flights:      make(map[string]*flight),
-		limits:       make(map[string]SourceLimits),
+		limiters:     make(map[string]*sourceLimiter),
 		lookupIPAddr: net.DefaultResolver.LookupIPAddr,
 		dialContext:  dialer.DialContext,
 	}
@@ -350,40 +349,9 @@ func (c *LockedClient) Stats() CacheStats {
 	}
 }
 
-// Admitter decides whether one real upstream request may start. GetAdmitted
-// calls Admit after a cache miss and only for the single coalesced leader,
-// immediately before the network request. A cache hit and a coalesced wait do
-// not call Admit, so they must not consume a quota slot.
-//
-// The policy belongs to the destination and its credentials. Every caller that
-// can join one flight key (destination, path, and header fingerprint) must
-// supply the same policy, because the client asks only the leader and applies
-// that decision to every waiter. A caller must not use a different policy for a
-// key that another caller is already fetching.
-type Admitter interface {
-	// Admit returns nil to permit one upstream request. A non-nil error rejects
-	// the request, and the client sends nothing. The error is shared with the
-	// coalesced waiters. Admit must not contact the network.
-	Admit(ctx context.Context) error
-}
-
-// GetAdmitted is Get with an admission decision for each real upstream request.
-// It asks the admitter once per network attempt, after the cache lookup and only
-// for the single coalesced leader. Callers of the same destination, path, and
-// headers share one flight and must therefore share one admission policy; the
-// leader's decision applies to every waiter. A nil admitter makes it equal to
-// Get.
-func (c *LockedClient) GetAdmitted(ctx context.Context, destName, path string, headers map[string]string, admitter Admitter) (*http.Response, []byte, error) {
-	return c.get(ctx, destName, path, headers, admitter)
-}
-
 // Get sends a GET request to a destination in the registry and a relative path.
 // The path must start with /. It can include a query string.
 func (c *LockedClient) Get(ctx context.Context, destName, path string, headers map[string]string) (*http.Response, []byte, error) {
-	return c.get(ctx, destName, path, headers, nil)
-}
-
-func (c *LockedClient) get(ctx context.Context, destName, path string, headers map[string]string, admitter Admitter) (*http.Response, []byte, error) {
 	if ctx == nil {
 		return nil, nil, errors.New("nil context")
 	}
@@ -484,7 +452,7 @@ func (c *LockedClient) get(ctx context.Context, destName, path string, headers m
 		c.flights[cacheKey] = current
 		c.flightMu.Unlock()
 
-		resp, body, fetchErr := c.fetch(ctx, destName, full, headers, cacheKey, info, admitter)
+		resp, body, fetchErr := c.fetch(ctx, destName, full, headers, cacheKey, info)
 		if fetchErr != nil {
 			current.err = fetchErr
 			current.leaderCanceled = ctx.Err() != nil
@@ -503,7 +471,7 @@ func (c *LockedClient) get(ctx context.Context, destName, path string, headers m
 	}
 }
 
-func (c *LockedClient) fetch(ctx context.Context, destName string, full *url.URL, headers map[string]string, cacheKey string, info *RequestInfo, admitter Admitter) (*http.Response, []byte, error) {
+func (c *LockedClient) fetch(ctx context.Context, destName string, full *url.URL, headers map[string]string, cacheKey string, info *RequestInfo) (*http.Response, []byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, full.String(), nil)
 	if err != nil {
 		return nil, nil, errors.New("request construction failed")
@@ -522,7 +490,7 @@ func (c *LockedClient) fetch(ctx context.Context, destName string, full *url.URL
 		req.Header.Set(canonical, v)
 	}
 
-	limiter := c.limiterFor(destName, headers)
+	limiter := c.limiterFor(destName)
 	policy := RetryPolicy{}
 	if limiter != nil {
 		policy = limiter.retryPolicy()
@@ -541,17 +509,32 @@ func (c *LockedClient) fetch(ctx context.Context, destName string, full *url.URL
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		if attempt > 1 && !deadline.IsZero() && !c.clock().Before(deadline) {
-			return nil, nil, retryExhausted(attempt-1, lastErr)
+		attemptCtx, cancel := ctx, context.CancelFunc(func() {})
+		if attempt > 1 && !deadline.IsZero() {
+			remaining := deadline.Sub(c.clock())
+			if remaining <= 0 {
+				return nil, nil, retryExhausted(attempt-1, lastErr)
+			}
+			attemptCtx, cancel = context.WithTimeout(ctx, remaining)
 		}
 		// Every attempt spends one in-flight slot and one rate slot of its own
 		// source, so a retry cannot exceed the source budget.
-		release, err := limiter.acquire(ctx)
+		release, err := limiter.acquire(attemptCtx)
 		if err != nil {
+			budgetEnded := attemptCtx.Err() != nil && ctx.Err() == nil
+			cancel()
+			if budgetEnded {
+				return nil, nil, retryExhausted(attempt-1, lastErr)
+			}
 			return nil, nil, err
 		}
-		resp, body, transient, attemptErr := c.attempt(ctx, destName, req, admitter)
+		resp, body, transient, attemptErr := c.attempt(attemptCtx, destName, req.WithContext(attemptCtx))
 		release()
+		budgetEnded := attemptCtx.Err() != nil && ctx.Err() == nil
+		cancel()
+		if attemptErr != nil && budgetEnded && !errors.Is(attemptErr, ErrBodyTooLarge) {
+			return nil, nil, retryExhausted(attempt, lastErr)
+		}
 		if attemptErr != nil {
 			lastErr = attemptErr
 			// A partial body stays usable, so the adapter can keep the records
@@ -611,18 +594,7 @@ func (c *LockedClient) fetch(ctx context.Context, destName string, full *url.URL
 
 // attempt performs one admitted upstream request and reads the response body.
 // It reports a transient transport failure so the retry policy can decide.
-func (c *LockedClient) attempt(ctx context.Context, destName string, req *http.Request, admitter Admitter) (*http.Response, []byte, bool, error) {
-	if admitter != nil {
-		// This boundary is after the cache and coalescing decisions and directly
-		// before the network request, so a warm hit and a coalesced wait do not
-		// spend a quota slot. A canceled caller sends nothing.
-		if err := ctx.Err(); err != nil {
-			return nil, nil, false, err
-		}
-		if err := admitter.Admit(ctx); err != nil {
-			return nil, nil, false, err
-		}
-	}
+func (c *LockedClient) attempt(ctx context.Context, destName string, req *http.Request) (*http.Response, []byte, bool, error) {
 	resp, err := c.client.Do(req)
 	if err != nil {
 		return nil, nil, transientNetError(ctx, err), sanitizeNetErr(err, destName)
@@ -634,7 +606,7 @@ func (c *LockedClient) attempt(ctx context.Context, destName string, req *http.R
 	limited := io.LimitReader(resp.Body, c.maxBody+1)
 	body, err := io.ReadAll(limited)
 	if err != nil {
-		return resp, nil, false, errors.New("response body read failed")
+		return resp, nil, transientNetError(ctx, err), errors.New("response body read failed")
 	}
 	if int64(len(body)) > c.maxBody {
 		return resp, body[:c.maxBody], false, fmt.Errorf("%w: %d bytes", ErrBodyTooLarge, c.maxBody)

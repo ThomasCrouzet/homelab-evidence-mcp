@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -23,6 +25,15 @@ var ErrConcurrencyLimitExceeded = errors.New("source concurrency limit reached")
 // ErrRetryPolicyExhausted reports that an opt-in retry policy used every attempt or
 // the whole retry time budget without a usable response.
 var ErrRetryPolicyExhausted = errors.New("source retry policy exhausted")
+
+// LimitReached reports that the source limits or the retry policy ended a
+// request. Another path on the same source meets the same limit, so an adapter
+// must not try its fallback paths.
+func LimitReached(err error) bool {
+	return errors.Is(err, ErrRateLimitExceeded) ||
+		errors.Is(err, ErrConcurrencyLimitExceeded) ||
+		errors.Is(err, ErrRetryPolicyExhausted)
+}
 
 // maxRetryAfterSeconds bounds a Retry-After wait before the retry policy caps
 // it. It stops an oversized value from overflowing a duration.
@@ -50,8 +61,9 @@ type RetryPolicy struct {
 	BaseDelay time.Duration
 	// MaxDelay caps one backoff step, a Retry-After wait, and the jitter sum.
 	MaxDelay time.Duration
-	// TotalTimeout bounds the elapsed time across all attempts. Zero leaves
-	// the caller deadline as the only bound.
+	// TotalTimeout bounds the waits and the repeated attempts, measured from
+	// the start of the first attempt. The caller deadline alone bounds the
+	// first attempt. Zero leaves the caller deadline as the only bound.
 	TotalTimeout time.Duration
 }
 
@@ -73,8 +85,8 @@ func (p RetryPolicy) withDefaults() RetryPolicy {
 }
 
 // sourceLimiter holds the rate window, the in-flight counter and the retry
-// policy of one source credential. Each source has an independent limiter, so a
-// saturated source cannot hold a slot that another source needs.
+// policy of one source. Each source has an independent limiter, so a saturated
+// source cannot hold a slot that another source needs.
 type sourceLimiter struct {
 	mu       sync.Mutex
 	limits   SourceLimits
@@ -100,7 +112,6 @@ func (l *sourceLimiter) acquire(ctx context.Context) (func(), error) {
 	if l == nil {
 		return func() {}, nil
 	}
-	now := l.now()
 	if l.sem != nil {
 		select {
 		case l.sem <- struct{}{}:
@@ -108,6 +119,8 @@ func (l *sourceLimiter) acquire(ctx context.Context) (func(), error) {
 			return nil, fmt.Errorf("%w (%d in flight): %w", ErrConcurrencyLimitExceeded, l.limits.MaxInFlight, ctx.Err())
 		}
 	}
+	// Read the clock after the queue wait. The window counts send times.
+	now := l.now()
 	l.mu.Lock()
 	l.pruneLocked(now)
 	if limit := l.limits.MaxRequestsPerMinute; limit > 0 && len(l.recent) >= limit {
@@ -155,13 +168,10 @@ func (l *sourceLimiter) usage() (inFlight, admitted int) {
 	return l.inFlight, len(l.recent)
 }
 
-// SourceUsage describes the current limit usage of one destination, summed
-// across its credentials.
+// SourceUsage describes the current limit usage of one destination.
 type SourceUsage struct {
-	InFlight             int `json:"in_flight"`
-	AdmittedInWindow     int `json:"admitted_in_window"`
-	MaxInFlight          int `json:"max_in_flight"`
-	MaxRequestsPerMinute int `json:"max_requests_per_minute"`
+	InFlight         int
+	AdmittedInWindow int
 }
 
 // SetSourceLimits sets the rate, concurrency and retry limits of one
@@ -176,69 +186,28 @@ func (c *LockedClient) SetSourceLimits(destName string, limits SourceLimits) err
 	}
 	c.limitsMu.Lock()
 	defer c.limitsMu.Unlock()
-	if c.limits == nil {
-		c.limits = make(map[string]SourceLimits)
-	}
-	c.limits[destName] = limits
-	prefix := destName + "\n"
-	for key := range c.limiters {
-		if strings.HasPrefix(key, prefix) {
-			delete(c.limiters, key)
-		}
-	}
+	c.limiters[destName] = newSourceLimiter(limits, c.clock)
 	return nil
 }
 
-// limiterFor gives the limiter of one source credential. It returns nil when
-// the destination has no limits, so an unconfigured client keeps its behavior.
-func (c *LockedClient) limiterFor(destName string, headers map[string]string) *sourceLimiter {
+// limiterFor gives the limiter of one destination. The key is the destination
+// name alone, so a second header set cannot give a source a second budget. It
+// returns nil when the destination has no limits.
+func (c *LockedClient) limiterFor(destName string) *sourceLimiter {
 	c.limitsMu.Lock()
 	defer c.limitsMu.Unlock()
-	limits, ok := c.limits[destName]
-	if !ok {
-		return nil
-	}
-	// The credentials can have different upstream quotas, so the limiter key
-	// matches the cache and flight key parts.
-	key := destName + "\n" + headerFingerprint(headers, c.cacheKey[:])
-	if existing, ok := c.limiters[key]; ok {
-		return existing
-	}
-	if c.limiters == nil {
-		c.limiters = make(map[string]*sourceLimiter)
-	}
-	limiter := newSourceLimiter(limits, c.clock)
-	c.limiters[key] = limiter
-	return limiter
+	return c.limiters[destName]
 }
 
 // SourceUsage reports the current limit usage of one destination. It returns a
 // zero value when the destination has no limits.
 func (c *LockedClient) SourceUsage(destName string) SourceUsage {
-	c.limitsMu.Lock()
-	limits, ok := c.limits[destName]
-	if !ok {
-		c.limitsMu.Unlock()
+	limiter := c.limiterFor(destName)
+	if limiter == nil {
 		return SourceUsage{}
 	}
-	prefix := destName + "\n"
-	limiters := make([]*sourceLimiter, 0, len(c.limiters))
-	for key, limiter := range c.limiters {
-		if strings.HasPrefix(key, prefix) {
-			limiters = append(limiters, limiter)
-		}
-	}
-	c.limitsMu.Unlock()
-	usage := SourceUsage{
-		MaxInFlight:          limits.MaxInFlight,
-		MaxRequestsPerMinute: limits.MaxRequestsPerMinute,
-	}
-	for _, limiter := range limiters {
-		inFlight, admitted := limiter.usage()
-		usage.InFlight += inFlight
-		usage.AdmittedInWindow += admitted
-	}
-	return usage
+	inFlight, admitted := limiter.usage()
+	return SourceUsage{InFlight: inFlight, AdmittedInWindow: admitted}
 }
 
 // retryableStatus reports the status codes that a retry policy may repeat. It
@@ -253,29 +222,34 @@ func retryableStatus(code int) bool {
 	return false
 }
 
-// transientNetError reports a network failure that a retry can repeat. A caller
-// deadline, a canceled context, and a rejected redirect are not transient.
+// errAllAddressesFailed reports that every permitted address refused the dial.
+var errAllAddressesFailed = errors.New("all permitted destination addresses failed")
+
+// transientNetError reports a network failure that a retry can repeat: a
+// timeout, a failed dial, a reset connection, or an early end of the response.
+// The end of the caller context, a rejected redirect, a rejected address, and a
+// certificate failure are not transient.
 func transientNetError(ctx context.Context, err error) bool {
 	if err == nil || ctx.Err() != nil {
 		return false
 	}
-	if errors.Is(err, errRedirectsDisabled) || errors.Is(err, context.DeadlineExceeded) {
-		return false
-	}
-	var netErr interface{ Timeout() bool }
-	if errors.As(err, &netErr) {
+	// url.Error implements net.Error for every failure, so only its Timeout
+	// result is a signal.
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
 		return true
 	}
-	message := strings.ToLower(err.Error())
-	switch {
-	case strings.Contains(message, "connection reset"),
-		strings.Contains(message, "connection refused"),
-		strings.Contains(message, "broken pipe"),
-		strings.Contains(message, "unexpected eof"),
-		strings.Contains(message, "server closed idle connection"):
-		return true
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		return dnsErr.IsTemporary
 	}
-	return false
+	var opErr *net.OpError
+	if errors.As(err, &opErr) {
+		// A TLS alert uses the "remote error" and "local error" operations.
+		return opErr.Op == "dial" || opErr.Op == "read" || opErr.Op == "write"
+	}
+	return errors.Is(err, errAllAddressesFailed) ||
+		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 // retryDelay gives the wait before the next attempt. It applies exponential
@@ -314,13 +288,8 @@ func (c *LockedClient) retryDelay(policy RetryPolicy, attempt int, header http.H
 	if delay <= 0 {
 		delay = step / 2
 	}
-	if wait, ok := parseRetryAfter(header, c.clock()); ok {
-		if wait > limit {
-			wait = limit
-		}
-		if wait > delay {
-			delay = wait
-		}
+	if wait, ok := parseRetryAfter(header, c.clock()); ok && wait > delay {
+		delay = wait
 	}
 	if delay > limit {
 		delay = limit
@@ -332,7 +301,7 @@ func (c *LockedClient) retryDelay(policy RetryPolicy, attempt int, header http.H
 }
 
 // parseRetryAfter reads one Retry-After value in delta-seconds or HTTP-date
-// form. An unusable value is absent.
+// form. A value above one hour gives one hour. An unusable value is absent.
 func parseRetryAfter(header http.Header, now time.Time) (time.Duration, bool) {
 	if header == nil {
 		return 0, false
@@ -345,24 +314,18 @@ func parseRetryAfter(header http.Header, now time.Time) (time.Duration, bool) {
 	if raw == "" {
 		return 0, false
 	}
-	if seconds, err := strconv.ParseInt(raw, 10, 64); err == nil {
-		if seconds < 0 || seconds > maxRetryAfterSeconds {
+	// ParseInt gives the nearest limit for a value out of range.
+	if seconds, err := strconv.ParseInt(raw, 10, 64); err == nil || errors.Is(err, strconv.ErrRange) {
+		if seconds < 0 {
 			return 0, false
 		}
-		return time.Duration(seconds) * time.Second, true
+		return time.Duration(min(seconds, maxRetryAfterSeconds)) * time.Second, true
 	}
 	at, err := http.ParseTime(raw)
 	if err != nil {
 		return 0, false
 	}
-	wait := at.Sub(now)
-	if wait < 0 {
-		return 0, true
-	}
-	if wait > maxRetryAfterSeconds*time.Second {
-		return 0, false
-	}
-	return wait, true
+	return min(max(at.Sub(now), 0), maxRetryAfterSeconds*time.Second), true
 }
 
 // retryExhausted marks the end of a retry policy. It keeps the final cause.

@@ -225,7 +225,11 @@ func TestRetryStopsOnTotalBudget(t *testing.T) {
 	if got := server.calls.Load(); got != 3 {
 		t.Fatalf("upstream requests=%d, want 3: the fourth wait would pass the 400ms budget", got)
 	}
-	for _, wait := range clock.recordedWaits() {
+	waits := clock.recordedWaits()
+	if len(waits) != 2 {
+		t.Fatalf("waits=%v, want no third wait that would pass the budget", waits)
+	}
+	for _, wait := range waits {
 		if wait != 150*time.Millisecond {
 			t.Fatalf("wait=%v, want 150ms", wait)
 		}

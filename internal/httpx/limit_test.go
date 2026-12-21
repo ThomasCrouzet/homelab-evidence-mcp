@@ -87,7 +87,7 @@ func TestRateCeilingPerSource(t *testing.T) {
 	}))
 	defer slow.Close()
 
-	clock := newAdmissionClock()
+	clock := newRetryClock()
 	client := newLimitedClient(t, clock.Now, 0)
 	for name, raw := range map[string]string{"a": slow.URL, "b": fast.URL} {
 		if err := client.RegisterDestination(name, raw); err != nil {
@@ -126,7 +126,7 @@ func TestRateCeilingPerSource(t *testing.T) {
 // TestConcurrencyCeilingPerSource proves the in-flight ceiling of one source.
 func TestConcurrencyCeilingPerSource(t *testing.T) {
 	server := newLimitServer(t)
-	clock := newAdmissionClock()
+	clock := newRetryClock()
 	// The cache is active so the miss counter shows both callers reached the
 	// request path. Two different paths cannot coalesce.
 	client := newLimitedClient(t, clock.Now, time.Hour)
@@ -179,7 +179,7 @@ func TestConcurrencyCeilingPerSource(t *testing.T) {
 // coalesced wait consume no rate slot and no in-flight slot.
 func TestCacheHitAndCoalescedWaitTakeNoUpstreamSlot(t *testing.T) {
 	server := newLimitServer(t)
-	clock := newAdmissionClock()
+	clock := newRetryClock()
 	client := newLimitedClient(t, clock.Now, time.Hour)
 	if err := client.RegisterDestination("a", server.server.URL); err != nil {
 		t.Fatal(err)
