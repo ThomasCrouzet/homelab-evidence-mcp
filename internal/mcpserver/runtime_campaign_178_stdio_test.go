@@ -263,7 +263,7 @@ sources:
 	}
 }
 
-// This test detects a canceled shared inventory that keeps a global source slot.
+// This test detects a canceled shared inventory that keeps a source slot.
 func TestSharedHealthchecksInventoryReleasesSourceSlotOnCancel(t *testing.T) {
 	t.Setenv("HC_RUNTIME_TOKEN", "runtime-token")
 	var block atomic.Bool
