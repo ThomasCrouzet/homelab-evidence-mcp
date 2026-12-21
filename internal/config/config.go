@@ -320,7 +320,7 @@ var (
 	healthcheckKeyRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,256}$`)
 	dockerVersionRe  = regexp.MustCompile(`^[0-9]+\.[0-9]+$`)
 	dockerPathRe     = regexp.MustCompile(`(^|/)v[0-9]+\.[0-9]+$`)
-	yamlScalarRe     = regexp.MustCompile("(?s)!\\S*\\s+('[^']*'|\"[^\"]*\"|`.*?` into)")
+	yamlScalarRe     = regexp.MustCompile("(?s)!\\S*\\s+('[^']*'|\"[^\"]*\"|`.*?`( into))")
 	yamlAnchorRe     = regexp.MustCompile(`(?s)unknown anchor '.*' referenced`)
 )
 
@@ -1211,7 +1211,7 @@ func isReservedHeaderName(name string) bool {
 
 func sanitizeYAMLErr(err error) string {
 	msg := err.Error()
-	msg = yamlScalarRe.ReplaceAllString(msg, "!!value [REDACTED]")
+	msg = yamlScalarRe.ReplaceAllString(msg, "!!value [REDACTED]$2")
 	msg = yamlAnchorRe.ReplaceAllString(msg, "unknown anchor [REDACTED]")
 	if eng, buildErr := redaction.New(nil); buildErr == nil {
 		msg, _ = eng.Apply(msg)

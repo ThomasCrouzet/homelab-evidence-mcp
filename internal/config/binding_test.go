@@ -107,6 +107,8 @@ func TestBindingErrorsKeepTextAndOrder(t *testing.T) {
 			parse + "line 14: mapping key \"gatus\" already defined at line 13"},
 		"list": {"      - gatus\n",
 			parse + "line 13: cannot unmarshal !!seq into config.fileServiceSources"},
+		"scalar": {"      gatus: misplaced-secret\n",
+			parse + "line 13: cannot unmarshal !!value [REDACTED] into config.fileGatusRef"},
 		"kind order": {"      ntfy: {source: ntfy, topic: '!'}\n      beszel: {source: beszel}\n      gatus: {source: gatus}\n",
 			"services[0].sources.gatus.endpoint_key: required; services[0].sources.beszel.system_name: required; " +
 				"services[0].sources.ntfy.topic: must match " + topicRe.String()},
