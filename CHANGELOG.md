@@ -12,6 +12,8 @@ This file records project changes. Its format uses
 - Run the Dependabot auto-merge workflow on `pull_request`. GitHub blocks
   `pull_request_target` on public repositories, so each earlier run failed at
   startup. A 0.x minor update and a pre-release update now need a manual merge.
+  The workflow examines each dependency of a grouped update. One refused
+  dependency keeps the full group manual.
 
 ### Security
 

@@ -134,46 +134,38 @@ jobs:
         # without notice. Both keep a human decision. A patch update keeps the
         # API. A GitHub expression cannot compare a version, so this step
         # decides and both later steps read its output.
+        # For a group, the update-type output is the highest level, but the
+        # version outputs describe the first entry only. Thus this step reads
+        # the full list, and each entry must pass. Invalid data does not pass.
         id: update_class
         shell: bash
         env:
-          NEW_VERSION: ${{ steps.metadata.outputs.new-version }}
-          PREVIOUS_VERSION: ${{ steps.metadata.outputs.previous-version }}
-          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+          UPDATED_DEPENDENCIES: ${{ steps.metadata.outputs.updated-dependencies-json }}
         run: |
           set -euo pipefail
-          previous="${PREVIOUS_VERSION#[vV]}"
-          new="${NEW_VERSION#[vV]}"
           auto_merge=false
-          stable() {
-            case "$1" in
-              ''|0.*|*-*) return 1 ;;
-            esac
-            return 0
-          }
-          pre_release() {
-            case "$1" in
-              *-*) return 0 ;;
-            esac
-            return 1
-          }
-          case "$UPDATE_TYPE" in
-            version-update:semver-patch)
-              # Dependabot labels a beta-to-beta bump as a patch, so the patch
-              # rule needs the pre-release test the minor rule already holds.
-              # An empty version stays automatic: a pinned action has none.
-              if ! pre_release "$previous" && ! pre_release "$new"; then
-                auto_merge=true
-              fi
-              ;;
-            version-update:semver-minor)
-              if stable "$previous" && stable "$new"; then
-                auto_merge=true
-              fi
-              ;;
-          esac
+          # Dependabot labels a beta-to-beta bump as a patch, so the patch rule
+          # also refuses a pre-release. An empty version passes for a patch
+          # only: a pinned action can have none.
+          if accepted="$(jq -r '
+            def release: test("\\A[vV]?[0-9]+(\\.[0-9]+)*(\\+[0-9A-Za-z.]+)?\\z");
+            def stable: release and (test("\\A[vV]?0+(\\.|\\+|\\z)") | not);
+            def accepted:
+              (.prevVersion | type) == "string" and
+              (.newVersion | type) == "string" and
+              (if .updateType == "version-update:semver-patch" then
+                all(.prevVersion, .newVersion; . == "" or release)
+              elif .updateType == "version-update:semver-minor" then
+                all(.prevVersion, .newVersion; stable)
+              else
+                false
+              end);
+            type == "array" and length > 0 and all(.[]; accepted)
+          ' <<<"$UPDATED_DEPENDENCIES")" && [ "$accepted" = "true" ]; then
+            auto_merge=true
+          fi
           echo "auto_merge=$auto_merge" >>"$GITHUB_OUTPUT"
-          echo "update $UPDATE_TYPE $previous -> $new: auto-merge $auto_merge"
+          echo "auto-merge: $auto_merge"
 
       - name: Approve configured routine updates
         if: >-
