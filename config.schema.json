@@ -182,6 +182,75 @@
             "additionalProperties": { "type": "string", "maxLength": 4096 },
             "propertyNames": { "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$" },
             "description": "Use static headers without secrets. Do not use authentication-related names, method or URL override headers, representation or conditional headers, or reserved headers."
+          },
+          "auth": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["scheme"],
+            "description": "Use one declarative authentication scheme. Set only the keys that the scheme reads. Every secret needs a _env or _file reference and at least 8 characters. A literal token, password, or secret key is refused. Do not set auth together with token_env, token_file, or token_header.",
+            "properties": {
+              "scheme": {
+                "type": "string",
+                "enum": ["bearer", "basic", "header", "pve_api_token", "pbs_api_token"],
+                "description": "bearer sends Authorization: Bearer TOKEN. basic sends Authorization: Basic base64(USER:PASSWORD). header sends a custom header with the token as the full value. pve_api_token sends Authorization: PVEAPIToken=TOKENID=SECRET. pbs_api_token sends Authorization: PBSAPIToken TOKENID:SECRET."
+              },
+              "header": {
+                "type": "string",
+                "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$",
+                "description": "The header name for the header scheme. The binary also refuses a reserved name and a name that repeats a static header."
+              },
+              "username": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^[^:\\x00-\\x1F\\x7F-\\x9F]+$",
+                "description": "The basic-auth user name. It is not a secret, and it must not contain a colon."
+              },
+              "token_id": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^[^\\x00-\\x20\\x7F-\\xA0:=]+@[^\\x00-\\x20\\x7F-\\xA0:=@!]+![^\\x00-\\x20\\x7F-\\xA0:=@!]+$",
+                "description": "The PVE or PBS token identifier, for example monitoring@pve!readonly. It is not a secret."
+              },
+              "token_env": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+              "token_file": { "type": "string", "maxLength": 4096, "pattern": "^[^\\x00-\\x1F\\x7F-\\x9F]*[^\\s\\x00-\\x1F\\x7F-\\x9F][^\\x00-\\x1F\\x7F-\\x9F]*$", "description": "Use an owner-only file with a maximum size of 4 KiB. The rules are the same as for token_file of the source." },
+              "password_env": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+              "password_file": { "type": "string", "maxLength": 4096, "pattern": "^[^\\x00-\\x1F\\x7F-\\x9F]*[^\\s\\x00-\\x1F\\x7F-\\x9F][^\\x00-\\x1F\\x7F-\\x9F]*$", "description": "Use an owner-only file with a maximum size of 4 KiB. The rules are the same as for token_file of the source." },
+              "secret_env": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+              "secret_file": { "type": "string", "maxLength": 4096, "pattern": "^[^\\x00-\\x1F\\x7F-\\x9F]*[^\\s\\x00-\\x1F\\x7F-\\x9F][^\\x00-\\x1F\\x7F-\\x9F]*$", "description": "Use an owner-only file with a maximum size of 4 KiB. The rules are the same as for token_file of the source." }
+            },
+            "allOf": [
+              {
+                "if": { "properties": { "scheme": { "const": "bearer" } }, "required": ["scheme"] },
+                "then": {
+                  "propertyNames": { "enum": ["scheme", "token_env", "token_file"] },
+                  "oneOf": [{ "required": ["token_env"] }, { "required": ["token_file"] }]
+                }
+              },
+              {
+                "if": { "properties": { "scheme": { "const": "header" } }, "required": ["scheme"] },
+                "then": {
+                  "required": ["header"],
+                  "propertyNames": { "enum": ["scheme", "header", "token_env", "token_file"] },
+                  "oneOf": [{ "required": ["token_env"] }, { "required": ["token_file"] }]
+                }
+              },
+              {
+                "if": { "properties": { "scheme": { "const": "basic" } }, "required": ["scheme"] },
+                "then": {
+                  "required": ["username"],
+                  "propertyNames": { "enum": ["scheme", "username", "password_env", "password_file"] },
+                  "oneOf": [{ "required": ["password_env"] }, { "required": ["password_file"] }]
+                }
+              },
+              {
+                "if": { "properties": { "scheme": { "enum": ["pve_api_token", "pbs_api_token"] } }, "required": ["scheme"] },
+                "then": {
+                  "required": ["token_id"],
+                  "propertyNames": { "enum": ["scheme", "token_id", "secret_env", "secret_file"] },
+                  "oneOf": [{ "required": ["secret_env"] }, { "required": ["secret_file"] }]
+                }
+              }
+            ]
           }
         },
         "allOf": [
@@ -190,7 +259,8 @@
             "then": {
               "anyOf": [
                 { "required": ["token_env"] },
-                { "required": ["token_file"] }
+                { "required": ["token_file"] },
+                { "required": ["auth"] }
               ]
             }
           },
@@ -208,6 +278,18 @@
                 { "required": ["token_file"] }
               ]
             }
+          },
+          {
+            "not": { "required": ["auth", "token_env"] },
+            "description": "Do not set auth together with token_env. Use one method."
+          },
+          {
+            "not": { "required": ["auth", "token_file"] },
+            "description": "Do not set auth together with token_file. Use one method."
+          },
+          {
+            "not": { "required": ["auth", "token_header"] },
+            "description": "Do not set auth together with token_header. Use one method."
           }
         ]
       }

@@ -81,7 +81,8 @@ DNS, or fixed IP addresses.
 
 The server and the operator use these controls for secrets:
 
-- The server gets tokens from `token_env` or a regular `token_file`.
+- The server gets tokens from `token_env` or a regular `token_file`. An `auth`
+  block uses the same two reference types for each secret.
 - On Unix, the binary does not accept token files with access for a group or other
   users. Use mode `0600`.
 - The binary does not accept a symbolic link as `token_file`.

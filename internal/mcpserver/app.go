@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"strings"
 	"sync"
 	"time"
 
@@ -83,23 +82,21 @@ func NewApp(cfg *config.Config, log *slog.Logger, aud *audit.Logger) (*App, erro
 	if aud == nil {
 		aud = audit.New(os.Stderr)
 	}
-	tokens := make(map[string]string, len(cfg.Sources))
-	rules := make([]redaction.Rule, 0, len(cfg.Redact)+len(cfg.Sources))
+	// Resolve every credential before a client exists, so a bad environment or
+	// file reference stops startup and no upstream request can occur.
+	headersBySource := make(map[string]map[string]string, len(cfg.Sources))
+	rules := make([]redaction.Rule, 0, len(cfg.Redact)+2*len(cfg.Sources))
 	for name, src := range cfg.Sources {
-		token, err := config.ResolveToken(src)
+		headers, secrets, err := config.SourceAuth(src)
 		if err != nil {
-			return nil, fmt.Errorf("source %s token: %w", name, err)
+			return nil, fmt.Errorf("source %s auth: %w", name, err)
 		}
-		if src.Kind == "healthchecks" && token == "" {
+		if src.Kind == "healthchecks" && len(secrets) == 0 {
 			return nil, fmt.Errorf("source %s: healthchecks token required", name)
 		}
-		tokens[name] = token
-		if token != "" {
-			rules = append(rules, redaction.Rule{Exact: token})
-			if scheme, value, ok := strings.Cut(token, " "); ok &&
-				(strings.EqualFold(scheme, "bearer") || strings.EqualFold(scheme, "basic")) {
-				rules = append(rules, redaction.Rule{Exact: strings.TrimSpace(value)})
-			}
+		headersBySource[name] = headers
+		for _, secret := range secrets {
+			rules = append(rules, redaction.Rule{Exact: secret})
 		}
 	}
 	for _, r := range cfg.Redact {
@@ -172,7 +169,7 @@ func NewApp(cfg *config.Config, log *slog.Logger, aud *audit.Logger) (*App, erro
 		if err := client.SetSourceLimits(name, src.HTTPLimits()); err != nil {
 			return nil, fmt.Errorf("source %s limits: %w", name, err)
 		}
-		headers := config.AuthHeaders(src, tokens[name])
+		headers := headersBySource[name]
 		switch src.Kind {
 		case "gatus":
 			app.gatus[name] = &gatus.Client{HTTP: client, DestName: name, Headers: headers, Redact: eng}

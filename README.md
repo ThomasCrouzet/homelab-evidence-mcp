@@ -222,7 +222,8 @@ cannot verify the binary.
 2. On Unix, restrict configuration access with `chmod 600 /path/config.yaml`.
 3. On Windows, set a user-only ACL. The binary does not inspect Windows ACLs.
 4. Set source URLs and service bindings for your environment.
-5. Supply tokens through `token_env` or an owner-only `token_file`.
+5. Supply tokens through `token_env` or an owner-only `token_file`. For another
+   scheme, use an `auth` block. See [authentication](docs/authentication.md).
 6. For Healthchecks, supply a read-only API key.
 7. Validate the configuration:
 
@@ -270,12 +271,12 @@ outcomes. Available data depends on your bindings and source availability.
 `--config` selects one YAML file loaded at startup.
 The parser rejects unknown keys and multiple YAML documents.
 Tokens come from the environment or files; `.env` files are not loaded.
-Set only one of `token_env` and `token_file` per source.
+Set only one of `token_env`, `token_file`, and `auth` per source.
 
 - **Registry:** `version` must be `1`. `sources` requires at least one entry.
   Each source requires `kind` and `base_url`, without defaults.
   `services` defaults to an empty registry.
-- **Credentials:** Healthchecks requires `token_env` or `token_file`.
+- **Credentials:** Healthchecks requires `token_env`, `token_file`, or `auth`.
   Other sources use them when authentication is needed. Neither has a default.
   `token_header` defaults to `X-Api-Key` for Healthchecks and `Authorization`
   for other sources.

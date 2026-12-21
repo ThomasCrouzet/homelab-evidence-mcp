@@ -151,6 +151,9 @@ type Source struct {
 	TokenEnv     string
 	TokenFile    string
 	TokenHeader  string // optional. Use X-Api-Key for Healthchecks and Authorization for other sources.
+	// Auth holds the optional declarative authentication block. It replaces
+	// the token fields.
+	Auth *AuthConfig
 	// Headers contains only static headers without secrets.
 	Headers map[string]string
 }
@@ -286,6 +289,7 @@ type fileSource struct {
 	MaxRequestsPerMinute  int               `yaml:"max_requests_per_minute"`
 	MaxConcurrentRequests int               `yaml:"max_concurrent_requests"`
 	Retry                 *fileRetry        `yaml:"retry"`
+	Auth                  yaml.Node         `yaml:"auth"`
 }
 
 type fileService struct {
@@ -377,7 +381,8 @@ var (
 	healthcheckKeyRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,256}$`)
 	dockerVersionRe  = regexp.MustCompile(`^[0-9]+\.[0-9]+$`)
 	dockerPathRe     = regexp.MustCompile(`(^|/)v[0-9]+\.[0-9]+$`)
-	yamlScalarRe     = regexp.MustCompile(`!![[:alnum:]_-]+\s+('[^']*'|"[^"]*")`)
+	yamlScalarRe     = regexp.MustCompile("(?s)!\\S*\\s+('[^']*'|\"[^\"]*\"|`.*?` into)")
+	yamlAnchorRe     = regexp.MustCompile(`(?s)unknown anchor '.*' referenced`)
 )
 
 // LoadFile reads and validates a YAML file.
@@ -791,10 +796,10 @@ func parseSource(name string, fs fileSource) (Source, ValidationErrors) {
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			errs = append(errs, ValidationError{"sources." + name + ".base_url", "must be absolute http(s) URL with host"})
 		} else if u.User != nil {
-			errs = append(errs, ValidationError{"sources." + name + ".base_url", "userinfo is not allowed. Use token_env or token_file"})
+			errs = append(errs, ValidationError{"sources." + name + ".base_url", "userinfo is not allowed. Use token_env, token_file, or an auth block"})
 		}
 		if u != nil && u.RawQuery != "" {
-			errs = append(errs, ValidationError{"sources." + name + ".base_url", "query strings are not allowed. Use headers or token_env/token_file"})
+			errs = append(errs, ValidationError{"sources." + name + ".base_url", "query strings are not allowed. Use headers, token_env/token_file, or an auth block"})
 		}
 		if u != nil && u.Fragment != "" {
 			errs = append(errs, ValidationError{"sources." + name + ".base_url", "fragments are not allowed"})
@@ -835,8 +840,8 @@ func parseSource(name string, fs fileSource) (Source, ValidationErrors) {
 	if len([]rune(tokenFile)) > 4096 || hasControl(tokenFile) {
 		errs = append(errs, ValidationError{"sources." + name + ".token_file", "must be a valid path of at most 4096 characters"})
 	}
-	if kind == "healthchecks" && fs.TokenEnv == "" && tokenFile == "" {
-		errs = append(errs, ValidationError{"sources." + name, "healthchecks requires token_env or token_file"})
+	if kind == "healthchecks" && fs.TokenEnv == "" && tokenFile == "" && fs.Auth.IsZero() {
+		errs = append(errs, ValidationError{"sources." + name, "healthchecks requires token_env, token_file, or an auth block"})
 	}
 	perMinute := fs.MaxRequestsPerMinute
 	switch {
@@ -936,6 +941,8 @@ func parseSource(name string, fs fileSource) (Source, ValidationErrors) {
 			})
 		}
 	}
+	authCfg, authErrs := parseAuthSource(name, fs)
+	errs = append(errs, authErrs...)
 	if len(errs) > 0 {
 		return Source{}, errs
 	}
@@ -952,6 +959,7 @@ func parseSource(name string, fs fileSource) (Source, ValidationErrors) {
 		TokenFile:             tokenFile,
 		TokenHeader:           th,
 		Headers:               fs.Headers,
+		Auth:                  authCfg,
 	}, nil
 }
 
@@ -1412,6 +1420,7 @@ func isReservedHeaderName(name string) bool {
 func sanitizeYAMLErr(err error) string {
 	msg := err.Error()
 	msg = yamlScalarRe.ReplaceAllString(msg, "!!value [REDACTED]")
+	msg = yamlAnchorRe.ReplaceAllString(msg, "unknown anchor [REDACTED]")
 	if eng, buildErr := redaction.New(nil); buildErr == nil {
 		msg, _ = eng.Apply(msg)
 	}
