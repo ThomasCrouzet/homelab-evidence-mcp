@@ -95,7 +95,7 @@ make build
   repository.` The runner refuses in-tree paths. Point the variable at a
   directory such as `/var/tmp/hem-e2e`.
 - `make lint` stops with `Install golangci-lint 2.15.0`. The binary is absent
-  from `PATH`. Install that version. The target pins `GOTOOLCHAIN=go1.26.11`.
+  from `PATH`. Install that version. The target pins `GOTOOLCHAIN=go1.26.12`.
   Override `LINT_GOTOOLCHAIN` only if a compatible toolchain is necessary.
 - `--validate` rejects unknown YAML keys and a `base_url` with a query or
   fragment. The parser is strict. Correct the config. Do not relax the check.

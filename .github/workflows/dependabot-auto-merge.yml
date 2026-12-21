@@ -1,7 +1,13 @@
 name: Dependabot auto-merge
 
+# GitHub blocks pull_request_target on public repositories by default, and
+# each blocked run ends in startup_failure. A Dependabot pull_request run gets
+# the job permissions below. Other pull requests skip the job.
+# A pull_request run uses the workflow file of the pull request, and
+# dependabot/fetch-metadata runs with the write token. The job skips updates of
+# that action; .github/dependabot.yml keeps them out of the grouped update.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize, ready_for_review]
 
 permissions: {}
@@ -16,6 +22,7 @@ jobs:
       github.event.pull_request.user.login == 'dependabot[bot]' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       startsWith(github.event.pull_request.head.ref, 'dependabot/') &&
+      !contains(github.event.pull_request.head.ref, 'dependabot/fetch-metadata') &&
       github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -95,8 +102,8 @@ jobs:
         run: |
           set -euo pipefail
           base_encoded="$(jq -rn --arg value "$BASE_REF" '$value | @uri')"
-          repository_json="$(python3 "$JOB_TEMP/github_api.py" GET "/repos/$REPOSITORY")"
-          test "$(jq -r '.allow_auto_merge' <<<"$repository_json")" = "true"
+          repository="$(python3 "$JOB_TEMP/github_api.py" GET "/repos/$REPOSITORY")"
+          test "$(jq -r '.allow_auto_merge' <<<"$repository")" = "true"
 
           rules_file="$JOB_TEMP/rules.json"
           python3 "$JOB_TEMP/github_api.py" GET \
@@ -122,11 +129,56 @@ jobs:
         with:
           github-token: ${{ github.token }}
 
+      - name: Classify the update
+        # A 0.x minor update may break the API, and a pre-release may change
+        # without notice. Both keep a human decision. A patch update keeps the
+        # API. A GitHub expression cannot compare a version, so this step
+        # decides and both later steps read its output.
+        id: update_class
+        shell: bash
+        env:
+          NEW_VERSION: ${{ steps.metadata.outputs.new-version }}
+          PREVIOUS_VERSION: ${{ steps.metadata.outputs.previous-version }}
+          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+        run: |
+          set -euo pipefail
+          previous="${PREVIOUS_VERSION#[vV]}"
+          new="${NEW_VERSION#[vV]}"
+          auto_merge=false
+          stable() {
+            case "$1" in
+              ''|0.*|*-*) return 1 ;;
+            esac
+            return 0
+          }
+          pre_release() {
+            case "$1" in
+              *-*) return 0 ;;
+            esac
+            return 1
+          }
+          case "$UPDATE_TYPE" in
+            version-update:semver-patch)
+              # Dependabot labels a beta-to-beta bump as a patch, so the patch
+              # rule needs the pre-release test the minor rule already holds.
+              # An empty version stays automatic: a pinned action has none.
+              if ! pre_release "$previous" && ! pre_release "$new"; then
+                auto_merge=true
+              fi
+              ;;
+            version-update:semver-minor)
+              if stable "$previous" && stable "$new"; then
+                auto_merge=true
+              fi
+              ;;
+          esac
+          echo "auto_merge=$auto_merge" >>"$GITHUB_OUTPUT"
+          echo "update $UPDATE_TYPE $previous -> $new: auto-merge $auto_merge"
+
       - name: Approve configured routine updates
         if: >-
           vars.DEPENDABOT_AUTO_APPROVE == 'true' &&
-          (steps.metadata.outputs.update-type == 'version-update:semver-patch' ||
-          steps.metadata.outputs.update-type == 'version-update:semver-minor')
+          steps.update_class.outputs.auto_merge == 'true'
         shell: bash
         env:
           TOKEN: ${{ github.token }}
@@ -136,10 +188,8 @@ jobs:
             "/repos/$REPOSITORY/pulls/$PR_NUMBER/reviews" \
             "$JOB_TEMP/approval.json" >/dev/null
 
-      - name: Enable auto-merge for patch and minor updates
-        if: >-
-          steps.metadata.outputs.update-type == 'version-update:semver-patch' ||
-          steps.metadata.outputs.update-type == 'version-update:semver-minor'
+      - name: Enable auto-merge for an accepted update
+        if: steps.update_class.outputs.auto_merge == 'true'
         shell: bash
         env:
           TOKEN: ${{ github.token }}
