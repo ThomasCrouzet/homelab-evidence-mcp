@@ -59,6 +59,11 @@ status `timeout` and reason `source_concurrency_limited`. The rejected request
 sent nothing upstream. A read that gets a slot late and then runs out of time
 reports reason `timeout`.
 
+A `failed_crons` call without a service can start 32 Healthchecks history
+requests on one source. If the source is slow, the last requests wait in the
+queue and can report a timeout. Increase `max_concurrent_requests` for this
+source, or increase `limits.per_source_timeout`.
+
 Each source instance owns its own queue. A saturated source does not hold a slot
 that another source needs.
 
