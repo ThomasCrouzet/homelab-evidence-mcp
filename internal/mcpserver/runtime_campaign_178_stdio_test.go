@@ -107,8 +107,9 @@ services:
 	}
 }
 
-// This test detects a shared inventory that exceeds the per-source in-flight
-// limit while other tools collect other sources at the same time.
+// This test detects a source that exceeds its in-flight limit in the
+// executable. Six concurrent calls read one shared Loki source with a limit of
+// two, while the same calls and failed_crons read other sources.
 func TestStdioConcurrentCallsBoundEachSource(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
@@ -143,6 +144,8 @@ func TestStdioConcurrentCallsBoundEachSource(t *testing.T) {
 			return
 		}
 		switch {
+		case source == "loki":
+			_, _ = w.Write([]byte(emptyLokiResult))
 		case strings.HasPrefix(r.URL.Path, "/hc-"):
 			_, _ = w.Write([]byte(runtimeChecksPayload(`"status":"down","grace":60,"last_ping":"` +
 				time.Now().UTC().Add(-time.Minute).Format(time.RFC3339) + `"`)))
@@ -160,13 +163,15 @@ func TestStdioConcurrentCallsBoundEachSource(t *testing.T) {
 	var config strings.Builder
 	config.WriteString(`version: 1
 limits:
-  per_source_timeout: 2s
+  per_source_timeout: 10s
   total_timeout: 20s
   max_cron_window: 24h
   max_concurrent_tools: 8
+  max_concurrent_source_requests: 2
   source_cache_ttl: 0s
 sources:
 `)
+	fmt.Fprintf(&config, "  loki:\n    kind: loki\n    base_url: %s/loki\n", server.URL)
 	for index := 1; index <= gatusSources; index++ {
 		fmt.Fprintf(&config, `  gatus-%d:
     kind: gatus
@@ -185,7 +190,8 @@ sources:
 		fmt.Fprintf(&config, `  - id: gatus-svc-%d
     sources:
       gatus: { source: gatus-%d, endpoint_key: runtime }
-`, index, index)
+      loki: { source: loki, selector: '{app="svc-%d"}' }
+`, index, index, index)
 	}
 	for index := 1; index <= healthchecksSources; index++ {
 		fmt.Fprintf(&config, `  - id: hc-svc-%d
@@ -199,7 +205,7 @@ sources:
 
 	var wg sync.WaitGroup
 	errs := make(chan error, gatusSources+1)
-	// Concurrent incident_context calls collect one Gatus source each.
+	// Concurrent incident_context calls read one Gatus source each and Loki.
 	for index := 1; index <= gatusSources; index++ {
 		wg.Add(1)
 		go func(serviceIndex int) {
@@ -245,12 +251,12 @@ sources:
 	peakMu.Lock()
 	defer peakMu.Unlock()
 	for source, peak := range peaks {
-		if peak > 4 {
-			t.Fatalf("source %s saw %d concurrent upstream requests, want at most 4", source, peak)
+		if peak > 2 {
+			t.Fatalf("source %s saw %d concurrent upstream requests, want at most 2", source, peak)
 		}
 	}
-	if len(peaks) < gatusSources+healthchecksSources {
-		t.Fatalf("only %d sources served a request, want %d", len(peaks), gatusSources+healthchecksSources)
+	if len(peaks) != gatusSources+healthchecksSources+1 {
+		t.Fatalf("%d sources served a request, want %d", len(peaks), gatusSources+healthchecksSources+1)
 	}
 	if requests.Load() < gatusSources+healthchecksSources {
 		t.Fatalf("only %d source requests were made", requests.Load())
