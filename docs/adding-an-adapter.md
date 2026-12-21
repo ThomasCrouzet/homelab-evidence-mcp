@@ -41,7 +41,8 @@ The examples use the kind `prom`.
    ```
 
    Use lower-case letters, digits, and underscores. Set `Source` of each
-   evidence item to this constant. Send each request through the
+   evidence item to this constant, and set the attributes in
+   [Event time](#event-time). Send each request through the
    `httpx.LockedClient` that the server supplies.
 
 2. Create `internal/config/binding_prom.go`. Add these items:
@@ -125,6 +126,19 @@ these three errors.
 The server applies the `auth` block, the request limits, and the `retry` block
 to each kind. An adapter does not read a secret, and it does not repeat a
 request. See `docs/authentication.md` and `docs/source-limits.md`.
+
+## Event time
+
+The server derives `observed_at_quality` and `order_confidence` from the item
+attributes. State the origin of `ObservedAt` in these attributes:
+
+- Set `source_time_known` to `true` when the source supplied the event time.
+  Without this attribute, the item reports `collection_derived`.
+- Also set `source_zone_known` to `false` when the source time has no zone.
+- For a kind with `ToolFailedCrons`, set `current` to `true` for a snapshot and
+  to `false` for a past transition. `time_basis` uses this attribute.
+
+See [timestamp quality](evidence-model.md#timestamp-quality).
 
 ## Limits
 

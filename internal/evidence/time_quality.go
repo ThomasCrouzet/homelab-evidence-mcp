@@ -45,11 +45,13 @@ const TimeUncertaintyUnbounded int64 = -1
 //
 // Only positive evidence of a source time gives an exact quality:
 //   - Loki and ntfy drop a record without a source time.
-//   - Gatus states in attributes if the item has a source time and a zone.
+//   - Gatus and each new kind state in attributes if the item has a source time
+//     (source_time_known) and a zone (source_zone_known).
 //   - A Healthchecks transition carries the source time. A snapshot reports the
 //     read time. last_ping does not bound the state change, because a check can
 //     stay up or down through many pings.
-//   - Docker, Beszel, and any other source report the read time.
+//   - Docker, Beszel, and an item without source_time_known report the read
+//     time.
 func ItemTimeQuality(item Item) (TimeQuality, int64) {
 	if item.ObservedAt.IsZero() {
 		return TimeQualityMissing, TimeUncertaintyUnbounded
@@ -57,15 +59,15 @@ func ItemTimeQuality(item Item) (TimeQuality, int64) {
 	switch item.Source {
 	case SourceLoki, SourceNtfy:
 		return TimeQualityExact, 0
-	case SourceGatus:
+	case SourceHealthchecks:
+		if current, ok := item.Attributes["current"].(bool); ok && !current {
+			return TimeQualityExact, 0
+		}
+	default:
 		if known, ok := item.Attributes["source_time_known"].(bool); ok && known {
 			if zone, ok := item.Attributes["source_zone_known"].(bool); ok && !zone {
 				return TimeQualityLowConfidence, zoneUncertaintySeconds
 			}
-			return TimeQualityExact, 0
-		}
-	case SourceHealthchecks:
-		if current, ok := item.Attributes["current"].(bool); ok && !current {
 			return TimeQualityExact, 0
 		}
 	}

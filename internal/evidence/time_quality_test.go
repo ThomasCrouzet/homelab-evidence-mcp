@@ -66,6 +66,19 @@ func TestItemTimeQuality(t *testing.T) {
 			uncertainty: TimeUncertaintyUnbounded,
 		},
 		{
+			name:    "a new source family states its source time",
+			item:    Item{Source: SourceKind("future-adapter"), Attributes: map[string]any{"source_time_known": true}},
+			quality: TimeQualityExact,
+		},
+		{
+			name: "a new source family states a source time without a zone",
+			item: Item{Source: SourceKind("future-adapter"), Attributes: map[string]any{
+				"source_time_known": true, "source_zone_known": false,
+			}},
+			quality:     TimeQualityLowConfidence,
+			uncertainty: 14 * 60 * 60,
+		},
+		{
 			name:        "docker observed at is the read time",
 			item:        Item{Source: SourceDocker},
 			quality:     TimeQualityCollectionDerived,

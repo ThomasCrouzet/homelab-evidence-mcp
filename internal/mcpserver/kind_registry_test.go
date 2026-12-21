@@ -49,7 +49,8 @@ func synthKind() registry.Kind {
 			now := time.Now().UTC()
 			return []evidence.Item{{ID: evidence.NewOpaqueID("ev"), ServiceID: serviceID, Source: "synth", SourceID: "s",
 				Kind: evidence.KindMetricSample, ObservedAt: now, RetrievedAt: now, Severity: evidence.SeverityWarning,
-				Summary: strings.TrimSpace(string(body)), Freshness: evidence.FreshnessLive}}, nil
+				Attributes: map[string]any{"source_time_known": true, "current": false},
+				Summary:    strings.TrimSpace(string(body)), Freshness: evidence.FreshnessLive}}, nil
 		})
 	}
 	return registry.Kind{
@@ -141,7 +142,7 @@ services: []
 	res, out, err = app.toolListServices(ctx, nil, listServicesIn{})
 	wantAll("list_services", call("list_services", res, out, err), `{"loki":false,"healthchecks":true,"synth":true}`, `{"loki":false,"healthchecks":false,"synth":false}`)
 	res, out, err = app.toolServiceStatus(ctx, nil, serviceIDIn{ServiceID: "app"})
-	wantAll("service_status", call("service_status", res, out, err), `"summary":"synth state"`)
+	wantAll("service_status", call("service_status", res, out, err), `"summary":"synth state"`, `"observed_at_quality":"exact"`, `"exact_timestamps":1`)
 	res, out, err = app.toolIncidentContext(ctx, nil, incidentIn{ServiceID: "app", Compact: true})
 	wantAll("incident_context", call("incident_context", res, out, err), `"summary":"synth state"`, "healthchecks=1 synth=1.")
 	res, out, err = app.toolSearchLogs(ctx, nil, searchLogsIn{ServiceID: "app"})
@@ -150,7 +151,7 @@ services: []
 	res, out, err = app.toolFailedCrons(ctx, nil, failedCronsIn{ServiceID: "app"})
 	wantAll("failed_crons", call("failed_crons", res, out, err), `"summary":"synth state"`, `"source":"healthchecks"`)
 	res, out, err = app.toolFailedCrons(ctx, nil, failedCronsIn{})
-	wantAll("failed_crons", call("failed_crons", res, out, err), `"summary":"synth state"`, `"source":"healthchecks"`)
+	wantAll("failed_crons", call("failed_crons", res, out, err), `"summary":"synth state"`, `"source":"healthchecks"`, `"time_basis":"mixed"`)
 	res, _, _ = app.toolSearchLogs(ctx, nil, searchLogsIn{ServiceID: "bare"})
 	raw, _ := json.Marshal(res)
 	wantAll("search_logs error", string(raw), "service bare has no loki or synth binding")

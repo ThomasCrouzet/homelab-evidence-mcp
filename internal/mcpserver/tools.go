@@ -622,9 +622,6 @@ func (a *App) toolFailedCrons(ctx context.Context, _ *mcp.CallToolRequest, in fa
 func failedCronsTimeBasis(items []evidence.Item) string {
 	current, historical := false, false
 	for _, item := range items {
-		if item.Source != evidence.SourceHealthchecks {
-			continue
-		}
 		if value, ok := item.Attributes["current"].(bool); ok {
 			if value {
 				current = true
