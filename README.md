@@ -295,8 +295,8 @@ Set only one of `token_env` and `token_file` per source.
   value and `0` resolve to `8`. Both bounds apply to every source kind and to
   one source instance. A source can override either value with
   `max_requests_per_minute` or `max_concurrent_requests`.
-  `evidence_capabilities` reports the effective global values. The limits count real
-  upstream GET requests only. A warm source cache hit and a coalesced wait
+  `evidence_capabilities` reports the effective global values. The limits count
+  real upstream GET requests only. A warm source cache hit and a coalesced wait
   send no request and consume no slot. See
   [docs/source-limits.md](docs/source-limits.md).
 - **Source retries:** a source `retry` block repeats a transient GET failure.
