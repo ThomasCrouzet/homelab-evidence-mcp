@@ -81,6 +81,16 @@ release that the live check used.
   `internal/adapters/upstream/testdata/ntfy/replay-v2.37.2.ndjson`
   Access path: `GET /{topic}/json?poll=1&since=<unix>`
   Gap: no live topic ACL or token-scope check
+- **Alertmanager**:
+  Compatibility: unverified
+  Upstream version: Alertmanager v0.28.1 (OpenAPI v0.35.1)
+  Evidence: documented replay of the four files under
+  `internal/adapters/upstream/testdata/alertmanager/`, with synthetic coverage
+  of a silenced alert, a record whose `endsAt` has passed, and two malformed
+  records
+  Access path: `GET /api/v2/status`, `GET /api/v2/alerts`, `GET /api/v2/silences`
+  Gap: no live check. The API does not return a resolved alert, so no replay can
+  watch a recovery
 
 ## Read-only scopes
 
@@ -99,6 +109,8 @@ the upstream scope:
   read-only PromQL expressions that the operator names in the configuration.
 - Gatus: the status route is read-only. If the deployment uses a token, give it
   read access only.
+- Alertmanager: the v2 routes are read-only. If the deployment uses a token or
+  basic auth, give it read access only.
 
 The server does not refresh, rotate, or create credentials. Provision and rotate
 them outside the server. A restart reads the new value from `token_env` or

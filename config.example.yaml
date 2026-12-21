@@ -128,6 +128,16 @@ sources:
     #   scheme: bearer
     #   token_env: PROMETHEUS_TOKEN
 
+  alertmanager:
+    kind: alertmanager
+    base_url: https://alertmanager.example.internal
+    # The matcher filters are on the service binding. Add credentials only when
+    # the deployment protects the v2 routes.
+    # auth:
+    #   scheme: basic
+    #   username: am-reader
+    #   password_file: /run/secrets/alertmanager_reader_password
+
 # The auth block supports five schemes. Each one maps to one request header:
 #   bearer:        Authorization: Bearer TOKEN
 #   basic:         Authorization: Basic BASE64(USER_NAME:PASSWORD)
@@ -181,6 +191,10 @@ services:
         retention: 720h
         series_limit: 50
         sample_limit: 200
+      alertmanager:
+        source: alertmanager
+        alert_filter: ['alertname=~"Proxy.+"']
+        silence_filter: ['alertname=~"Proxy.+"']
 
   - id: media
     display_name: Media Server

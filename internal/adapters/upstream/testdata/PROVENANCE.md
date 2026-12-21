@@ -60,6 +60,18 @@ Verification levels:
   Level: documented-replay. Covers a scalar result.
 - `prometheus/query-empty-v3.17.0.json`: Prometheus v3.17.0 HTTP API.
   Level: documented-replay. Covers an empty instant vector.
+- `alertmanager/alerts-v0.35.1.json`: Alertmanager v0.28.1 OpenAPI v0.35.1 alerts
+  route. Level: documented-replay. Covers an active alert, a silenced alert, and
+  a record whose `endsAt` has passed.
+- `alertmanager/silences-v0.35.1.json`: Alertmanager v0.28.1 OpenAPI v0.35.1
+  silences route. Level: documented-replay. Covers an active and an expired
+  silence with matchers.
+- `alertmanager/status-v0.35.1.json`: Alertmanager v0.28.1 OpenAPI v0.35.1 status
+  route. Level: documented-replay. Covers the cluster state and a running
+  configuration that the adapter must not keep.
+- `alertmanager/alerts-malformed-v0.35.1.json`: Alertmanager v0.28.1 OpenAPI
+  v0.35.1 alerts route. Level: synthetic-contract. Covers one valid record, one
+  record with a wrong label type, and one record without a fingerprint.
 
 ## Upstream references
 
@@ -73,6 +85,8 @@ Verification levels:
   <https://docs.ntfy.sh/subscribe/api/>
 - Prometheus: <https://github.com/prometheus/prometheus/blob/v3.17.0/docs/querying/api.md>
   and <https://github.com/prometheus/prometheus/releases/tag/v3.17.0>
+- Alertmanager: <https://github.com/prometheus/alertmanager/releases/tag/v0.28.1>
+  and <https://github.com/prometheus/alertmanager/blob/v0.28.1/api/v2/openapi.yaml>
 
 ## Review
 

@@ -67,6 +67,9 @@ sources:
   ntfy:
     kind: ntfy
     base_url: https://ntfy.example.internal
+  alertmanager:
+    kind: alertmanager
+    base_url: https://alertmanager.example.internal
 services:
   - id: media
     display_name: Media
@@ -77,6 +80,10 @@ services:
       healthchecks: { source: healthchecks, check_tags: [media] }
       beszel: { source: beszel, system_name: media-host }
       ntfy: { source: ntfy, topic: media-alerts }
+      alertmanager:
+        source: alertmanager
+        alert_filter: ['alertname="ServiceDown"']
+        silence_filter: ['alertname="ServiceDown"']
 ```
 
 On Unix, store the configuration file in a directory that is not in the

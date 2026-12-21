@@ -1,0 +1,42 @@
+[
+  {
+    "labels": {
+      "alertname": "ServiceDown",
+      "instance": "db1.example.internal"
+    },
+    "startsAt": "2026-10-20T10:05:00Z",
+    "endsAt": "0001-01-01T00:00:00Z",
+    "fingerprint": "0a1b2c3d4e5f6071",
+    "status": {
+      "state": "active",
+      "silencedBy": [],
+      "inhibitedBy": [],
+      "mutedBy": []
+    }
+  },
+  {
+    "labels": {
+      "alertname": 42
+    },
+    "startsAt": "2026-10-20T10:06:00Z",
+    "fingerprint": "1122334455667788",
+    "status": {
+      "state": "active",
+      "silencedBy": [],
+      "inhibitedBy": [],
+      "mutedBy": []
+    }
+  },
+  {
+    "labels": {
+      "alertname": "NoIdentity"
+    },
+    "startsAt": "2026-10-20T10:07:00Z",
+    "status": {
+      "state": "active",
+      "silencedBy": [],
+      "inhibitedBy": [],
+      "mutedBy": []
+    }
+  }
+]

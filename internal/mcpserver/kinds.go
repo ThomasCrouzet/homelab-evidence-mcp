@@ -18,6 +18,7 @@ func builtinKinds() []registry.Kind {
 		beszelKind(),
 		ntfyKind(),
 		prometheusKind(),
+		alertmanagerKind(),
 	}
 }
 

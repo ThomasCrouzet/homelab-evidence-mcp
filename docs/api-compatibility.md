@@ -1,7 +1,7 @@
 # API compatibility
 
 Project support covers the data structures in local `httptest` fixtures.
-The executable E2E suite connects the real stdio binary to all six adapters.
+The executable E2E suite connects the real stdio binary to all seven adapters.
 It uses local fixtures and does not contact live upstream services.
 Other versions can be compatible without project support.
 
@@ -325,3 +325,42 @@ cannot carry a query, a matcher, a step, or a URL.
 - Alert labels and the `summary` annotation pass redaction and truncation
   before they reach the item attributes.
 - A window longer than the configured `retention` sets `retention_limited`.
+
+## Alertmanager
+
+The Alertmanager adapter has this behavior:
+
+- The adapter sends `GET /api/v2/status`, then `GET /api/v2/alerts` and
+  `GET /api/v2/silences`. Both reads use the same three routes. The client
+  rejects a redirect and cannot change the method.
+- The status route proves that the instance serves API v2. A failed status route
+  fails the whole read, so a v1 instance cannot look like an instance without
+  alerts. The adapter keeps only `cluster.status` and discards the running
+  configuration.
+- The matcher filters of both routes come from the configuration. A tool
+  argument cannot add or change a query value.
+- An alert maps to `alert_state` with `attributes.state` equal to `active`,
+  `suppressed`, or `unprocessed`. A value outside that set maps to `unknown`.
+- A silenced or inhibited alert is still an active alert. It keeps
+  `state: suppressed`, stays evidence, and keeps a severity above `info`. The
+  adapter reports `attributes.silenced_by_count` and
+  `attributes.inhibited_by_count`, so a covered alert is never shown as firing
+  and is never shown as resolved.
+- Silence identifiers become keyed opaque identifiers. An alert points at the
+  same key as its silence, and the evidence never shows the upstream identifier.
+  The list is bound to eight entries and `attributes.silenced_by_count` stays
+  exact.
+- Only the `alertname` label value enters the evidence. Every other label value
+  and name stays out, and `attributes.labels_dropped` counts them. Annotations,
+  receivers, the generator URL, the silence comment, and the creator stay out.
+- A record whose `endsAt` is earlier than the read is not firing. It keeps
+  `attributes.ends_at_passed: true`, the severity is `unknown`, and the adapter
+  does not claim that the alert resolved.
+- The API does not return a resolved alert. An absent alert is not a resolved
+  alert. Every windowed read reports `complete: false` with
+  `retention_limited`, because no read can prove that an alert did not fire.
+- A record without a `fingerprint` has no stable identity and is discarded and
+  counted. A record without a usable `source_time` is kept with the read time
+  and counted in `unknown_time_records`.
+- The snapshot read keeps every record that the routes return. Only the local
+  item and body bounds truncate it, and both stay visible.

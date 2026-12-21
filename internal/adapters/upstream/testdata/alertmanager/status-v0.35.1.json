@@ -1,0 +1,18 @@
+{
+  "cluster": {
+    "status": "ready",
+    "peers": []
+  },
+  "config": {
+    "original": "global:\n  resolve_timeout: 5m\nroute:\n  receiver: default\nreceivers:\n  - name: default\n"
+  },
+  "uptime": "2026-10-19T22:00:00Z",
+  "versionInfo": {
+    "version": "0.28.1",
+    "revision": "3f4b6a2",
+    "branch": "HEAD",
+    "buildUser": "root@buildhost",
+    "buildDate": "20260901-10:00:00",
+    "goVersion": "go1.25.0"
+  }
+}
