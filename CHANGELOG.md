@@ -44,6 +44,8 @@ This file records project changes. Its format uses
 - Replace the limit of eight concurrent source collections for the complete
   server with limits for each source. A saturated source no longer delays other
   sources.
+- Name the `auth` block in the configuration errors for a missing Healthchecks
+  token and for a `base_url` with userinfo or a query.
 - Mark a Gatus result time without a zone with `source_zone_known: false`.
 - Separate build, fixture, and live verification in the platform matrix. The
   tests fail when these pages stay behind a tagged release.
