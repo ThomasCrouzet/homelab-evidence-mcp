@@ -2,7 +2,7 @@
 
 `--doctor` runs bounded, read-only source diagnostics without starting an MCP
 session. It reuses the locked HTTP client, adapter request paths, per-source
-timeouts, and the source concurrency limit.
+timeouts, and the per-source rate and concurrency limits.
 
 ## Syntax
 
@@ -98,9 +98,14 @@ HTTP 401 or 403, and a timeout remain failures.
 ## Deadlines
 
 `--doctor` uses the configured `limits.per_source_timeout` for each adapter call
-and the configured source concurrency limit. The total doctor deadline is
+and the configured per-source limits. The total doctor deadline is
 `limits.total_timeout`, with a 30-second minimum. A source that reaches its
 deadline reports `timeout`.
+
+The doctor sends one request for each different Loki selector and ntfy topic. A
+source with more of them than its `max_requests_per_minute` reports
+`request_budget_exceeded`. Increase the limit of that source to check every
+binding in one run.
 
 ## Exit codes
 

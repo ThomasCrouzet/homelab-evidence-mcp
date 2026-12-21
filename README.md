@@ -125,7 +125,8 @@ successful `structuredContent`. Its `reason` comes from this closed set:
 
 A failed single-source `search_logs` request reports the source coverage code
 from the evidence model instead. Examples are `upstream_error`,
-`authentication_failed`, and `request_budget_exceeded`.
+`authentication_failed`, `request_budget_exceeded`,
+`source_concurrency_limited`, and `retry_exhausted`.
 
 `service_status` marks Loki and ntfy as `skipped`.
 It collects Gatus, Docker, Healthchecks, and Beszel snapshots.
@@ -291,10 +292,10 @@ Set only one of `token_env` and `token_file` per source.
 - **Source limits:** `limits.max_source_requests_per_minute` accepts `1`
   through `1000`; a missing value and `0` resolve to `100`.
   `limits.max_concurrent_source_requests` accepts `1` through `64`; a missing
-  value and `0` resolve to `4`. Both bounds apply to every source kind and to
+  value and `0` resolve to `8`. Both bounds apply to every source kind and to
   one source instance. A source can override either value with
   `max_requests_per_minute` or `max_concurrent_requests`.
-  `evidence_capabilities` reports the effective values. The limits count real
+  `evidence_capabilities` reports the effective global values. The limits count real
   upstream GET requests only. A warm source cache hit and a coalesced wait
   send no request and consume no slot. See
   [docs/source-limits.md](docs/source-limits.md).

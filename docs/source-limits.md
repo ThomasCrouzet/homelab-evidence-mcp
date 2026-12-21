@@ -7,9 +7,9 @@ file. No tool argument can change them.
 ## Scope
 
 A source instance is one configuration entry under `sources`. Two entries that
-share a `base_url` are two source instances. One instance with two sets of
-credentials keeps one independent window and one independent in-flight counter
-for each credential set.
+share a `base_url` are two source instances, and each one has its own limits.
+The device then receives the sum of both limits. A source instance has one
+budget for all its requests, whatever headers they carry.
 
 These limits apply to every source kind: gatus, healthchecks, docker, loki,
 beszel, and ntfy.
@@ -31,7 +31,13 @@ A source can set `max_requests_per_minute` to override the global value. A
 missing value and `0` inherit the global value.
 
 A request that reaches the limit sends nothing upstream. The read reports the
-source outcome with status `error` and reason `request_budget_exceeded`.
+source outcome with status `error` and reason `request_budget_exceeded`. The
+request does not wait, because a slot can take a full minute to become free.
+
+Before this limit applied to every source kind, only Healthchecks used it. A
+source with more than 100 different requests in one minute now needs a higher
+`max_requests_per_minute`. An example is a doctor run on more than 100 Loki
+selectors of one source.
 
 ## Concurrency
 
@@ -40,16 +46,18 @@ requests of one source instance.
 
 | Value | Result |
 | --- | --- |
-| missing or `0` | effective limit 4 |
+| missing or `0` | effective limit 8 |
 | 1 to 64 | that limit |
 | negative or above 64 | validation fails |
 
 A source can set `max_concurrent_requests` to override the global value.
 
-A caller that finds every slot busy waits for a slot. The wait ends when a slot
-frees or when the caller deadline ends. A caller that runs out of time reports
-status `timeout` and reason `source_concurrency_limited`. The request sent
-nothing upstream.
+A caller that finds every slot busy waits for a slot. The wait is part of
+`limits.per_source_timeout`. A low limit on a slow source can thus cause
+timeouts when many reads run at the same time. A caller that runs out of time reports
+status `timeout` and reason `source_concurrency_limited`. The rejected request
+sent nothing upstream. A read that gets a slot late and then runs out of time
+reports reason `timeout`.
 
 Each source instance owns its own queue. A saturated source does not hold a slot
 that another source needs.
@@ -86,29 +94,37 @@ sources:
 `max_delay` must be at least `base_delay`, and `total_timeout` must be at least
 `base_delay`.
 
+`total_timeout` starts with the first attempt. It bounds the waits and the
+repeated attempts. The first attempt can use the full source deadline.
+`limits.per_source_timeout` always bounds the complete read.
+
 The client repeats a GET request only in these cases:
 
-- a transient network failure, such as a timeout, a reset connection, or an
-  early end of the response
+- a transient network failure: a connection timeout, a failed connection, a
+  reset connection, or an early end of the response
 - status 408, 429, 500, 502, 503, or 504
 
 The client does not repeat status 400, 401, 403, 404, 405, 422, or any other
-permanent response. The client does not repeat a canceled context or a caller
-deadline.
+permanent response. It does not repeat a certificate failure, a redirect, or an
+address that `allowed_cidrs` rejects. It does not repeat a canceled read or a
+read that reached the source deadline.
 
 The wait before attempt N+1 doubles from `base_delay` and stops at `max_delay`.
 The client applies jitter in the range from half the step to the whole step. A
-`Retry-After` header raises the wait up to `max_delay`. A wait that would pass
-`total_timeout` ends the retries.
+`Retry-After` header, in seconds or as an HTTP date, raises the wait up to
+`max_delay`. The client ignores a negative or malformed value. A wait that
+would pass `total_timeout` ends the retries.
 
 Every attempt counts toward the source rate and in-flight limits. A retry
 therefore cannot exceed the source budget. A rate rejection during a retry
-reports reason `request_budget_exceeded`.
+reports reason `request_budget_exceeded`. An adapter that can use more than one
+route does not try the next route after the policy ends.
 
 A policy that uses every attempt or the whole time budget with no usable
 response reports status `error` and reason `retry_exhausted`. Items collected
-before the failure stay in the output. The reason states the fact of the
-exhausted policy and does not state a cause.
+by other requests of the same read stay in the output. A Healthchecks history
+read that keeps some items reports status `ok`, reason `retry_exhausted`, and
+`complete: false`. The reason does not state a cause.
 
 ## Reasons
 
@@ -124,13 +140,11 @@ exhausted policy and does not state a cause.
 sentinel:
 
 - `max_source_requests_per_minute`
-- `max_concurrent_sources`
+- `max_concurrent_source_requests`
 
 Each value is the global default that a source inherits. A per-source override
 applies to that source only and does not change the reported value.
 
-## Test seams
-
-The HTTP client takes an injectable clock, a jitter source, and a wait function.
-The test suite supplies fixed values, so no test sleeps and no test depends on
-host load.
+`max_concurrent_sources` keeps its value of 8. It is the maximum number of
+sources that one tool call reads at the same time. It is not configurable and it
+is not a limit for the complete server.

@@ -98,7 +98,7 @@ minute. A source can override the bound with its own
 ## Source concurrency and retries
 
 `limits.max_concurrent_source_requests` accepts `1` through `64`.
-A missing value and `0` both resolve to the effective value `4`.
+A missing value and `0` both resolve to the effective value `8`.
 A source can override the bound with `max_concurrent_requests`.
 
 A source `retry` block enables retries. Retries are disabled when the block is
