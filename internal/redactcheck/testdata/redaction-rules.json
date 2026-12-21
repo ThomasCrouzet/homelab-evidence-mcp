@@ -1,0 +1,4 @@
+[
+  { "regex": "(?i)example-session-[a-z0-9]{6}" },
+  { "exact": "EXAMPLE-LOCAL-TOKEN-VALUE" }
+]

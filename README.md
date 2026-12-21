@@ -125,7 +125,8 @@ successful `structuredContent`. Its `reason` comes from this closed set:
 
 A failed single-source `search_logs` request reports the source coverage code
 from the evidence model instead. Examples are `upstream_error`,
-`authentication_failed`, and `request_budget_exceeded`.
+`authentication_failed`, `request_budget_exceeded`,
+`source_concurrency_limited`, and `retry_exhausted`.
 
 `service_status` marks Loki and ntfy as `skipped`.
 It collects Gatus, Docker, Healthchecks, and Beszel snapshots.
@@ -221,7 +222,8 @@ cannot verify the binary.
 2. On Unix, restrict configuration access with `chmod 600 /path/config.yaml`.
 3. On Windows, set a user-only ACL. The binary does not inspect Windows ACLs.
 4. Set source URLs and service bindings for your environment.
-5. Supply tokens through `token_env` or an owner-only `token_file`.
+5. Supply tokens through `token_env` or an owner-only `token_file`. For another
+   scheme, use an `auth` block. See [authentication](docs/authentication.md).
 6. For Healthchecks, supply a read-only API key.
 7. Validate the configuration:
 
@@ -269,12 +271,12 @@ outcomes. Available data depends on your bindings and source availability.
 `--config` selects one YAML file loaded at startup.
 The parser rejects unknown keys and multiple YAML documents.
 Tokens come from the environment or files; `.env` files are not loaded.
-Set only one of `token_env` and `token_file` per source.
+Set only one of `token_env`, `token_file`, and `auth` per source.
 
 - **Registry:** `version` must be `1`. `sources` requires at least one entry.
   Each source requires `kind` and `base_url`, without defaults.
   `services` defaults to an empty registry.
-- **Credentials:** Healthchecks requires `token_env` or `token_file`.
+- **Credentials:** Healthchecks requires `token_env`, `token_file`, or `auth`.
   Other sources use them when authentication is needed. Neither has a default.
   `token_header` defaults to `X-Api-Key` for Healthchecks and `Authorization`
   for other sources.
@@ -288,12 +290,20 @@ Set only one of `token_env` and `token_file` per source.
   4 MiB.
 - **Timeouts:** `limits.per_source_timeout` defaults to `3s`;
   `limits.total_timeout` defaults to `10s`.
-- **Source rate:** `limits.max_source_requests_per_minute` accepts `1`
-  through `1000`; a missing value and `0` resolve to `100`. Only the
-  Healthchecks adapter enforces this bound, for one source instance over a
-  sliding minute today. `evidence_capabilities` reports the effective value.
-  It counts real upstream GET requests. A warm source cache hit and a
-  coalesced wait send no request and consume no slot.
+- **Source limits:** `limits.max_source_requests_per_minute` accepts `1`
+  through `1000`; a missing value and `0` resolve to `100`.
+  `limits.max_concurrent_source_requests` accepts `1` through `64`; a missing
+  value and `0` resolve to `8`. Both bounds apply to every source kind and to
+  one source instance. A source can override either value with
+  `max_requests_per_minute` or `max_concurrent_requests`.
+  `evidence_capabilities` reports the effective global values. The limits count
+  real upstream GET requests only. A warm source cache hit and a coalesced wait
+  send no request and consume no slot. See
+  [docs/source-limits.md](docs/source-limits.md).
+- **Source retries:** a source `retry` block repeats a transient GET failure.
+  Retries are disabled by default. `max_attempts` accepts `2` through `5`.
+  Every attempt counts toward the source rate and concurrency limits. See
+  [docs/source-limits.md](docs/source-limits.md).
 - **Caches:** `limits.source_cache_ttl` defaults to `15s`; `0` disables the
   source response cache. `limits.source_cache_max_bytes` defaults to 32 MiB.
   Every source response cache in one server process shares this budget. A
@@ -438,10 +448,15 @@ See [Contributing](CONTRIBUTING.md) for the development and test rules.
 - [Configuration example](docs/configuration-example.md),
   [YAML template](config.example.yaml), and [JSON schema](config.schema.json)
 - [MCP clients](docs/mcp-hosts.md) and [incident playbook](docs/playbook.md)
-- [Doctor command](docs/doctor.md) for source diagnostics
+- [Doctor command](docs/doctor.md) for source diagnostics and
+  [redaction test command](docs/redaction-test.md) for an offline rule check
 - [Evidence model](docs/evidence-model.md),
   [tool output schemas](docs/tool-output-schemas.md), and
   [API compatibility](docs/api-compatibility.md)
+- [Verification records](docs/verification-records.md) and the
+  [release checklist](docs/release-checklist.md)
+- [Transport-blocked sources](docs/transport-blocked-sources.md) for Pi-hole v6
+  and TrueNAS
 - [Contributing](CONTRIBUTING.md) and [security policy](SECURITY.md)
 - [Releases](https://github.com/ThomasCrouzet/homelab-evidence-mcp/releases)
   and [Changelog](CHANGELOG.md)
@@ -463,7 +478,9 @@ Current limitations:
 - **Collection limits:** Responses can be truncated. Inspect source outcomes,
   `truncated`, and warnings before drawing conclusions.
 - **Hostile content:** Log and notification text remains untrusted after
-  redaction. Clock skew can affect timeline order.
+  redaction.
+- **Clock skew:** It can affect timeline order. See
+  [order across sources](docs/evidence-model.md#order-across-sources).
 
 The [roadmap](ROADMAP.md) lists possible directions without release commitments.
 Report bugs through

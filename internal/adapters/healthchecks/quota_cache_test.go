@@ -57,11 +57,17 @@ func newQuotaClient(t *testing.T, baseURL string, cacheTTL time.Duration, clock 
 	}
 }
 
-// quotaUsed reads the sliding-window counter without changing it.
+// quotaUsed reads the shared sliding-window counter without changing it.
 func quotaUsed(cli *Client) int {
-	cli.requestMu.Lock()
-	defer cli.requestMu.Unlock()
-	return len(cli.requestTimes)
+	return cli.HTTP.SourceUsage(cli.DestName).AdmittedInWindow
+}
+
+// setQuota sets the shared per-source request limit of the test client.
+func setQuota(t *testing.T, cli *Client, perMinute int) {
+	t.Helper()
+	if err := cli.HTTP.SetSourceLimits(cli.DestName, httpx.SourceLimits{MaxRequestsPerMinute: perMinute}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func waitForQuotaState(t *testing.T, what string, condition func() bool) {
@@ -99,7 +105,7 @@ func TestFetch_WarmCacheDoesNotConsumeRequestBudget(t *testing.T) {
 	defer server.Close()
 	clock := newQuotaClock()
 	cli := newQuotaClient(t, server.URL, time.Minute, clock)
-	cli.RequestLimit = 1
+	setQuota(t, cli, 1)
 
 	for attempt := 1; attempt <= 2; attempt++ {
 		snapshot, err := cli.Fetch(context.Background())
@@ -124,13 +130,13 @@ func TestFetch_ExhaustedBudgetBlocksColdRequest(t *testing.T) {
 	defer server.Close()
 	clock := newQuotaClock()
 	cli := newQuotaClient(t, server.URL, 0, clock)
-	cli.RequestLimit = 1
+	setQuota(t, cli, 1)
 
 	if _, err := cli.Fetch(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cli.Fetch(context.Background()); !errors.Is(err, ErrRequestBudget) {
-		t.Fatalf("err=%v, want ErrRequestBudget", err)
+	if _, err := cli.Fetch(context.Background()); !errors.Is(err, httpx.ErrRateLimitExceeded) {
+		t.Fatalf("err=%v, want ErrRateLimitExceeded", err)
 	}
 	if got := calls.Load(); got != 1 {
 		t.Fatalf("upstream requests=%d, want 1: the rejected cold read must send nothing", got)
@@ -146,19 +152,19 @@ func TestFetch_ExpiredEntryNeedsAQuotaSlot(t *testing.T) {
 	defer server.Close()
 	clock := newQuotaClock()
 	cli := newQuotaClient(t, server.URL, 30*time.Second, clock)
-	cli.RequestLimit = 1
+	setQuota(t, cli, 1)
 
 	if _, err := cli.Fetch(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	clock.Advance(45 * time.Second)
-	if _, err := cli.Fetch(context.Background()); !errors.Is(err, ErrRequestBudget) {
-		t.Fatalf("err=%v, want ErrRequestBudget for an expired entry without a free slot", err)
+	if _, err := cli.Fetch(context.Background()); !errors.Is(err, httpx.ErrRateLimitExceeded) {
+		t.Fatalf("err=%v, want ErrRateLimitExceeded for an expired entry without a free slot", err)
 	}
 	if got := calls.Load(); got != 1 {
 		t.Fatalf("upstream requests=%d, want 1: an expired entry must not bypass the budget", got)
 	}
-	cli.RequestLimit = 2
+	setQuota(t, cli, 2)
 	if _, err := cli.Fetch(context.Background()); err != nil {
 		t.Fatalf("expired entry with a free slot: %v", err)
 	}
@@ -173,7 +179,7 @@ func TestFetch_CanceledCallerDoesNotConsumeRequestBudget(t *testing.T) {
 	defer server.Close()
 	clock := newQuotaClock()
 	cli := newQuotaClient(t, server.URL, time.Minute, clock)
-	cli.RequestLimit = 1
+	setQuota(t, cli, 1)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -209,7 +215,7 @@ func TestTransitions_WarmCacheDoesNotConsumeRequestBudget(t *testing.T) {
 	defer server.Close()
 	clock := newQuotaClock()
 	cli := newQuotaClient(t, server.URL, time.Minute, clock)
-	cli.RequestLimit = 3
+	setQuota(t, cli, 3)
 	start := clock.Now().Add(-time.Hour)
 	end := clock.Now().Add(-time.Minute)
 	filter := Filter{Tags: []string{"ops"}}
@@ -270,7 +276,7 @@ func TestTransitions_CoalescedCallersConsumeOneBudgetSlot(t *testing.T) {
 	})
 	clock := newQuotaClock()
 	cli := newQuotaClient(t, server.URL, time.Minute, clock)
-	cli.RequestLimit = 2
+	setQuota(t, cli, 2)
 	start := clock.Now().Add(-time.Hour)
 	end := clock.Now().Add(-time.Minute)
 	filter := Filter{Tags: []string{"ops"}}
@@ -344,7 +350,7 @@ func TestTransitions_FlipsBudgetRejectionSendsNothing(t *testing.T) {
 	clock := newQuotaClock()
 	cli := newQuotaClient(t, server.URL, 0, clock)
 	// One list request and one of the two flips requests fit the budget.
-	cli.RequestLimit = 2
+	setQuota(t, cli, 2)
 
 	result, err := cli.Transitions(context.Background(), "svc", Filter{Tags: []string{"ops"}},
 		clock.Now().Add(-time.Hour), clock.Now().Add(-time.Minute))
@@ -375,13 +381,16 @@ func TestFetch_BudgetIsIsolatedPerSource(t *testing.T) {
 		if err := shared.RegisterDestination(name, raw); err != nil {
 			t.Fatal(err)
 		}
+		if err := shared.SetSourceLimits(name, httpx.SourceLimits{MaxRequestsPerMinute: 1}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	eng, err := redaction.New(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cliA := &Client{HTTP: shared, DestName: "a", Headers: map[string]string{"X-Api-Key": "token-a"}, Redact: eng, Now: clock.Now, RequestLimit: 1}
-	cliB := &Client{HTTP: shared, DestName: "b", Headers: map[string]string{"X-Api-Key": "token-b"}, Redact: eng, Now: clock.Now, RequestLimit: 1}
+	cliA := &Client{HTTP: shared, DestName: "a", Headers: map[string]string{"X-Api-Key": "token-a"}, Redact: eng, Now: clock.Now}
+	cliB := &Client{HTTP: shared, DestName: "b", Headers: map[string]string{"X-Api-Key": "token-b"}, Redact: eng, Now: clock.Now}
 
 	for attempt := 1; attempt <= 2; attempt++ {
 		if _, err := cliA.Fetch(context.Background()); err != nil {
@@ -399,7 +408,7 @@ func TestFetch_BudgetIsIsolatedPerSource(t *testing.T) {
 	}
 }
 
-func TestFetch_CredentialsKeepSeparateCacheAndBudget(t *testing.T) {
+func TestFetch_CredentialsKeepSeparateCacheAndShareBudget(t *testing.T) {
 	var calls atomic.Int32
 	var lastKey atomic.Value
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -420,12 +429,16 @@ func TestFetch_CredentialsKeepSeparateCacheAndBudget(t *testing.T) {
 	if err := shared.RegisterDestination("hc", server.URL); err != nil {
 		t.Fatal(err)
 	}
+	// The cache separates the credentials. The budget belongs to the source.
+	if err := shared.SetSourceLimits("hc", httpx.SourceLimits{MaxRequestsPerMinute: 2}); err != nil {
+		t.Fatal(err)
+	}
 	eng, err := redaction.New(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	alpha := &Client{HTTP: shared, DestName: "hc", Headers: map[string]string{"X-Api-Key": "token-alpha"}, Redact: eng, Now: clock.Now, RequestLimit: 1}
-	beta := &Client{HTTP: shared, DestName: "hc", Headers: map[string]string{"X-Api-Key": "token-beta"}, Redact: eng, Now: clock.Now, RequestLimit: 1}
+	alpha := &Client{HTTP: shared, DestName: "hc", Headers: map[string]string{"X-Api-Key": "token-alpha"}, Redact: eng, Now: clock.Now}
+	beta := &Client{HTTP: shared, DestName: "hc", Headers: map[string]string{"X-Api-Key": "token-beta"}, Redact: eng, Now: clock.Now}
 
 	first, err := alpha.Fetch(context.Background())
 	if err != nil || len(first.checks) != 1 || first.checks[0].Name != "alpha" {
@@ -443,5 +456,9 @@ func TestFetch_CredentialsKeepSeparateCacheAndBudget(t *testing.T) {
 	}
 	if got, _ := lastKey.Load().(string); got != "token-beta" {
 		t.Fatalf("last upstream key=%q, want the beta credential", got)
+	}
+	gamma := &Client{HTTP: shared, DestName: "hc", Headers: map[string]string{"X-Api-Key": "token-gamma"}, Redact: eng, Now: clock.Now}
+	if _, err := gamma.Fetch(context.Background()); !errors.Is(err, httpx.ErrRateLimitExceeded) {
+		t.Fatalf("third credential err=%v, want the shared source budget", err)
 	}
 }

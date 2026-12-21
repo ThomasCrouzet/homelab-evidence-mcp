@@ -80,6 +80,17 @@ type Item struct {
 	// CacheReadAt records the current cache read without changing the source
 	// collection time in RetrievedAt.
 	CacheReadAt *time.Time `json:"cache_read_at,omitempty"`
+	// ObservedAtQuality states how ObservedAt came to be. See ItemTimeQuality.
+	ObservedAtQuality TimeQuality `json:"observed_at_quality,omitempty"`
+	// ObservedAtFuture marks a source time ahead of the server clock beyond
+	// FutureTolerance.
+	ObservedAtFuture bool `json:"observed_at_future,omitempty"`
+	// ClockSkewSeconds gives the measured lead of a future-dated exact time,
+	// rounded down.
+	ClockSkewSeconds int64 `json:"clock_skew_seconds,omitempty"`
+	// TimeUncertaintySeconds bounds ObservedAt in whole seconds. It stays
+	// absent for an exact time and for a time without a bound.
+	TimeUncertaintySeconds int64 `json:"time_uncertainty_seconds,omitempty"`
 	// Order is an internal stable position for equal observation times.
 	// It does not appear in MCP output or cached evidence.
 	Order int `json:"-"`
@@ -113,36 +124,51 @@ type SourceOutcome struct {
 	// adapter cannot prove full coverage of the requested window.
 	RetentionLimited bool `json:"retention_limited,omitempty"`
 	// UnknownTimeRecords counts records without a usable source time.
-	UnknownTimeRecords int    `json:"unknown_time_records,omitempty"`
-	CacheState         string `json:"cache_state,omitempty"`
-	CacheAgeS          int64  `json:"cache_age_seconds,omitempty"`
-	DurationMS         int64  `json:"duration_ms"`
+	UnknownTimeRecords int `json:"unknown_time_records,omitempty"`
+	// TimestampQuality gives the weakest timestamp quality of the collected
+	// items. The counters state how many items had each quality. They include
+	// items that a selection limit or the byte budget omits.
+	TimestampQuality             string `json:"timestamp_quality,omitempty"`
+	ExactTimestamps              int    `json:"exact_timestamps,omitempty"`
+	LowConfidenceTimestamps      int    `json:"low_confidence_timestamps,omitempty"`
+	CollectionDerivedTimestamps  int    `json:"collection_derived_timestamps,omitempty"`
+	MissingTimestamps            int    `json:"missing_timestamps,omitempty"`
+	ClockOffsetSeconds           int64  `json:"clock_offset_seconds,omitempty"`
+	ClockOffsetResolutionSeconds int    `json:"clock_offset_resolution_seconds,omitempty"`
+	CacheState                   string `json:"cache_state,omitempty"`
+	CacheAgeS                    int64  `json:"cache_age_seconds,omitempty"`
+	DurationMS                   int64  `json:"duration_ms"`
 }
 
 // Bundle contains a multi-source response.
 type Bundle struct {
-	ServiceID           string          `json:"service_id,omitempty"`
-	RequestedStart      time.Time       `json:"requested_start,omitempty"`
-	RequestedEnd        time.Time       `json:"requested_end,omitempty"`
-	EffectiveStart      time.Time       `json:"effective_start,omitempty"`
-	EffectiveEnd        time.Time       `json:"effective_end,omitempty"`
-	Items               []Item          `json:"items"`
-	Sources             []SourceOutcome `json:"sources"`
-	Complete            bool            `json:"complete"`
-	SourceComplete      bool            `json:"source_complete"`
-	DeliveryComplete    bool            `json:"delivery_complete"`
-	Reason              string          `json:"reason,omitempty"`
-	Truncated           bool            `json:"truncated"`
-	Compact             bool            `json:"compact"`
-	ByteBudget          int             `json:"byte_budget"`
-	ByteSize            int             `json:"byte_size"`
-	SelectionTruncated  bool            `json:"selection_truncated"`
-	ByteBudgetTruncated bool            `json:"byte_budget_truncated"`
-	OmittedItems        int             `json:"omitted_items"`
-	OmittedSources      []string        `json:"omitted_sources"`
-	Warnings            []string        `json:"warnings,omitempty"`
-	FactualSummary      string          `json:"factual_summary,omitempty"`
-	RetrievedAt         time.Time       `json:"retrieved_at"`
+	ServiceID      string          `json:"service_id,omitempty"`
+	RequestedStart time.Time       `json:"requested_start,omitempty"`
+	RequestedEnd   time.Time       `json:"requested_end,omitempty"`
+	EffectiveStart time.Time       `json:"effective_start,omitempty"`
+	EffectiveEnd   time.Time       `json:"effective_end,omitempty"`
+	Items          []Item          `json:"items"`
+	Sources        []SourceOutcome `json:"sources"`
+	// OrderConfidence is exact or approximate for the cross-source order.
+	OrderConfidence string `json:"order_confidence"`
+	// ApproximateOrderPairs counts the returned items whose order relative to an
+	// earlier item of another source is uncertain.
+	ApproximateOrderPairs int       `json:"approximate_order_pairs,omitempty"`
+	Complete              bool      `json:"complete"`
+	SourceComplete        bool      `json:"source_complete"`
+	DeliveryComplete      bool      `json:"delivery_complete"`
+	Reason                string    `json:"reason,omitempty"`
+	Truncated             bool      `json:"truncated"`
+	Compact               bool      `json:"compact"`
+	ByteBudget            int       `json:"byte_budget"`
+	ByteSize              int       `json:"byte_size"`
+	SelectionTruncated    bool      `json:"selection_truncated"`
+	ByteBudgetTruncated   bool      `json:"byte_budget_truncated"`
+	OmittedItems          int       `json:"omitted_items"`
+	OmittedSources        []string  `json:"omitted_sources"`
+	Warnings              []string  `json:"warnings,omitempty"`
+	FactualSummary        string    `json:"factual_summary,omitempty"`
+	RetrievedAt           time.Time `json:"retrieved_at"`
 }
 
 // KeepNewest puts items in order and keeps the newest max entries.

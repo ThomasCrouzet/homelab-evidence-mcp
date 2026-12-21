@@ -7,6 +7,7 @@ import (
 
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/correlation"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/evidence"
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/registry"
 )
 
 // wireOverhead accounts for the MCP result envelope around the two payloads.
@@ -15,7 +16,7 @@ const wireOverhead = 512
 // compactIncident reserves one item per contributing source, fills the item
 // limit by newest evidence, then enforces the byte budget and rebuilds the
 // summary from the retained items.
-func compactIncident(bundle evidence.Bundle, maxItems, byteBudget int) (evidence.Bundle, error) {
+func compactIncident(cat *registry.Catalog, bundle evidence.Bundle, maxItems, byteBudget int) (evidence.Bundle, error) {
 	bundle.Compact = true
 	bundle.ByteBudget = byteBudget
 	items := append([]evidence.Item(nil), bundle.Items...)
@@ -61,8 +62,8 @@ func compactIncident(bundle evidence.Bundle, maxItems, byteBudget int) (evidence
 	// Enforce the exact serialized envelope. Every drop refreshes the derived
 	// summary and warnings, because both are part of the payload that the
 	// budget limits.
-	RebuildCompactDerived(&bundle, maxItems)
-	if err := finalizeIncidentResponse(&bundle, maxItems); err != nil {
+	RebuildCompactDerived(cat, &bundle, maxItems)
+	if err := finalizeIncidentResponse(cat, &bundle, maxItems); err != nil {
 		return bundle, err
 	}
 	return bundle, nil
@@ -72,9 +73,9 @@ func compactIncident(bundle evidence.Bundle, maxItems, byteBudget int) (evidence
 // the finalized envelope fits the budget, and fails closed when the source
 // metadata alone cannot fit. Every field that changes with an omission is
 // measured again before the next decision.
-func finalizeIncidentResponse(bundle *evidence.Bundle, maxItems int) error {
+func finalizeIncidentResponse(cat *registry.Catalog, bundle *evidence.Bundle, maxItems int) error {
 	bundle.DeliveryComplete = !bundle.SelectionTruncated && !bundle.ByteBudgetTruncated
-	RebuildCompactDerived(bundle, maxItems)
+	RebuildCompactDerived(cat, bundle, maxItems)
 	for bundle.ByteSize > bundle.ByteBudget && len(bundle.Items) > 0 {
 		drop, _ := dropCandidate(bundle.Items)
 		bundle.Items = append(bundle.Items[:drop], bundle.Items[drop+1:]...)
@@ -82,7 +83,7 @@ func finalizeIncidentResponse(bundle *evidence.Bundle, maxItems int) error {
 		bundle.ByteBudgetTruncated = true
 		bundle.Truncated = true
 		bundle.DeliveryComplete = false
-		RebuildCompactDerived(bundle, maxItems)
+		RebuildCompactDerived(cat, bundle, maxItems)
 	}
 	if bundle.ByteSize > bundle.ByteBudget {
 		return fmt.Errorf("response budget %d bytes cannot hold the source metadata (%d bytes)", bundle.ByteBudget, bundle.ByteSize)
@@ -91,9 +92,10 @@ func finalizeIncidentResponse(bundle *evidence.Bundle, maxItems int) error {
 }
 
 // RebuildCompactDerived refreshes the item-derived fields after selection.
-func RebuildCompactDerived(bundle *evidence.Bundle, maxItems int) {
+func RebuildCompactDerived(cat *registry.Catalog, bundle *evidence.Bundle, maxItems int) {
+	bundle.OrderConfidence, bundle.ApproximateOrderPairs = evidence.OrderConfidence(bundle.Items)
 	finalizeOmittedSources(bundle)
-	correlation.RebuildDerived(bundle, maxItems)
+	correlation.RebuildDerived(cat, bundle, maxItems)
 	if bundle.Items == nil {
 		bundle.Items = []evidence.Item{}
 	}

@@ -7,17 +7,8 @@ import (
 	"strings"
 
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/config"
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/evidence"
 )
-
-// Coverage shows which source families a service uses.
-type Coverage struct {
-	Gatus        bool `json:"gatus"`
-	Docker       bool `json:"docker"`
-	Loki         bool `json:"loki"`
-	Healthchecks bool `json:"healthchecks"`
-	Beszel       bool `json:"beszel"`
-	Ntfy         bool `json:"ntfy"`
-}
 
 // ServiceView is the public view of a registry entry.
 type ServiceView struct {
@@ -30,12 +21,14 @@ type ServiceView struct {
 type Registry struct {
 	byID  map[string]config.Service
 	order []string
+	cat   *Catalog
 }
 
-// New makes a registry from a validated configuration.
-func New(cfg *config.Config) *Registry {
+// New makes a registry from a validated configuration and the kind catalog.
+func New(cat *Catalog, cfg *config.Config) *Registry {
 	r := &Registry{
 		byID: make(map[string]config.Service, len(cfg.Services)),
+		cat:  cat,
 	}
 	for _, s := range cfg.Services {
 		r.byID[s.ID] = s
@@ -86,18 +79,15 @@ func (r *Registry) List(prefix string, offset, limit int) ([]ServiceView, int) {
 }
 
 func (r *Registry) view(id string) ServiceView {
-	s := r.byID[id]
+	svc := r.byID[id]
+	kinds := make([]evidence.SourceKind, 0, svc.Sources.Len())
+	for _, name := range svc.Sources.KindNames() {
+		kinds = append(kinds, evidence.SourceKind(name))
+	}
 	return ServiceView{
-		ID:          s.ID,
-		DisplayName: s.DisplayName,
-		Coverage: Coverage{
-			Gatus:        s.Sources.Gatus != nil,
-			Docker:       s.Sources.Docker != nil,
-			Loki:         s.Sources.Loki != nil,
-			Healthchecks: s.Sources.Healthchecks != nil,
-			Beszel:       s.Sources.Beszel != nil,
-			Ntfy:         s.Sources.Ntfy != nil,
-		},
+		ID:          svc.ID,
+		DisplayName: svc.DisplayName,
+		Coverage:    NewCoverage(r.cat, kinds),
 	}
 }
 

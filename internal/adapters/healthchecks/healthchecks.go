@@ -35,20 +35,7 @@ type Client struct {
 
 	identityOnce sync.Once
 	identityKey  []byte
-
-	requestMu    sync.Mutex
-	requestTimes []time.Time
-	// RequestLimit bounds real upstream requests in a sliding minute. Zero uses
-	// 100. A warm cache hit and a coalesced wait consume no slot.
-	RequestLimit int
 }
-
-// ErrRequestBudget reports that the per-source request budget is exhausted.
-var ErrRequestBudget = errors.New("healthchecks request budget exceeded")
-
-// The HTTP client decides when a real request is admitted. The adapter supplies
-// the sliding-window budget through that seam.
-var _ httpx.Admitter = (*Client)(nil)
 
 // check holds only the Healthchecks fields used.
 const (
@@ -79,8 +66,10 @@ type TransitionResult struct {
 	Failures        int
 	// Unauthorized counts per-check history requests that failed with 401 or 403.
 	Unauthorized int
-	// Budget counts requests skipped by the per-source request limit.
+	// Budget counts requests skipped by the shared per-source request limit.
 	Budget int
+	// Exhausted counts history requests that ended the source retry policy.
+	Exhausted int
 }
 
 type check struct {
@@ -238,9 +227,10 @@ func (c *Client) list(ctx context.Context, fallback time.Time) ([]check, time.Ti
 	}
 	// Management API v3 gives access to the list at GET /api/v3/checks/.
 	path := "/api/v3/checks/"
-	// LockedClient.Get closes the body before it gives the response. The budget
-	// is admitted only for a real GET, so a warm cache hit spends no slot.
-	resp, body, err := c.HTTP.GetAdmitted(ctx, c.DestName, path, c.Headers, c) //nolint:bodyclose
+	// LockedClient.Get closes the body before it gives the response. The shared
+	// per-source limiter admits only a real GET, so a warm cache hit and a
+	// coalesced wait spend no slot.
+	resp, body, err := c.HTTP.Get(ctx, c.DestName, path, c.Headers) //nolint:bodyclose
 	if err != nil {
 		return nil, time.Time{}, err
 	}
@@ -374,6 +364,7 @@ func (c *Client) TransitionsFrom(ctx context.Context, snapshot Snapshot, service
 		unauthorized int
 		discarded    int
 		budget       int
+		exhausted    int
 		truncated    bool
 	}
 	history := make([]historyResult, len(matched))
@@ -390,12 +381,15 @@ func (c *Client) TransitionsFrom(ctx context.Context, snapshot Snapshot, service
 			for job := range jobs {
 				entry := &history[job.index]
 				path := "/api/v3/checks/" + url.PathEscape(job.key) + "/flips/?" + query.Encode()
-				resp, body, err := c.HTTP.GetAdmitted(ctx, c.DestName, path, c.Headers, c) //nolint:bodyclose
+				resp, body, err := c.HTTP.Get(ctx, c.DestName, path, c.Headers) //nolint:bodyclose
 				entry.requests++
 				if err != nil {
 					entry.failures++
-					if errors.Is(err, ErrRequestBudget) {
+					if errors.Is(err, httpx.ErrRateLimitExceeded) {
 						entry.budget++
+					}
+					if errors.Is(err, httpx.ErrRetryPolicyExhausted) {
+						entry.exhausted++
 					}
 					continue
 				}
@@ -462,6 +456,7 @@ func (c *Client) TransitionsFrom(ctx context.Context, snapshot Snapshot, service
 		result.Unauthorized += entry.unauthorized
 		result.Discarded += entry.discarded
 		result.Budget += entry.budget
+		result.Exhausted += entry.exhausted
 		result.Truncated = result.Truncated || entry.truncated
 		for _, item := range entry.items {
 			item.Order = len(result.Items)
@@ -480,6 +475,9 @@ func (c *Client) TransitionsFrom(ctx context.Context, snapshot Snapshot, service
 	if result.Requests > 0 && result.Failures+result.Unauthorized == result.Requests && len(result.Items) == 0 {
 		if result.Unauthorized > 0 {
 			return result, fmt.Errorf("healthchecks authentication failed")
+		}
+		if result.Exhausted > 0 {
+			return result, fmt.Errorf("healthchecks history requests failed: %w", httpx.ErrRetryPolicyExhausted)
 		}
 		return result, fmt.Errorf("healthchecks history requests failed")
 	}
@@ -650,37 +648,6 @@ func safeSourceID(ch check) string {
 		return ch.Name
 	}
 	return "check"
-}
-
-// Admit implements httpx.Admitter. It spends one slot of the sliding-minute
-// budget for one real upstream request. The HTTP client calls it after a cache
-// miss and only for the coalesced leader, so a warm hit and a coalesced wait
-// spend nothing. A rejected request sends nothing, and a canceled caller does
-// not spend a slot.
-func (c *Client) Admit(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	limit := c.RequestLimit
-	if limit <= 0 {
-		limit = 100
-	}
-	now := c.now()
-	c.requestMu.Lock()
-	defer c.requestMu.Unlock()
-	cutoff := now.Add(-time.Minute)
-	kept := c.requestTimes[:0]
-	for _, at := range c.requestTimes {
-		if at.After(cutoff) {
-			kept = append(kept, at)
-		}
-	}
-	c.requestTimes = kept
-	if len(c.requestTimes) >= limit {
-		return ErrRequestBudget
-	}
-	c.requestTimes = append(c.requestTimes, now)
-	return nil
 }
 
 func (c *Client) now() time.Time {

@@ -31,9 +31,12 @@ limits:
   # Explicit values range from 64 KiB to 256 MiB. This counts cached body bytes, not process memory.
   source_cache_max_bytes: 33554432
   max_tool_calls_per_minute: 120
-  # Healthchecks source request bound for a sliding minute. Use 1 through 1000.
-  # A value of 0 uses 100. evidence_capabilities reports the effective value.
+  # Source request bound for a sliding minute. Every source kind uses it.
+  # Use 1 through 1000. A value of 0 uses 100. A source can override it.
   max_source_requests_per_minute: 100
+  # Concurrent upstream requests per source. Use 1 through 64.
+  # A value of 0 uses 8. A source can override it.
+  max_concurrent_source_requests: 8
   max_concurrent_tools: 8
   warn_empty_bindings: true
 
@@ -56,6 +59,16 @@ sources:
     # Optional per-source address policy. Every dial must resolve inside one
     # of these networks. This is opt-in and keeps TLS verification active.
     # allowed_cidrs: ["192.0.2.0/24", "2001:db8::/32"]
+    # Optional per-source limit overrides. A value of 0 inherits the global limit.
+    # max_requests_per_minute: 60
+    # max_concurrent_requests: 2
+    # Optional retries for transient GET failures. Retries are disabled without
+    # this block. Every attempt counts toward the source limits.
+    # retry:
+    #   max_attempts: 3
+    #   base_delay: 200ms
+    #   max_delay: 1500ms
+    #   total_timeout: 2s
     # Use optional static headers without secrets.
     # headers:
     #   X-Scope-OrgID: lab
@@ -66,6 +79,14 @@ sources:
     # Get an optional Bearer token from the environment. Do not get it from YAML.
     # token_env: LOKI_TOKEN
     # token_header: Authorization
+    # Or use one declarative auth block. Every secret needs an environment or
+    # an owner-only file reference. Do not also set token_env, token_file, or
+    # token_header. See docs/authentication.md for the schemes and the
+    # read-only scope.
+    # auth:
+    #   scheme: basic
+    #   username: loki-reader
+    #   password_file: /run/secrets/loki_reader_password
 
   docker-main:
     kind: docker
@@ -92,6 +113,20 @@ sources:
   ntfy:
     kind: ntfy
     base_url: https://ntfy.example.internal
+    # Add a token only when the ntfy topic needs authorization.
+    # auth:
+    #   scheme: bearer
+    #   token_env: NTFY_TOKEN
+
+# The auth block supports five schemes. Each one maps to one request header:
+#   bearer:        Authorization: Bearer TOKEN
+#   basic:         Authorization: Basic BASE64(USER_NAME:PASSWORD)
+#   header:        any permitted header name with TOKEN as the full value
+#   pve_api_token: Authorization: PVEAPIToken=TOKEN_ID=SECRET
+#   pbs_api_token: Authorization: PBSAPIToken TOKEN_ID:SECRET
+# A token identifier has the form user@realm!tokenname. A literal secret in
+# this file is refused. Use the matching _env or _file key for each secret
+# part: token, password, or secret.
 
 # Add optional redaction rules. Built-in rules remain active.
 redact:

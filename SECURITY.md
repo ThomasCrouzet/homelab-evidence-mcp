@@ -81,7 +81,8 @@ DNS, or fixed IP addresses.
 
 The server and the operator use these controls for secrets:
 
-- The server gets tokens from `token_env` or a regular `token_file`.
+- The server gets tokens from `token_env` or a regular `token_file`. An `auth`
+  block uses the same two reference types for each secret.
 - On Unix, the binary does not accept token files with access for a group or other
   users. Use mode `0600`.
 - The binary does not accept a symbolic link as `token_file`.
@@ -213,8 +214,9 @@ The server uses these controls:
   redaction rules.
 - Limits for lines, evidence items, windows, and timeouts.
 - Global per-minute and concurrency limits.
-- A maximum of eight concurrent source requests. This maximum includes fan-out
-  requests.
+- A request rate limit and an in-flight limit for each source. The defaults are
+  100 requests per minute and eight concurrent requests. These limits include
+  fan-out requests and retries. No single limit covers all sources together.
 - One shared source response body budget across every source client in one
   server process. The default is 32 MiB and explicit values range from 64 KiB
   through 256 MiB. The budget counts cached body bytes, not map overhead,

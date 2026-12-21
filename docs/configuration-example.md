@@ -91,8 +91,20 @@ A negative value or a value above `1000` fails `--validate` with
 `evidence_capabilities` reports the effective value, not the configured
 sentinel.
 
-The Healthchecks adapter enforces this bound for one source instance in a
-sliding minute. The other source families do not apply this bound today.
+Every source kind enforces this bound for one source instance in a sliding
+minute. A source can override the bound with its own
+`max_requests_per_minute`. See [source-limits.md](source-limits.md).
+
+## Source concurrency and retries
+
+`limits.max_concurrent_source_requests` accepts `1` through `64`.
+A missing value and `0` both resolve to the effective value `8`.
+A source can override the bound with `max_concurrent_requests`.
+
+A source `retry` block enables retries. Retries are disabled when the block is
+absent. `max_attempts` accepts `2` through `5`. `base_delay` defaults to
+`200ms`, `max_delay` to `1500ms`, and `total_timeout` to `2s`. See
+[source-limits.md](source-limits.md) for the full rules.
 
 ## Source response cache budget
 

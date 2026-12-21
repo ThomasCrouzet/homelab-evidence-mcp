@@ -44,21 +44,24 @@ type ListServicesOut struct {
 
 // ServiceStatusOut is the output of service_status.
 type ServiceStatusOut struct {
-	ServiceID           string                   `json:"service_id"`
-	DisplayName         string                   `json:"display_name"`
-	Items               []evidence.Item          `json:"items"`
-	Sources             []evidence.SourceOutcome `json:"sources"`
-	Complete            bool                     `json:"complete"`
-	SourceComplete      bool                     `json:"source_complete"`
-	DeliveryComplete    bool                     `json:"delivery_complete"`
-	Truncated           bool                     `json:"truncated"`
-	ByteBudget          int                      `json:"byte_budget"`
-	ByteSize            int                      `json:"byte_size"`
-	ByteBudgetTruncated bool                     `json:"byte_budget_truncated"`
-	OmittedItems        int                      `json:"omitted_items"`
-	Reason              string                   `json:"reason,omitempty"`
-	RetrievedAt         string                   `json:"retrieved_at"`
-	Note                string                   `json:"note"`
+	ServiceID   string                   `json:"service_id"`
+	DisplayName string                   `json:"display_name"`
+	Items       []evidence.Item          `json:"items"`
+	Sources     []evidence.SourceOutcome `json:"sources"`
+	// OrderConfidence is exact or approximate for the cross-source order.
+	OrderConfidence       string `json:"order_confidence"`
+	ApproximateOrderPairs int    `json:"approximate_order_pairs,omitempty"`
+	Complete              bool   `json:"complete"`
+	SourceComplete        bool   `json:"source_complete"`
+	DeliveryComplete      bool   `json:"delivery_complete"`
+	Truncated             bool   `json:"truncated"`
+	ByteBudget            int    `json:"byte_budget"`
+	ByteSize              int    `json:"byte_size"`
+	ByteBudgetTruncated   bool   `json:"byte_budget_truncated"`
+	OmittedItems          int    `json:"omitted_items"`
+	Reason                string `json:"reason,omitempty"`
+	RetrievedAt           string `json:"retrieved_at"`
+	Note                  string `json:"note"`
 }
 
 // IncidentContextOut is the output of incident_context.
@@ -119,10 +122,12 @@ var (
 
 func mustOutputSchema[T any]() *jsonschema.Schema {
 	options := &jsonschema.ForOptions{TypeSchemas: map[reflect.Type]*jsonschema.Schema{
-		reflect.TypeFor[evidence.Kind]():       {Type: "string", Enum: evidenceKindEnum()},
-		reflect.TypeFor[evidence.SourceKind](): {Type: "string", Enum: sourceKindEnum()},
-		reflect.TypeFor[evidence.Severity]():   {Type: "string", Enum: severityEnum()},
-		reflect.TypeFor[evidence.Freshness]():  {Type: "string", Enum: freshnessEnum()},
+		reflect.TypeFor[evidence.Kind]():        {Type: "string", Enum: evidenceKindEnum()},
+		reflect.TypeFor[evidence.SourceKind]():  {Type: "string", Enum: sourceKindEnum()},
+		reflect.TypeFor[evidence.Severity]():    {Type: "string", Enum: severityEnum()},
+		reflect.TypeFor[evidence.Freshness]():   {Type: "string", Enum: freshnessEnum()},
+		reflect.TypeFor[evidence.TimeQuality](): {Type: "string", Enum: timeQualityEnum()},
+		reflect.TypeFor[registry.Coverage]():    coverageSchema(),
 	}}
 	schema, err := jsonschema.For[T](options)
 	if err != nil {
@@ -149,6 +154,7 @@ func applyStatusEnum(schema *jsonschema.Schema) {
 				"missing_identity", "omitted_checks", "ambiguous_binding",
 				"outside_registry_scope", "retention_limited",
 				"status_filter_no_match", "identity_unverified", "request_budget_exceeded",
+				"source_concurrency_limited", "retry_exhausted",
 				"no_bound_sources", "mixed_page_age", "pagination_overlap",
 				"pagination_unverified")
 		case "cache_state":
@@ -165,10 +171,33 @@ func applyStatusEnum(schema *jsonschema.Schema) {
 	}
 }
 
+// sourceKindEnum gives the registered source kinds in catalog order.
 func sourceKindEnum() []any {
-	return stringEnum(string(evidence.SourceGatus), string(evidence.SourceDocker),
-		string(evidence.SourceLoki), string(evidence.SourceHealthchecks),
-		string(evidence.SourceBeszel), string(evidence.SourceNtfy))
+	names := builtinCatalog().Names()
+	values := make([]string, 0, len(names))
+	for _, name := range names {
+		values = append(values, string(name))
+	}
+	return stringEnum(values...)
+}
+
+// coverageSchema gives the per-kind coverage flags in catalog order. A new
+// kind appears here without a schema edit.
+func coverageSchema() *jsonschema.Schema {
+	names := builtinCatalog().Names()
+	properties := make(map[string]*jsonschema.Schema, len(names))
+	required := make([]string, 0, len(names))
+	for _, name := range names {
+		properties[string(name)] = &jsonschema.Schema{Type: "boolean"}
+		required = append(required, string(name))
+	}
+	return &jsonschema.Schema{
+		Type:                 "object",
+		Properties:           properties,
+		Required:             required,
+		PropertyOrder:        required,
+		AdditionalProperties: &jsonschema.Schema{Not: &jsonschema.Schema{}},
+	}
 }
 
 func evidenceKindEnum() []any {
@@ -188,6 +217,11 @@ func freshnessEnum() []any {
 	return stringEnum(string(evidence.FreshnessLive), string(evidence.FreshnessRecent),
 		string(evidence.FreshnessStale), string(evidence.FreshnessUnknown),
 		string(evidence.FreshnessCached), string(evidence.FreshnessMissing))
+}
+
+func timeQualityEnum() []any {
+	return stringEnum(string(evidence.TimeQualityExact), string(evidence.TimeQualityLowConfidence),
+		string(evidence.TimeQualityCollectionDerived), string(evidence.TimeQualityMissing))
 }
 
 func stringEnum(values ...string) []any {

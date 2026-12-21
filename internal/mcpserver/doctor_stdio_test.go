@@ -40,10 +40,11 @@ func TestStdioDoctor(t *testing.T) {
 	defer good.Close()
 	malformed := httptest.NewServer(handler(`{not-json`))
 	defer malformed.Close()
-	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	// The slow source never answers. Only its deadline ends the read, so the
+	// deadline can be long enough for the other sources on a loaded host.
+	slow := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		time.Sleep(time.Second)
-		_, _ = w.Write([]byte(goodBody))
+		<-r.Context().Done()
 	}))
 	defer slow.Close()
 	docker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -65,7 +66,7 @@ func TestStdioDoctor(t *testing.T) {
 	configPath := filepath.Join(dir, "config.yaml")
 	configText := `version: 1
 limits:
-  per_source_timeout: 300ms
+  per_source_timeout: 5s
   total_timeout: 10s
 sources:
   gatus-good:

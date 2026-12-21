@@ -11,6 +11,7 @@ import (
 
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/config"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/evidence"
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/registry"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/version"
 )
 
@@ -71,7 +72,7 @@ func (a *App) Doctor(ctx context.Context) DoctorReport {
 			Kind:         source.Kind,
 			Status:       "unbound",
 			Complete:     true,
-			Capabilities: adapterCapabilities(source.Kind),
+			Capabilities: a.kindCapabilities(source.Kind),
 			Bindings:     []DoctorBinding{},
 		}
 	}
@@ -81,43 +82,23 @@ func (a *App) Doctor(ctx context.Context) DoctorReport {
 	services := make(chan config.Service)
 	var wg sync.WaitGroup
 	workers := len(a.Cfg.Services)
-	if workers > maxConcurrentSourceRequests {
-		workers = maxConcurrentSourceRequests
+	if workers > maxCollectionWorkers {
+		workers = maxCollectionWorkers
 	}
 	for worker := 0; worker < workers; worker++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for service := range services {
-				sources := service.Sources
-				if sources.Gatus != nil {
-					a.doctorBinding(ctx, &mu, byName, sources.Gatus.Source, service.ID, func(ctx context.Context) (evidence.SourceOutcome, []evidence.Item) {
-						return a.collectGatusStatus(ctx, service.ID, sources.Gatus)
-					})
-				}
-				if sources.Docker != nil {
-					a.doctorBinding(ctx, &mu, byName, sources.Docker.Source, service.ID, func(ctx context.Context) (evidence.SourceOutcome, []evidence.Item) {
-						return a.collectDockerStatus(ctx, service.ID, sources.Docker)
-					})
-				}
-				if sources.Healthchecks != nil {
-					a.doctorBinding(ctx, &mu, byName, sources.Healthchecks.Source, service.ID, func(ctx context.Context) (evidence.SourceOutcome, []evidence.Item) {
-						return a.collectHCStatus(ctx, service.ID, sources.Healthchecks)
-					})
-				}
-				if sources.Beszel != nil {
-					a.doctorBinding(ctx, &mu, byName, sources.Beszel.Source, service.ID, func(ctx context.Context) (evidence.SourceOutcome, []evidence.Item) {
-						return a.collectBeszel(ctx, service.ID, sources.Beszel)
-					})
-				}
-				if sources.Loki != nil {
-					a.doctorBinding(ctx, &mu, byName, sources.Loki.Source, service.ID, func(ctx context.Context) (evidence.SourceOutcome, []evidence.Item) {
-						return a.collectLoki(ctx, service.ID, sources.Loki, windowStart, now, "", "", 1)
-					})
-				}
-				if sources.Ntfy != nil {
-					a.doctorBinding(ctx, &mu, byName, sources.Ntfy.Source, service.ID, func(ctx context.Context) (evidence.SourceOutcome, []evidence.Item) {
-						return a.collectNtfyDiagnostic(ctx, service.ID, sources.Ntfy, windowStart, now, 1)
+				for _, kindName := range service.Sources.KindNames() {
+					kind, ok := a.catalog.Lookup(evidence.SourceKind(kindName))
+					if !ok {
+						continue
+					}
+					binding := service.Sources.Binding(kindName)
+					window := registry.Window{Start: windowStart, End: now, Limit: 1, LogLimit: 1}
+					a.doctorBinding(ctx, &mu, byName, binding.SourceName(), service.ID, func(ctx context.Context) (evidence.SourceOutcome, []evidence.Item) {
+						return kind.Collector.Doctor()(ctx, a, service.ID, binding, window)
 					})
 				}
 			}
@@ -237,23 +218,14 @@ var doctorStatusRanks = map[string]int{
 	"error":    5,
 }
 
-func adapterCapabilities(kind string) []string {
-	switch kind {
-	case "gatus":
-		return []string{"service_status", "incident_context", "historical_results"}
-	case "docker":
-		return []string{"service_status", "incident_context", "current_snapshot"}
-	case "loki":
-		return []string{"search_logs", "incident_context", "historical_results"}
-	case "healthchecks":
-		return []string{"service_status", "failed_crons", "current_state"}
-	case "beszel":
-		return []string{"service_status", "incident_context", "current_snapshot"}
-	case "ntfy":
-		return []string{"incident_context", "stored_notifications"}
-	default:
+// kindCapabilities returns the advertised capabilities of one source kind.
+// An unregistered kind reports none, so the doctor cannot invent a capability.
+func (a *App) kindCapabilities(kindName string) []string {
+	kind, ok := a.catalog.Lookup(evidence.SourceKind(kindName))
+	if !ok {
 		return []string{}
 	}
+	return append([]string{}, kind.Capabilities...)
 }
 
 // DoctorSummary gives one short human-readable line for a report.

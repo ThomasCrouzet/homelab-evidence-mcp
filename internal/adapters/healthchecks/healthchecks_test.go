@@ -595,16 +595,18 @@ func TestStatus_LegacyDuplicateSlugIsUnverified(t *testing.T) {
 	}
 }
 
-func TestList_RequestBudget(t *testing.T) {
-	cli := transitionsClient(t, []map[string]any{{
+func TestFetch_RequestBudget(t *testing.T) {
+	client := transitionsClient(t, []map[string]any{{
 		"name": "backup", "slug": "backup", "status": "up", "unique_key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 	}}, func(string) (int, string) { return http.StatusOK, `{"flips":[]}` })
-	cli.RequestLimit = 1
-	if _, err := cli.Fetch(context.Background()); err != nil {
+	if err := client.HTTP.SetSourceLimits(client.DestName, httpx.SourceLimits{MaxRequestsPerMinute: 1}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cli.Fetch(context.Background()); !errors.Is(err, ErrRequestBudget) {
-		t.Fatalf("err=%v, want ErrRequestBudget", err)
+	if _, err := client.Fetch(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Fetch(context.Background()); !errors.Is(err, httpx.ErrRateLimitExceeded) {
+		t.Fatalf("err=%v, want ErrRateLimitExceeded", err)
 	}
 }
 

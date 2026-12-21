@@ -36,7 +36,7 @@ func BenchmarkCompactIncident200(b *testing.B) {
 	bundle := benchmarkBundle(200)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_, _ = compactIncident(bundle, 50, 64<<10)
+		_, _ = compactIncident(builtinCatalog(), bundle, 50, 64<<10)
 	}
 }
 

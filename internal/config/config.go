@@ -37,6 +37,17 @@ const (
 	maxServices         = 1000
 	maxHeadersPerSource = 64
 	maxRedactRules      = 128
+	// defaultSourceInFlight bounds the concurrent upstream requests of one
+	// source when limits.max_concurrent_source_requests is absent. It equals
+	// the collection workers of one tool call, so a call does not queue behind
+	// its own reads.
+	defaultSourceInFlight = 8
+	maxSourceInFlight     = 64
+	// The retry defaults apply to an enabled source retry block.
+	defaultRetryBaseDelay    = 200 * time.Millisecond
+	defaultRetryMaxDelay     = 1500 * time.Millisecond
+	defaultRetryTotalTimeout = 2 * time.Second
+	maxRetryAttempts         = 5
 )
 
 // Config contains the runtime configuration after validation.
@@ -71,9 +82,39 @@ type Limits struct {
 	SourceCacheMaxBytes   int64
 	MaxToolCallsPerMinute int
 	MaxConcurrentTools    int
-	// MaxSourceRequestsPerMinute bounds one source instance in a sliding minute.
+	// MaxSourceRequestsPerMinute bounds one source instance in a sliding
+	// minute. Every adapter uses it. A source can set its own value.
 	MaxSourceRequestsPerMinute int
-	WarnEmptyBindings          bool
+	// MaxConcurrentSourceRequests bounds the in-flight upstream requests of one
+	// source instance. A source can set its own value.
+	MaxConcurrentSourceRequests int
+	WarnEmptyBindings           bool
+}
+
+// RetryPolicy bounds opt-in retries of transient GET failures for one source.
+// Retries are off when MaxAttempts is smaller than 2.
+type RetryPolicy struct {
+	MaxAttempts  int
+	BaseDelay    time.Duration
+	MaxDelay     time.Duration
+	TotalTimeout time.Duration
+}
+
+// Enabled reports whether the policy allows more than one attempt.
+func (p RetryPolicy) Enabled() bool { return p.MaxAttempts > 1 }
+
+// HTTPLimits converts the effective source limits into the HTTP client form.
+func (s Source) HTTPLimits() httpx.SourceLimits {
+	return httpx.SourceLimits{
+		MaxRequestsPerMinute: s.MaxRequestsPerMinute,
+		MaxInFlight:          s.MaxConcurrentRequests,
+		Retry: httpx.RetryPolicy{
+			MaxAttempts:  s.Retry.MaxAttempts,
+			BaseDelay:    s.Retry.BaseDelay,
+			MaxDelay:     s.Retry.MaxDelay,
+			TotalTimeout: s.Retry.TotalTimeout,
+		},
+	}
 }
 
 // Audit contains settings for the optional audit log. The application always sends events to stderr.
@@ -88,11 +129,21 @@ type TLS struct {
 	CAFile string
 }
 
-// Source contains the configuration for one named adapter.
+// Source is a configured adapter. Per-source limits override the global
+// defaults from limits.
 type Source struct {
 	Kind       string // gatus | docker | loki | healthchecks | beszel | ntfy
 	BaseURL    string
 	APIVersion string // optional Docker Engine API prefix, for example v1.56
+	// MaxRequestsPerMinute bounds this source in a sliding minute. The value is
+	// always the effective one.
+	MaxRequestsPerMinute int
+	// MaxConcurrentRequests bounds the in-flight upstream requests of this
+	// source. The value is always the effective one.
+	MaxConcurrentRequests int
+	// Retry is the opt-in retry policy of this source. MaxAttempts smaller than
+	// 2 deactivates retries.
+	Retry RetryPolicy
 	// CAFile adds trust only for this source. It replaces the global pool.
 	CAFile string
 	// AllowedCIDRs limits dial-time resolved addresses for this source.
@@ -100,6 +151,9 @@ type Source struct {
 	TokenEnv     string
 	TokenFile    string
 	TokenHeader  string // optional. Use X-Api-Key for Healthchecks and Authorization for other sources.
+	// Auth holds the optional declarative authentication block. It replaces
+	// the token fields.
+	Auth *AuthConfig
 	// Headers contains only static headers without secrets.
 	Headers map[string]string
 }
@@ -111,57 +165,40 @@ type Service struct {
 	Sources     ServiceSources
 }
 
-// ServiceSources connects optional identities to adapters.
+// ServiceSources connects optional identities to source kinds. Each kind
+// declares and registers its own binding in its own file.
 type ServiceSources struct {
-	Gatus        *GatusRef
-	Docker       *DockerRef
-	Loki         *LokiRef
-	Healthchecks *HealthchecksRef
-	Beszel       *BeszelRef
-	Ntfy         *NtfyRef
+	byKind map[string]Binding
 }
 
-// GatusRef connects a service to a Gatus endpoint key.
-type GatusRef struct {
-	Source      string
-	EndpointKey string
+// Binding gives the binding of one kind, or nil when the service has no
+// binding of that kind.
+func (s ServiceSources) Binding(kind string) Binding {
+	if s.byKind == nil {
+		return nil
+	}
+	return s.byKind[kind]
 }
 
-// DockerRef connects a service to a Docker container name.
-type DockerRef struct {
-	Source        string
-	ContainerName string
+// KindNames gives the bound kinds in name order.
+func (s ServiceSources) KindNames() []string {
+	kinds := make([]string, 0, len(s.byKind))
+	for kind := range s.byKind {
+		kinds = append(kinds, kind)
+	}
+	sort.Strings(kinds)
+	return kinds
 }
 
-// LokiRef connects a service to a LogQL selector from the configuration.
-type LokiRef struct {
-	Source   string
-	Selector string
-}
+// Len gives the number of bindings.
+func (s ServiceSources) Len() int { return len(s.byKind) }
 
-// HealthchecksRef connects a service to Healthchecks filters.
-type HealthchecksRef struct {
-	Source         string
-	CheckName      string
-	CheckTags      []string
-	CheckUUID      string
-	CheckUniqueKey string
-	// StatusFilter selects one status. An empty value accepts all statuses.
-	StatusFilter string
-	// HistoryMode selects snapshot or transitions for windowed reads.
-	HistoryMode string
-}
-
-// BeszelRef connects a service to a Beszel system.
-type BeszelRef struct {
-	Source     string
-	SystemName string
-}
-
-// NtfyRef connects a service to an ntfy topic in the configuration.
-type NtfyRef struct {
-	Source string
-	Topic  string
+// set stores one validated binding.
+func (s *ServiceSources) set(binding Binding) {
+	if s.byKind == nil {
+		s.byKind = make(map[string]Binding, 1)
+	}
+	s.byKind[binding.Kind()] = binding
 }
 
 // RedactRule contains a redaction rule.
@@ -199,8 +236,17 @@ type fileLimits struct {
 	SourceCacheMaxBytes        *int64 `yaml:"source_cache_max_bytes"`
 	MaxToolCallsPerMinute      int    `yaml:"max_tool_calls_per_minute"`
 	MaxSourceRequestsPerMinute int    `yaml:"max_source_requests_per_minute"`
+	MaxConcurrentSourceReqs    int    `yaml:"max_concurrent_source_requests"`
 	MaxConcurrentTools         int    `yaml:"max_concurrent_tools"`
 	WarnEmptyBindings          *bool  `yaml:"warn_empty_bindings"`
+}
+
+// fileRetry holds the opt-in retry policy of one source.
+type fileRetry struct {
+	MaxAttempts  int    `yaml:"max_attempts"`
+	BaseDelay    string `yaml:"base_delay"`
+	MaxDelay     string `yaml:"max_delay"`
+	TotalTimeout string `yaml:"total_timeout"`
 }
 
 type fileAudit struct {
@@ -214,65 +260,25 @@ type fileTLS struct {
 }
 
 type fileSource struct {
-	Kind         string            `yaml:"kind"`
-	BaseURL      string            `yaml:"base_url"`
-	APIVersion   string            `yaml:"api_version"`
-	CAFile       string            `yaml:"ca_file"`
-	AllowedCIDRs []string          `yaml:"allowed_cidrs"`
-	TokenEnv     string            `yaml:"token_env"`
-	TokenFile    string            `yaml:"token_file"`
-	TokenHeader  string            `yaml:"token_header"`
-	Headers      map[string]string `yaml:"headers"`
+	Kind                  string            `yaml:"kind"`
+	BaseURL               string            `yaml:"base_url"`
+	APIVersion            string            `yaml:"api_version"`
+	CAFile                string            `yaml:"ca_file"`
+	AllowedCIDRs          []string          `yaml:"allowed_cidrs"`
+	TokenEnv              string            `yaml:"token_env"`
+	TokenFile             string            `yaml:"token_file"`
+	TokenHeader           string            `yaml:"token_header"`
+	Headers               map[string]string `yaml:"headers"`
+	MaxRequestsPerMinute  int               `yaml:"max_requests_per_minute"`
+	MaxConcurrentRequests int               `yaml:"max_concurrent_requests"`
+	Retry                 *fileRetry        `yaml:"retry"`
+	Auth                  yaml.Node         `yaml:"auth"`
 }
 
 type fileService struct {
 	ID          string             `yaml:"id"`
 	DisplayName string             `yaml:"display_name"`
 	Sources     fileServiceSources `yaml:"sources"`
-}
-
-type fileServiceSources struct {
-	Gatus        *fileGatusRef        `yaml:"gatus"`
-	Docker       *fileDockerRef       `yaml:"docker"`
-	Loki         *fileLokiRef         `yaml:"loki"`
-	Healthchecks *fileHealthchecksRef `yaml:"healthchecks"`
-	Beszel       *fileBeszelRef       `yaml:"beszel"`
-	Ntfy         *fileNtfyRef         `yaml:"ntfy"`
-}
-
-type fileGatusRef struct {
-	Source      string `yaml:"source"`
-	EndpointKey string `yaml:"endpoint_key"`
-}
-
-type fileDockerRef struct {
-	Source        string `yaml:"source"`
-	ContainerName string `yaml:"container_name"`
-}
-
-type fileLokiRef struct {
-	Source   string `yaml:"source"`
-	Selector string `yaml:"selector"`
-}
-
-type fileHealthchecksRef struct {
-	Source         string   `yaml:"source"`
-	CheckName      string   `yaml:"check_name"`
-	CheckTags      []string `yaml:"check_tags"`
-	CheckUUID      string   `yaml:"check_uuid"`
-	CheckUniqueKey string   `yaml:"check_unique_key"`
-	StatusFilter   string   `yaml:"status_filter"`
-	HistoryMode    string   `yaml:"history_mode"`
-}
-
-type fileBeszelRef struct {
-	Source     string `yaml:"source"`
-	SystemName string `yaml:"system_name"`
-}
-
-type fileNtfyRef struct {
-	Source string `yaml:"source"`
-	Topic  string `yaml:"topic"`
 }
 
 type fileRedact struct {
@@ -314,7 +320,8 @@ var (
 	healthcheckKeyRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,256}$`)
 	dockerVersionRe  = regexp.MustCompile(`^[0-9]+\.[0-9]+$`)
 	dockerPathRe     = regexp.MustCompile(`(^|/)v[0-9]+\.[0-9]+$`)
-	yamlScalarRe     = regexp.MustCompile(`!![[:alnum:]_-]+\s+('[^']*'|"[^"]*")`)
+	yamlScalarRe     = regexp.MustCompile("(?s)!\\S*\\s+('[^']*'|\"[^\"]*\"|`.*?`( into))")
+	yamlAnchorRe     = regexp.MustCompile(`(?s)unknown anchor '.*' referenced`)
 )
 
 // LoadFile reads and validates a YAML file.
@@ -405,6 +412,14 @@ func Parse(raw []byte) (*Config, error) {
 			errs = append(errs, serr...)
 			continue
 		}
+		// A source without its own limit inherits the global default. The
+		// effective value reaches every consumer.
+		if src.MaxRequestsPerMinute == 0 {
+			src.MaxRequestsPerMinute = limits.MaxSourceRequestsPerMinute
+		}
+		if src.MaxConcurrentRequests == 0 {
+			src.MaxConcurrentRequests = limits.MaxConcurrentSourceRequests
+		}
 		sources[name] = src
 	}
 
@@ -476,14 +491,15 @@ func Parse(raw []byte) (*Config, error) {
 func parseLimits(f fileLimits) (Limits, ValidationErrors) {
 	var errs ValidationErrors
 	l := Limits{
-		MaxLogLines:                f.MaxLogLines,
-		MaxEvidenceItems:           f.MaxEvidenceItems,
-		MaxLogLineBytes:            f.MaxLogLineBytes,
-		MaxBodyBytes:               int64(f.MaxBodyBytes),
-		MaxToolCallsPerMinute:      f.MaxToolCallsPerMinute,
-		MaxConcurrentTools:         f.MaxConcurrentTools,
-		MaxSourceRequestsPerMinute: f.MaxSourceRequestsPerMinute,
-		WarnEmptyBindings:          true,
+		MaxLogLines:                 f.MaxLogLines,
+		MaxEvidenceItems:            f.MaxEvidenceItems,
+		MaxLogLineBytes:             f.MaxLogLineBytes,
+		MaxBodyBytes:                int64(f.MaxBodyBytes),
+		MaxToolCallsPerMinute:       f.MaxToolCallsPerMinute,
+		MaxConcurrentTools:          f.MaxConcurrentTools,
+		MaxSourceRequestsPerMinute:  f.MaxSourceRequestsPerMinute,
+		MaxConcurrentSourceRequests: f.MaxConcurrentSourceReqs,
+		WarnEmptyBindings:           true,
 	}
 	if f.WarnEmptyBindings != nil {
 		l.WarnEmptyBindings = *f.WarnEmptyBindings
@@ -615,6 +631,15 @@ func parseLimits(f fileLimits) (Limits, ValidationErrors) {
 	if l.MaxSourceRequestsPerMinute > 1000 {
 		errs = append(errs, ValidationError{"limits.max_source_requests_per_minute", "must be <= 1000"})
 	}
+	if l.MaxConcurrentSourceRequests <= 0 {
+		if l.MaxConcurrentSourceRequests < 0 {
+			errs = append(errs, ValidationError{"limits.max_concurrent_source_requests", "must be positive"})
+		}
+		l.MaxConcurrentSourceRequests = defaultSourceInFlight
+	}
+	if l.MaxConcurrentSourceRequests > maxSourceInFlight {
+		errs = append(errs, ValidationError{"limits.max_concurrent_source_requests", fmt.Sprintf("must be <= %d", maxSourceInFlight)})
+	}
 	if l.MaxConcurrentTools <= 0 {
 		if l.MaxConcurrentTools < 0 {
 			errs = append(errs, ValidationError{"limits.max_concurrent_tools", "must be positive"})
@@ -683,10 +708,8 @@ func parseSource(name string, fs fileSource) (Source, ValidationErrors) {
 	var errs ValidationErrors
 	kind := strings.ToLower(strings.TrimSpace(fs.Kind))
 	tokenFile := strings.TrimSpace(fs.TokenFile)
-	switch kind {
-	case "gatus", "docker", "loki", "healthchecks", "beszel", "ntfy":
-	default:
-		errs = append(errs, ValidationError{"sources." + name + ".kind", "must be gatus, docker, loki, healthchecks, beszel, or ntfy"})
+	if BindingCodecFor(kind).Kind == "" {
+		errs = append(errs, ValidationError{"sources." + name + ".kind", "must be " + orList(BindingKinds())})
 	}
 	apiVersion := strings.TrimSpace(fs.APIVersion)
 	if apiVersion != "" {
@@ -710,10 +733,10 @@ func parseSource(name string, fs fileSource) (Source, ValidationErrors) {
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			errs = append(errs, ValidationError{"sources." + name + ".base_url", "must be absolute http(s) URL with host"})
 		} else if u.User != nil {
-			errs = append(errs, ValidationError{"sources." + name + ".base_url", "userinfo is not allowed. Use token_env or token_file"})
+			errs = append(errs, ValidationError{"sources." + name + ".base_url", "userinfo is not allowed. Use token_env, token_file, or an auth block"})
 		}
 		if u != nil && u.RawQuery != "" {
-			errs = append(errs, ValidationError{"sources." + name + ".base_url", "query strings are not allowed. Use headers or token_env/token_file"})
+			errs = append(errs, ValidationError{"sources." + name + ".base_url", "query strings are not allowed. Use headers, token_env/token_file, or an auth block"})
 		}
 		if u != nil && u.Fragment != "" {
 			errs = append(errs, ValidationError{"sources." + name + ".base_url", "fragments are not allowed"})
@@ -754,9 +777,32 @@ func parseSource(name string, fs fileSource) (Source, ValidationErrors) {
 	if len([]rune(tokenFile)) > 4096 || hasControl(tokenFile) {
 		errs = append(errs, ValidationError{"sources." + name + ".token_file", "must be a valid path of at most 4096 characters"})
 	}
-	if kind == "healthchecks" && fs.TokenEnv == "" && tokenFile == "" {
-		errs = append(errs, ValidationError{"sources." + name, "healthchecks requires token_env or token_file"})
+	if kind == "healthchecks" && fs.TokenEnv == "" && tokenFile == "" && fs.Auth.IsZero() {
+		errs = append(errs, ValidationError{"sources." + name, "healthchecks requires token_env, token_file, or an auth block"})
 	}
+	perMinute := fs.MaxRequestsPerMinute
+	switch {
+	case perMinute < 0:
+		errs = append(errs, ValidationError{"sources." + name + ".max_requests_per_minute", "must be positive"})
+		perMinute = 0
+	case perMinute > 1000:
+		errs = append(errs, ValidationError{"sources." + name + ".max_requests_per_minute", "must be <= 1000"})
+		perMinute = 0
+	}
+	inFlight := fs.MaxConcurrentRequests
+	switch {
+	case inFlight < 0:
+		errs = append(errs, ValidationError{"sources." + name + ".max_concurrent_requests", "must be positive"})
+		inFlight = 0
+	case inFlight > maxSourceInFlight:
+		errs = append(errs, ValidationError{
+			"sources." + name + ".max_concurrent_requests",
+			fmt.Sprintf("must be <= %d", maxSourceInFlight),
+		})
+		inFlight = 0
+	}
+	retry, retryErrs := parseRetry("sources."+name+".retry", fs.Retry)
+	errs = append(errs, retryErrs...)
 	headerNames := make([]string, 0, len(fs.Headers))
 	for headerName := range fs.Headers {
 		headerNames = append(headerNames, headerName)
@@ -832,20 +878,80 @@ func parseSource(name string, fs fileSource) (Source, ValidationErrors) {
 			})
 		}
 	}
+	authCfg, authErrs := parseAuthSource(name, fs)
+	errs = append(errs, authErrs...)
 	if len(errs) > 0 {
 		return Source{}, errs
 	}
 	return Source{
-		Kind:         kind,
-		BaseURL:      strings.TrimRight(base, "/"),
-		APIVersion:   apiVersion,
-		CAFile:       strings.TrimSpace(fs.CAFile),
-		AllowedCIDRs: allowedCIDRs,
-		TokenEnv:     fs.TokenEnv,
-		TokenFile:    tokenFile,
-		TokenHeader:  th,
-		Headers:      fs.Headers,
+		Kind:                  kind,
+		BaseURL:               strings.TrimRight(base, "/"),
+		APIVersion:            apiVersion,
+		MaxRequestsPerMinute:  perMinute,
+		MaxConcurrentRequests: inFlight,
+		Retry:                 retry,
+		CAFile:                strings.TrimSpace(fs.CAFile),
+		AllowedCIDRs:          allowedCIDRs,
+		TokenEnv:              fs.TokenEnv,
+		TokenFile:             tokenFile,
+		TokenHeader:           th,
+		Headers:               fs.Headers,
+		Auth:                  authCfg,
 	}, nil
+}
+
+// parseRetry reads the opt-in retry block of one source. A missing block
+// deactivates retries.
+func parseRetry(path string, f *fileRetry) (RetryPolicy, ValidationErrors) {
+	if f == nil {
+		return RetryPolicy{}, nil
+	}
+	var errs ValidationErrors
+	policy := RetryPolicy{
+		MaxAttempts:  f.MaxAttempts,
+		BaseDelay:    defaultRetryBaseDelay,
+		MaxDelay:     defaultRetryMaxDelay,
+		TotalTimeout: defaultRetryTotalTimeout,
+	}
+	if f.MaxAttempts < 2 || f.MaxAttempts > maxRetryAttempts {
+		errs = append(errs, ValidationError{
+			path + ".max_attempts",
+			fmt.Sprintf("must be between 2 and %d", maxRetryAttempts),
+		})
+	}
+	if message := parseBoundedDuration(f.BaseDelay, &policy.BaseDelay, 10*time.Millisecond, 5*time.Second); message != "" {
+		errs = append(errs, ValidationError{path + ".base_delay", message})
+	}
+	if message := parseBoundedDuration(f.MaxDelay, &policy.MaxDelay, 10*time.Millisecond, 30*time.Second); message != "" {
+		errs = append(errs, ValidationError{path + ".max_delay", message})
+	}
+	if message := parseBoundedDuration(f.TotalTimeout, &policy.TotalTimeout, 100*time.Millisecond, 30*time.Second); message != "" {
+		errs = append(errs, ValidationError{path + ".total_timeout", message})
+	}
+	if policy.MaxDelay < policy.BaseDelay {
+		errs = append(errs, ValidationError{path + ".max_delay", "must be >= base_delay"})
+	}
+	if policy.TotalTimeout < policy.BaseDelay {
+		errs = append(errs, ValidationError{path + ".total_timeout", "must be >= base_delay"})
+	}
+	return policy, errs
+}
+
+// parseBoundedDuration reads one optional duration. A blank value keeps the
+// default. It returns a message for a rejected value.
+func parseBoundedDuration(raw string, dest *time.Duration, min, max time.Duration) string {
+	if raw == "" {
+		return ""
+	}
+	value, err := time.ParseDuration(raw)
+	if err != nil {
+		return "invalid duration"
+	}
+	if value < min || value > max {
+		return fmt.Sprintf("must be between %s and %s", min, max)
+	}
+	*dest = value
+	return ""
 }
 
 func parseService(path string, f fileService, sources map[string]Source) (Service, ValidationErrors) {
@@ -863,153 +969,8 @@ func parseService(path string, f fileService, sources map[string]Source) (Servic
 	} else if hasControl(dn) {
 		errs = append(errs, ValidationError{path + ".display_name", "must not contain control characters"})
 	}
-	ss := ServiceSources{}
-	if f.Sources.Gatus != nil {
-		ref := f.Sources.Gatus
-		if err := checkSourceRef(path+".sources.gatus", ref.Source, "gatus", sources); err != nil {
-			errs = append(errs, *err)
-		}
-		endpointKey := strings.TrimSpace(ref.EndpointKey)
-		if endpointKey == "" {
-			errs = append(errs, ValidationError{path + ".sources.gatus.endpoint_key", "required"})
-		} else if len([]rune(endpointKey)) > maxBindingRunes {
-			errs = append(errs, ValidationError{path + ".sources.gatus.endpoint_key", "must be <= 256 characters"})
-		} else if hasControl(endpointKey) {
-			errs = append(errs, ValidationError{path + ".sources.gatus.endpoint_key", "must not contain control characters"})
-		}
-		ss.Gatus = &GatusRef{Source: ref.Source, EndpointKey: endpointKey}
-	}
-	if f.Sources.Docker != nil {
-		ref := f.Sources.Docker
-		if err := checkSourceRef(path+".sources.docker", ref.Source, "docker", sources); err != nil {
-			errs = append(errs, *err)
-		}
-		containerName := strings.TrimSpace(ref.ContainerName)
-		if containerName == "" {
-			errs = append(errs, ValidationError{path + ".sources.docker.container_name", "required"})
-		} else if len([]rune(containerName)) > maxBindingRunes {
-			errs = append(errs, ValidationError{path + ".sources.docker.container_name", "must be <= 256 characters"})
-		} else if hasControl(containerName) {
-			errs = append(errs, ValidationError{path + ".sources.docker.container_name", "must not contain control characters"})
-		}
-		ss.Docker = &DockerRef{Source: ref.Source, ContainerName: containerName}
-	}
-	if f.Sources.Loki != nil {
-		ref := f.Sources.Loki
-		if err := checkSourceRef(path+".sources.loki", ref.Source, "loki", sources); err != nil {
-			errs = append(errs, *err)
-		}
-		sel := strings.TrimSpace(ref.Selector)
-		if sel == "" {
-			errs = append(errs, ValidationError{path + ".sources.loki.selector", "required"})
-		} else if !validLokiSelector(sel) {
-			errs = append(errs, ValidationError{path + ".sources.loki.selector", "must be a simple label selector {k=\"v\"} with optional |= filters"})
-		} else if repeatsLokiEqualityLabel(sel) {
-			errs = append(errs, ValidationError{path + ".sources.loki.selector", "must not repeat an equality label key"})
-		}
-		ss.Loki = &LokiRef{Source: ref.Source, Selector: sel}
-	}
-	if f.Sources.Healthchecks != nil {
-		ref := f.Sources.Healthchecks
-		if err := checkSourceRef(path+".sources.healthchecks", ref.Source, "healthchecks", sources); err != nil {
-			errs = append(errs, *err)
-		}
-		checkName := strings.TrimSpace(ref.CheckName)
-		checkUUID := strings.TrimSpace(ref.CheckUUID)
-		checkUniqueKey := strings.TrimSpace(ref.CheckUniqueKey)
-		checkTags := make([]string, 0, len(ref.CheckTags))
-		if len(ref.CheckTags) > maxHealthcheckTags {
-			errs = append(errs, ValidationError{path + ".sources.healthchecks.check_tags", "must contain at most 32 tags"})
-		}
-		for i, tag := range ref.CheckTags {
-			tag = strings.TrimSpace(tag)
-			tagPath := fmt.Sprintf("%s.sources.healthchecks.check_tags[%d]", path, i)
-			if tag == "" {
-				errs = append(errs, ValidationError{tagPath, "must not be empty"})
-				continue
-			}
-			if len([]rune(tag)) > maxTagRunes {
-				errs = append(errs, ValidationError{tagPath, "must be <= 128 characters"})
-				continue
-			}
-			if hasControl(tag) {
-				errs = append(errs, ValidationError{tagPath, "must not contain control characters"})
-				continue
-			}
-			checkTags = append(checkTags, tag)
-		}
-		if checkName == "" && checkUUID == "" && checkUniqueKey == "" && len(checkTags) == 0 {
-			errs = append(errs, ValidationError{path + ".sources.healthchecks", "check_name, check_uuid, check_unique_key, or check_tags required"})
-		}
-		if checkUUID != "" && checkUniqueKey != "" {
-			errs = append(errs, ValidationError{path + ".sources.healthchecks", "set only one of check_uuid or check_unique_key"})
-		}
-		if len([]rune(checkName)) > maxBindingRunes {
-			errs = append(errs, ValidationError{path + ".sources.healthchecks.check_name", "must be <= 256 characters"})
-		} else if hasControl(checkName) {
-			errs = append(errs, ValidationError{path + ".sources.healthchecks.check_name", "must not contain control characters"})
-		}
-		if len([]rune(checkUUID)) > maxBindingRunes {
-			errs = append(errs, ValidationError{path + ".sources.healthchecks.check_uuid", "must be <= 256 characters"})
-		} else if hasControl(checkUUID) {
-			errs = append(errs, ValidationError{path + ".sources.healthchecks.check_uuid", "must not contain control characters"})
-		}
-		if checkUniqueKey != "" && !healthcheckKeyRe.MatchString(checkUniqueKey) {
-			errs = append(errs, ValidationError{path + ".sources.healthchecks.check_unique_key", "must match " + healthcheckKeyRe.String()})
-		}
-		sf := strings.ToLower(strings.TrimSpace(ref.StatusFilter))
-		if sf != "" {
-			switch sf {
-			case "up", "down", "grace", "paused", "new":
-			default:
-				errs = append(errs, ValidationError{path + ".sources.healthchecks.status_filter", "must be up, down, grace, paused, or new"})
-			}
-		}
-		hm := strings.ToLower(strings.TrimSpace(ref.HistoryMode))
-		if hm == "" {
-			hm = "snapshot"
-		}
-		switch hm {
-		case "snapshot", "transitions":
-		default:
-			errs = append(errs, ValidationError{path + ".sources.healthchecks.history_mode", "must be snapshot or transitions"})
-		}
-		ss.Healthchecks = &HealthchecksRef{
-			Source:         ref.Source,
-			CheckName:      checkName,
-			CheckTags:      checkTags,
-			CheckUUID:      checkUUID,
-			CheckUniqueKey: checkUniqueKey,
-			StatusFilter:   sf,
-			HistoryMode:    hm,
-		}
-	}
-	if f.Sources.Beszel != nil {
-		ref := f.Sources.Beszel
-		if err := checkSourceRef(path+".sources.beszel", ref.Source, "beszel", sources); err != nil {
-			errs = append(errs, *err)
-		}
-		systemName := strings.TrimSpace(ref.SystemName)
-		if systemName == "" {
-			errs = append(errs, ValidationError{path + ".sources.beszel.system_name", "required"})
-		} else if len([]rune(systemName)) > maxBindingRunes {
-			errs = append(errs, ValidationError{path + ".sources.beszel.system_name", "must be <= 256 characters"})
-		} else if hasControl(systemName) {
-			errs = append(errs, ValidationError{path + ".sources.beszel.system_name", "must not contain control characters"})
-		}
-		ss.Beszel = &BeszelRef{Source: ref.Source, SystemName: systemName}
-	}
-	if f.Sources.Ntfy != nil {
-		ref := f.Sources.Ntfy
-		if err := checkSourceRef(path+".sources.ntfy", ref.Source, "ntfy", sources); err != nil {
-			errs = append(errs, *err)
-		}
-		topic := strings.TrimSpace(ref.Topic)
-		if !topicRe.MatchString(topic) {
-			errs = append(errs, ValidationError{path + ".sources.ntfy.topic", "must match " + topicRe.String()})
-		}
-		ss.Ntfy = &NtfyRef{Source: ref.Source, Topic: topic}
-	}
+	ss, bindingErrs := f.Sources.validate(path+".sources", sources)
+	errs = append(errs, bindingErrs...)
 	if len(errs) > 0 {
 		return Service{}, errs
 	}
@@ -1250,7 +1211,8 @@ func isReservedHeaderName(name string) bool {
 
 func sanitizeYAMLErr(err error) string {
 	msg := err.Error()
-	msg = yamlScalarRe.ReplaceAllString(msg, "!!value [REDACTED]")
+	msg = yamlScalarRe.ReplaceAllString(msg, "!!value [REDACTED]$2")
+	msg = yamlAnchorRe.ReplaceAllString(msg, "unknown anchor [REDACTED]")
 	if eng, buildErr := redaction.New(nil); buildErr == nil {
 		msg, _ = eng.Apply(msg)
 	}
@@ -1307,9 +1269,7 @@ func AuthHeaders(src Source, token string) map[string]string {
 
 // HasAnyBinding shows if a service has at least one source.
 func HasAnyBinding(s Service) bool {
-	ss := s.Sources
-	return ss.Gatus != nil || ss.Docker != nil || ss.Loki != nil ||
-		ss.Healthchecks != nil || ss.Beszel != nil || ss.Ntfy != nil
+	return s.Sources.Len() > 0
 }
 
 func readSecretFile(path string) (string, error) {

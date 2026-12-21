@@ -51,7 +51,13 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 1000,
-          "description": "Bound one Healthchecks source instance to this many requests in a sliding minute. Values 1 through 1000 are accepted. A value of 0 uses 100, and evidence_capabilities reports the effective value. No other source family is bounded by this setting today."
+          "description": "Bound each source instance to this many requests in a sliding minute. Every source kind uses this limit and a source can override it with max_requests_per_minute. Values 1 through 1000 are accepted. A value of 0 uses 100, and evidence_capabilities reports the effective value."
+        },
+        "max_concurrent_source_requests": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64,
+          "description": "Bound the concurrent upstream requests of each source instance. Every source kind uses this limit and a source can override it with max_concurrent_requests. Values 1 through 64 are accepted. A value of 0 uses 8, and evidence_capabilities reports the effective value."
         },
         "max_concurrent_tools": { "type": "integer", "minimum": 0, "maximum": 64, "description": "A value of 0 uses the default of 8." },
         "warn_empty_bindings": { "type": "boolean" }
@@ -117,6 +123,52 @@
             "items": { "type": "string", "description": "Use an IPv4 or IPv6 CIDR. Every dial must resolve to an address in one of these networks." },
             "description": "Optional per-source dial-time address policy. It mitigates DNS rebinding and limits a source to approved networks. TLS hostname verification stays active."
           },
+          "max_requests_per_minute": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000,
+            "description": "Override limits.max_source_requests_per_minute for this source. A value of 0 inherits the global limit."
+          },
+          "max_concurrent_requests": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 64,
+            "description": "Override limits.max_concurrent_source_requests for this source. A value of 0 inherits the global limit."
+          },
+          "retry": {
+            "type": "object",
+            "required": [
+              "max_attempts"
+            ],
+            "additionalProperties": false,
+            "description": "Repeat a transient GET failure. Retries are disabled when this block is absent. Every attempt counts toward the source rate and concurrency limits.",
+            "properties": {
+              "max_attempts": {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 5,
+                "description": "Total attempts, including the first request. Values 2 through 5 are accepted."
+              },
+              "base_delay": {
+                "type": "string",
+                "pattern": "^[0-9]+(ms|s)$",
+                "default": "200ms",
+                "description": "Wait before the second attempt. Each later wait doubles, with jitter. Use 10ms through 5s. The default is 200ms."
+              },
+              "max_delay": {
+                "type": "string",
+                "pattern": "^[0-9]+(ms|s)$",
+                "default": "1500ms",
+                "description": "Cap one wait, and cap a Retry-After value. Use 10ms through 30s and at least base_delay. The default is 1500ms."
+              },
+              "total_timeout": {
+                "type": "string",
+                "pattern": "^[0-9]+(ms|s)$",
+                "default": "2s",
+                "description": "Bound the waits and the repeated attempts, measured from the start of the first attempt. Use 100ms through 30s. The default is 2s. The source timeout bounds the complete read."
+              }
+            }
+          },
           "token_env": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
           "token_file": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Use a regular file with a maximum size of 4 KiB. On Unix, let only the owner access the file. Use mode 0600. The binary does not accept files that a group or other users can access. On Windows, use a user-only ACL. The binary does not examine Windows ACLs." },
           "token_header": {
@@ -130,6 +182,75 @@
             "additionalProperties": { "type": "string", "maxLength": 4096 },
             "propertyNames": { "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$" },
             "description": "Use static headers without secrets. Do not use authentication-related names, method or URL override headers, representation or conditional headers, or reserved headers."
+          },
+          "auth": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["scheme"],
+            "description": "Use one declarative authentication scheme. Set only the keys that the scheme reads. Every secret needs a _env or _file reference and at least 8 characters. A literal token, password, or secret key is refused. Do not set auth together with token_env, token_file, or token_header.",
+            "properties": {
+              "scheme": {
+                "type": "string",
+                "enum": ["bearer", "basic", "header", "pve_api_token", "pbs_api_token"],
+                "description": "bearer sends Authorization: Bearer TOKEN. basic sends Authorization: Basic base64(USER:PASSWORD). header sends a custom header with the token as the full value. pve_api_token sends Authorization: PVEAPIToken=TOKENID=SECRET. pbs_api_token sends Authorization: PBSAPIToken TOKENID:SECRET."
+              },
+              "header": {
+                "type": "string",
+                "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$",
+                "description": "The header name for the header scheme. The binary also refuses a reserved name and a name that repeats a static header."
+              },
+              "username": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^[^:\\x00-\\x1F\\x7F-\\x9F]+$",
+                "description": "The basic-auth user name. It is not a secret, and it must not contain a colon."
+              },
+              "token_id": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^[^\\x00-\\x20\\x7F-\\xA0:=]+@[^\\x00-\\x20\\x7F-\\xA0:=@!]+![^\\x00-\\x20\\x7F-\\xA0:=@!]+$",
+                "description": "The PVE or PBS token identifier, for example monitoring@pve!readonly. It is not a secret."
+              },
+              "token_env": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+              "token_file": { "type": "string", "maxLength": 4096, "pattern": "^[^\\x00-\\x1F\\x7F-\\x9F]*[^\\s\\x00-\\x1F\\x7F-\\x9F][^\\x00-\\x1F\\x7F-\\x9F]*$", "description": "Use an owner-only file with a maximum size of 4 KiB. The rules are the same as for token_file of the source." },
+              "password_env": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+              "password_file": { "type": "string", "maxLength": 4096, "pattern": "^[^\\x00-\\x1F\\x7F-\\x9F]*[^\\s\\x00-\\x1F\\x7F-\\x9F][^\\x00-\\x1F\\x7F-\\x9F]*$", "description": "Use an owner-only file with a maximum size of 4 KiB. The rules are the same as for token_file of the source." },
+              "secret_env": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+              "secret_file": { "type": "string", "maxLength": 4096, "pattern": "^[^\\x00-\\x1F\\x7F-\\x9F]*[^\\s\\x00-\\x1F\\x7F-\\x9F][^\\x00-\\x1F\\x7F-\\x9F]*$", "description": "Use an owner-only file with a maximum size of 4 KiB. The rules are the same as for token_file of the source." }
+            },
+            "allOf": [
+              {
+                "if": { "properties": { "scheme": { "const": "bearer" } }, "required": ["scheme"] },
+                "then": {
+                  "propertyNames": { "enum": ["scheme", "token_env", "token_file"] },
+                  "oneOf": [{ "required": ["token_env"] }, { "required": ["token_file"] }]
+                }
+              },
+              {
+                "if": { "properties": { "scheme": { "const": "header" } }, "required": ["scheme"] },
+                "then": {
+                  "required": ["header"],
+                  "propertyNames": { "enum": ["scheme", "header", "token_env", "token_file"] },
+                  "oneOf": [{ "required": ["token_env"] }, { "required": ["token_file"] }]
+                }
+              },
+              {
+                "if": { "properties": { "scheme": { "const": "basic" } }, "required": ["scheme"] },
+                "then": {
+                  "required": ["username"],
+                  "propertyNames": { "enum": ["scheme", "username", "password_env", "password_file"] },
+                  "oneOf": [{ "required": ["password_env"] }, { "required": ["password_file"] }]
+                }
+              },
+              {
+                "if": { "properties": { "scheme": { "enum": ["pve_api_token", "pbs_api_token"] } }, "required": ["scheme"] },
+                "then": {
+                  "required": ["token_id"],
+                  "propertyNames": { "enum": ["scheme", "token_id", "secret_env", "secret_file"] },
+                  "oneOf": [{ "required": ["secret_env"] }, { "required": ["secret_file"] }]
+                }
+              }
+            ]
           }
         },
         "allOf": [
@@ -138,7 +259,8 @@
             "then": {
               "anyOf": [
                 { "required": ["token_env"] },
-                { "required": ["token_file"] }
+                { "required": ["token_file"] },
+                { "required": ["auth"] }
               ]
             }
           },
@@ -156,6 +278,18 @@
                 { "required": ["token_file"] }
               ]
             }
+          },
+          {
+            "not": { "required": ["auth", "token_env"] },
+            "description": "Do not set auth together with token_env. Use one method."
+          },
+          {
+            "not": { "required": ["auth", "token_file"] },
+            "description": "Do not set auth together with token_file. Use one method."
+          },
+          {
+            "not": { "required": ["auth", "token_header"] },
+            "description": "Do not set auth together with token_header. Use one method."
           }
         ]
       }

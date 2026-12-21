@@ -6,8 +6,51 @@ This file records project changes. Its format uses
 
 ## [Unreleased]
 
+### Added
+
+- Add an optional `auth` block for each source with the `bearer`, `basic`,
+  `header`, `pve_api_token`, and `pbs_api_token` schemes. Each secret comes from
+  an environment variable or an owner-only file. The older token fields keep
+  their behavior. See `docs/authentication.md`.
+- Add request rate and in-flight limits for each source in the shared HTTP
+  client. The new keys are `limits.max_concurrent_source_requests` (default 8),
+  `sources.<name>.max_requests_per_minute`, and
+  `sources.<name>.max_concurrent_requests`. See `docs/source-limits.md`.
+- Add an opt-in `retry` block for each source, with bounded attempts, backoff,
+  jitter, `Retry-After`, and total time. Retries are disabled by default.
+- Add the source reasons `source_concurrency_limited` and `retry_exhausted`, and
+  the `max_concurrent_source_requests` field of `evidence_capabilities`.
+- Add `observed_at_quality`, `observed_at_future`, `clock_skew_seconds`, and
+  `time_uncertainty_seconds` to evidence items. Only a time that the source
+  supplied can report `exact`.
+- Add `timestamp_quality`, timestamp counters, and a lower bound of the clock
+  offset to source outcomes.
+- Add `order_confidence` and `approximate_order_pairs` to `incident_context` and
+  `service_status`. A gap below 5 seconds between two sources reports
+  `approximate`.
+- Add `--redact-test`, an offline check of the redaction rules against sanitized
+  cases. It fails when a part of a listed value stays visible, and it prints rule
+  positions, not matched values.
+- Add `docs/adding-an-adapter.md`, the guide to add a source kind through one
+  descriptor.
+- Document why this GET-only server cannot read Pi-hole v6 or TrueNAS 26 and
+  later. See `docs/transport-blocked-sources.md`.
+
 ### Changed
 
+- Apply `limits.max_source_requests_per_minute` (default 100) to every source
+  kind, not only to Healthchecks. Increase `max_requests_per_minute` for a source
+  that needs more requests.
+- Replace the limit of eight concurrent source collections for the complete
+  server with limits for each source. A saturated source no longer delays other
+  sources.
+- Name the `auth` block in the configuration errors for a missing Healthchecks
+  token and for a `base_url` with userinfo or a query.
+- Report a token that the server cannot read at startup as `source NAME auth:`
+  with the cause. The redaction hid a part of the earlier message.
+- Mark a Gatus result time without a zone with `source_zone_known: false`.
+- Separate build, fixture, and live verification in the platform matrix. The
+  tests fail when these pages stay behind a tagged release.
 - Use MCP Go SDK 1.9.1, `jsonschema-go` 0.4.4, and `golang.org/x/sys` 0.51.0.
 - Run the Dependabot auto-merge workflow on `pull_request`. GitHub blocks
   `pull_request_target` on public repositories, so each earlier run failed at
@@ -17,6 +60,10 @@ This file records project changes. Its format uses
 
 ### Security
 
+- Redact each `auth` secret, its joined and base64 forms, and their URL-escaped
+  and JSON-escaped forms.
+- Remove scalar values and anchor names from YAML parse errors, because a
+  misplaced secret can be one of them.
 - Require Go 1.26.12 or later. It corrects GO-2026-7049, GO-2026-7051, and
   GO-2026-7052 in the standard library `net/http` packages.
 

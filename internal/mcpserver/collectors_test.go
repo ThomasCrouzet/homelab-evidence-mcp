@@ -2,8 +2,6 @@ package mcpserver
 
 import (
 	"context"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -55,67 +53,17 @@ func TestSourceErrorOutcomeDistinguishesCancellation(t *testing.T) {
 
 func TestWithSourceTimeoutSkipsCanceledWork(t *testing.T) {
 	app := &App{
-		Cfg:       &config.Config{Limits: config.Limits{PerSourceTimeout: time.Second}},
-		sourceSem: make(chan struct{}, 1),
+		Cfg: &config.Config{Limits: config.Limits{PerSourceTimeout: time.Second}},
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	called := false
-	outcome, items := app.withSourceTimeout(ctx, "source", evidence.SourceGatus, func(context.Context) ([]evidence.Item, error) {
+	outcome, items := app.RunSource(ctx, "source", evidence.SourceGatus, func(context.Context) ([]evidence.Item, error) {
 		called = true
 		return nil, nil
 	})
 	if called || len(items) != 0 || outcome.Status != "canceled" {
 		t.Fatalf("called=%v items=%d outcome=%+v", called, len(items), outcome)
-	}
-}
-
-func TestWithSourceTimeoutLimitsConcurrency(t *testing.T) {
-	app := &App{
-		Cfg: &config.Config{Limits: config.Limits{
-			PerSourceTimeout: time.Second,
-		}},
-		sourceSem: make(chan struct{}, 2),
-	}
-
-	var current atomic.Int64
-	var maximum atomic.Int64
-	var wg sync.WaitGroup
-	outcomes := make(chan evidence.SourceOutcome, 8)
-	for i := 0; i < 8; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			outcome, _ := app.withSourceTimeout(
-				context.Background(),
-				"source",
-				evidence.SourceHealthchecks,
-				func(context.Context) ([]evidence.Item, error) {
-					active := current.Add(1)
-					for {
-						previous := maximum.Load()
-						if active <= previous || maximum.CompareAndSwap(previous, active) {
-							break
-						}
-					}
-					time.Sleep(20 * time.Millisecond)
-					current.Add(-1)
-					return nil, nil
-				},
-			)
-			outcomes <- outcome
-		}()
-	}
-	wg.Wait()
-	close(outcomes)
-
-	if got := maximum.Load(); got > 2 {
-		t.Fatalf("max concurrency=%d, want <= 2", got)
-	}
-	for outcome := range outcomes {
-		if outcome.Status != "ok" {
-			t.Fatalf("unexpected outcome: %+v", outcome)
-		}
 	}
 }
 
@@ -129,13 +77,13 @@ func TestHistoricalSnapshotWindowsSkipUpstream(t *testing.T) {
 		collect func() (evidence.SourceOutcome, []evidence.Item)
 	}{
 		{name: "docker", collect: func() (evidence.SourceOutcome, []evidence.Item) {
-			return app.collectDockerWindow(ctx, "svc", &config.DockerRef{Source: "docker"}, past, end)
+			return collectDockerWindow(ctx, app, "svc", config.DockerRef{Source: "docker"}, past, end)
 		}},
 		{name: "beszel", collect: func() (evidence.SourceOutcome, []evidence.Item) {
-			return app.collectBeszelWindow(ctx, "svc", &config.BeszelRef{Source: "beszel"}, past, end)
+			return collectBeszelWindow(ctx, app, "svc", config.BeszelRef{Source: "beszel"}, past, end)
 		}},
 		{name: "healthchecks snapshot", collect: func() (evidence.SourceOutcome, []evidence.Item) {
-			return app.collectHCWindow(ctx, "svc", &config.HealthchecksRef{Source: "hc"}, past, end)
+			return collectHCWindow(ctx, app, "svc", config.HealthchecksRef{Source: "hc"}, past, end)
 		}},
 	}
 	for _, tc := range cases {

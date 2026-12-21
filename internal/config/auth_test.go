@@ -99,7 +99,7 @@ func TestHasAnyBinding(t *testing.T) {
 	if HasAnyBinding(Service{}) {
 		t.Fatal("expected false")
 	}
-	if !HasAnyBinding(Service{Sources: ServiceSources{Gatus: &GatusRef{Source: "g"}}}) {
+	if !HasAnyBinding(Service{Sources: Sources(GatusRef{Source: "g", EndpointKey: "e"})}) {
 		t.Fatal("expected true")
 	}
 }

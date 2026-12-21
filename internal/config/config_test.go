@@ -453,7 +453,7 @@ func TestParse_AcceptsReadOnlyUniqueKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := cfg.Services[0].Sources.Healthchecks.CheckUniqueKey; got != "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" {
+	if got := cfg.Services[0].Sources.Binding("healthchecks").(HealthchecksRef).CheckUniqueKey; got != "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" {
 		t.Fatalf("unique key=%q", got)
 	}
 }
@@ -818,12 +818,12 @@ func TestParse_HealthchecksHistoryMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := cfg.Services[0].Sources.Healthchecks.HistoryMode; got != "snapshot" {
+	if got := cfg.Services[0].Sources.Binding("healthchecks").(HealthchecksRef).HistoryMode; got != "snapshot" {
 		t.Fatalf("default history mode=%q", got)
 	}
 	cfg, err = Parse(healthchecksConfig("        check_name: backup\n        history_mode: transitions\n"))
-	if err != nil || cfg.Services[0].Sources.Healthchecks.HistoryMode != "transitions" {
-		t.Fatalf("history mode=%q err=%v", cfg.Services[0].Sources.Healthchecks.HistoryMode, err)
+	if err != nil || cfg.Services[0].Sources.Binding("healthchecks").(HealthchecksRef).HistoryMode != "transitions" {
+		t.Fatalf("history mode=%q err=%v", cfg.Services[0].Sources.Binding("healthchecks").(HealthchecksRef).HistoryMode, err)
 	}
 	if _, err := Parse(healthchecksConfig("        check_name: backup\n        history_mode: full\n")); err == nil {
 		t.Fatal("invalid history mode was accepted")

@@ -3,6 +3,14 @@
 The default branch and the latest public release can differ by documentation
 commits.
 
+Project version: 0.3.0
+
+Latest release: v0.3.0
+
+The project version comes from `internal/version/version.txt`. The latest
+release is the release that [platform validation](platforms.md) describes. A test
+in `internal/docscheck` fails when these values disagree.
+
 ## Latest public release
 
 The latest public release is `v0.3.0`, published 2026-11-30. This release is

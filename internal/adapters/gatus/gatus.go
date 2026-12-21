@@ -211,6 +211,9 @@ func (c *Client) fetchAll(ctx context.Context, fallback time.Time) ([]endpointSt
 	for _, p := range paths {
 		// LockedClient.Get closes the body before it gives the response.
 		resp, body, err := c.HTTP.Get(ctx, c.DestName, p, c.Headers) //nolint:bodyclose
+		if httpx.LimitReached(err) {
+			return nil, time.Time{}, err
+		}
 		if err != nil {
 			lastErr = err
 			continue
@@ -371,6 +374,9 @@ func (c *Client) itemFromResult(serviceID string, ep endpointStatus, r endpointR
 	}
 	if !sourceTimeKnown {
 		attrs["collection_time_derived"] = true
+	} else if _, err := time.Parse(zonelessLayout, strings.TrimSpace(r.Timestamp)); err == nil {
+		// parseTS reads this layout as UTC. The source did not state the zone.
+		attrs["source_zone_known"] = false
 	}
 	redactions := keyRedactions + nameRedactions + groupRedactions
 	truncated := keyCut || nameCut || groupCut
@@ -427,6 +433,9 @@ func (c *Client) now() time.Time {
 	return time.Now().UTC()
 }
 
+// zonelessLayout is the accepted timestamp layout that carries no zone.
+const zonelessLayout = "2006-01-02 15:04:05"
+
 func parseTS(s string) (time.Time, bool) {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -436,7 +445,7 @@ func parseTS(s string) (time.Time, bool) {
 		time.RFC3339Nano,
 		time.RFC3339,
 		"2006-01-02T15:04:05.999999999Z07:00",
-		"2006-01-02 15:04:05",
+		zonelessLayout,
 	}
 	for _, f := range formats {
 		if t, err := time.Parse(f, s); err == nil {
