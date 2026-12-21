@@ -1,0 +1,14 @@
+# Defect: token_env names an empty environment variable. Set the variable, or
+# use token_file with an owner-only file.
+version: 1
+sources:
+  healthchecks-main:
+    kind: healthchecks
+    base_url: http://127.0.0.1:18683
+    token_env: HEM_ABSENT_TOKEN
+services:
+  - id: media
+    sources:
+      healthchecks:
+        source: healthchecks-main
+        check_tags: [media]

@@ -162,23 +162,20 @@ cd homelab-evidence-mcp
 go run ./demo
 ```
 
-The bundled Go SDK client connects through an in-memory MCP session.
-It discovers seven tools, lists the fixture service `media`, and collects
-status, incident, log, and cron evidence.
-It checks redaction, hostile instruction markers, partial results, and GET-only
-requests.
+The demo serves four local fixtures, builds the binary, and calls it over stdio.
+It lists the seven tools and prints service, status, incident, and cron
+evidence. The incident shows a redacted credential, a marked hostile
+instruction, and incomplete coverage. The demo fails if a source receives an
+unexpected request, such as one that is not a `GET`.
 
-Selected expected output from the bundled fixtures:
+The last line of the output is:
 
 ```text
-initialize: ok (in-memory MCP session)
-tools/list: 7 tools
-non-GET HTTP calls observed: 0
-DEMO OK
+demo: ok
 ```
 
-The full output includes JSON results, varying timestamps, and opaque IDs.
-The demo does not exercise the stdio executable.
+The [quickstart](docs/quickstart.md) shows the complete output, explains the
+incident timeline, and lists common configuration errors.
 
 ### Installation
 
@@ -452,6 +449,8 @@ See [Contributing](CONTRIBUTING.md) for the development and test rules.
 <!-- readme:section documentation -->
 ## Documentation
 
+- [Quickstart](docs/quickstart.md) from a configuration to an incident
+  timeline, with a terminal recording
 - [Configuration example](docs/configuration-example.md),
   [YAML template](config.example.yaml), and [JSON schema](config.schema.json)
 - [MCP clients](docs/mcp-hosts.md) and [incident playbook](docs/playbook.md)

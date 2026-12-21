@@ -1,0 +1,12 @@
+# Defect: a query string in base_url. A base_url cannot hold a query.
+version: 1
+sources:
+  gatus-main:
+    kind: gatus
+    base_url: http://127.0.0.1:18680/?group=media
+services:
+  - id: media
+    sources:
+      gatus:
+        source: gatus-main
+        endpoint_key: media-app

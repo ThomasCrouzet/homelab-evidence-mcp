@@ -1,0 +1,44 @@
+# Quickstart stack: four read-only sources and one service.
+# Each base_url is a placeholder. Replace it with your own endpoint, and set the
+# token variable before you start the server.
+version: 1
+limits:
+  default_window: 1h
+  max_incident_window: 24h
+  max_cron_window: 24h
+  max_log_lines: 20
+  max_evidence_items: 50
+  per_source_timeout: 2s
+  total_timeout: 5s
+  max_tool_calls_per_minute: 60
+  max_concurrent_tools: 2
+sources:
+  gatus-main:
+    kind: gatus
+    base_url: http://127.0.0.1:18680
+  docker-media:
+    kind: docker
+    base_url: http://127.0.0.1:18681
+  loki-main:
+    kind: loki
+    base_url: http://127.0.0.1:18682
+  healthchecks-main:
+    kind: healthchecks
+    base_url: http://127.0.0.1:18683
+    token_env: HEM_QUICKSTART_TOKEN
+services:
+  - id: media
+    display_name: Media
+    sources:
+      gatus:
+        source: gatus-main
+        endpoint_key: media-app
+      docker:
+        source: docker-media
+        container_name: media
+      loki:
+        source: loki-main
+        selector: '{container="media"}'
+      healthchecks:
+        source: healthchecks-main
+        check_tags: [media]

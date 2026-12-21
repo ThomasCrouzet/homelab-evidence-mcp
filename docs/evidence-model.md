@@ -43,6 +43,11 @@ then source identity. The random opaque `id` never decides the order of two
 items with equal time. When a limit keeps the newest items, the same rules
 decide the boundary. ntfy same-second messages keep the source receipt order.
 
+Snapshot sources have no event time, and the server reads them at the same
+time. Adjacent `collection_derived` items less than one second apart sort by
+source family and service, not by `observed_at`. Thus, two runs give the same
+order. This order is not evidence that one state came first.
+
 Before emission, the server cleans and redacts source identifiers, summaries,
 and text attributes. It uses size limits for these values. Numeric fields and
 closed vocabularies keep their structure. The server derives the Loki

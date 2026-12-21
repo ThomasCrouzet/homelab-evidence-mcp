@@ -1,0 +1,14 @@
+# Defect: a binding key inside a source. A source accepts kind, base_url, and
+# source settings only. endpoint_key belongs to the service binding.
+version: 1
+sources:
+  gatus-main:
+    kind: gatus
+    base_url: http://127.0.0.1:18680
+    endpoint_key: media-app
+services:
+  - id: media
+    sources:
+      gatus:
+        source: gatus-main
+        endpoint_key: media-app
