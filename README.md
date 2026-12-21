@@ -473,7 +473,9 @@ Current limitations:
 - **Collection limits:** Responses can be truncated. Inspect source outcomes,
   `truncated`, and warnings before drawing conclusions.
 - **Hostile content:** Log and notification text remains untrusted after
-  redaction. Clock skew can affect timeline order.
+  redaction.
+- **Clock skew:** It can affect timeline order. See
+  [order across sources](docs/evidence-model.md#order-across-sources).
 
 The [roadmap](ROADMAP.md) lists possible directions without release commitments.
 Report bugs through

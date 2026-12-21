@@ -301,6 +301,8 @@ func (a *App) toolServiceStatus(ctx context.Context, _ *mcp.CallToolRequest, in 
 		if configured == 0 {
 			complete = false
 		}
+		evidence.AnnotateItemTimes(items)
+		evidence.AnnotateOutcomeTimes(sources, items)
 		items, selectionTruncated := evidence.KeepNewest(items, a.Cfg.Limits.MaxEvidenceItems)
 		if items == nil {
 			items = []evidence.Item{}
@@ -308,18 +310,21 @@ func (a *App) toolServiceStatus(ctx context.Context, _ *mcp.CallToolRequest, in 
 		if sources == nil {
 			sources = []evidence.SourceOutcome{}
 		}
+		orderConfidence, approximatePairs := evidence.OrderConfidence(items)
 		out := ServiceStatusOut{
-			ServiceID:        svc.ID,
-			DisplayName:      a.safeDisplayName(svc.DisplayName),
-			Items:            items,
-			Sources:          sources,
-			Complete:         complete,
-			SourceComplete:   complete,
-			DeliveryComplete: !selectionTruncated,
-			Truncated:        selectionTruncated || anySourceTruncated(sources),
-			Reason:           coverageReason(configured),
-			RetrievedAt:      time.Now().UTC().Format(time.RFC3339),
-			Note:             "This response is a snapshot. The tool does not get data from Loki or ntfy. The response can contain zero checks in a failure state. This condition does not prove health for sources without configuration.",
+			ServiceID:             svc.ID,
+			DisplayName:           a.safeDisplayName(svc.DisplayName),
+			Items:                 items,
+			Sources:               sources,
+			OrderConfidence:       orderConfidence,
+			ApproximateOrderPairs: approximatePairs,
+			Complete:              complete,
+			SourceComplete:        complete,
+			DeliveryComplete:      !selectionTruncated,
+			Truncated:             selectionTruncated || anySourceTruncated(sources),
+			Reason:                coverageReason(configured),
+			RetrievedAt:           time.Now().UTC().Format(time.RFC3339),
+			Note:                  "This response is a snapshot. The tool does not get data from Loki or ntfy. The response can contain zero checks in a failure state. This condition does not prove health for sources without configuration.",
 		}
 		out.ByteBudget = a.Cfg.Limits.MaxIncidentBytes
 		for finalizeServiceStatusSize(&out) > out.ByteBudget && len(out.Items) > 0 {
@@ -330,6 +335,7 @@ func (a *App) toolServiceStatus(ctx context.Context, _ *mcp.CallToolRequest, in 
 		if out.ByteBudgetTruncated {
 			out.Truncated = true
 			out.DeliveryComplete = false
+			out.OrderConfidence, out.ApproximateOrderPairs = evidence.OrderConfidence(out.Items)
 		}
 		if finalizeServiceStatusSize(&out) > out.ByteBudget {
 			return a.toolErrorWithReason("service_status", svc.ID, "response_budget_exceeded", fmt.Errorf("response budget %d bytes cannot hold the source metadata", out.ByteBudget))
@@ -451,6 +457,8 @@ func (a *App) toolIncidentContext(ctx context.Context, _ *mcp.CallToolRequest, i
 			// Compact mode reserves per-source items before it applies max_items.
 			buildMax = 0
 		}
+		evidence.AnnotateItemTimes(items)
+		evidence.AnnotateOutcomeTimes(sources, items)
 		bundle := correlation.BuildTimeline(svc.ID, winStart, winEnd, items, sources, buildMax)
 		if configured == 0 {
 			complete = false
@@ -530,6 +538,10 @@ func (a *App) toolSearchLogs(ctx context.Context, _ *mcp.CallToolRequest, in sea
 		if items == nil {
 			items = []evidence.Item{}
 		}
+		evidence.AnnotateItemTimes(items)
+		outcomes := []evidence.SourceOutcome{o}
+		evidence.AnnotateOutcomeTimes(outcomes, items)
+		o = outcomes[0]
 		out := SearchLogsOut{
 			ServiceID:        svc.ID,
 			EffectiveStart:   winStart.Format(time.RFC3339),
@@ -615,6 +627,8 @@ func (a *App) toolFailedCrons(ctx context.Context, _ *mcp.CallToolRequest, in fa
 		if scopeExcluded || configured == 0 {
 			complete = false
 		}
+		evidence.AnnotateItemTimes(items)
+		evidence.AnnotateOutcomeTimes(sources, items)
 		items, selectionTruncated := evidence.KeepNewest(items, a.Cfg.Limits.MaxEvidenceItems)
 		if items == nil {
 			items = []evidence.Item{}

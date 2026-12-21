@@ -92,6 +92,7 @@ func finalizeIncidentResponse(bundle *evidence.Bundle, maxItems int) error {
 
 // RebuildCompactDerived refreshes the item-derived fields after selection.
 func RebuildCompactDerived(bundle *evidence.Bundle, maxItems int) {
+	bundle.OrderConfidence, bundle.ApproximateOrderPairs = evidence.OrderConfidence(bundle.Items)
 	finalizeOmittedSources(bundle)
 	correlation.RebuildDerived(bundle, maxItems)
 	if bundle.Items == nil {

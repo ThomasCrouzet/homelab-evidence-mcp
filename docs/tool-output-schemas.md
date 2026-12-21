@@ -9,6 +9,17 @@ carries the same facts in pretty-printed JSON.
 - Collections are arrays. `items`, `sources`, `services`, `adapters_active`,
   and similar lists are `[]` when empty, never `null`.
 - `observed_at` and window fields are RFC3339 timestamps with timezone.
+- `observed_at_quality` is `exact`, `low_confidence`, `collection_derived`, or
+  `missing`. `observed_at_future`, `clock_skew_seconds`, and
+  `time_uncertainty_seconds` are optional. See
+  [timestamp quality](evidence-model.md#timestamp-quality).
+- `order_confidence` is `exact` or `approximate` on `incident_context` and
+  `service_status`. `approximate_order_pairs` is optional. See
+  [order across sources](evidence-model.md#order-across-sources).
+- A source outcome reports optional `timestamp_quality`, the counters
+  `exact_timestamps`, `low_confidence_timestamps`,
+  `collection_derived_timestamps`, and `missing_timestamps`, plus
+  `clock_offset_seconds` and `clock_offset_resolution_seconds`.
 - `severity` is `info`, `warning`, `error`, `critical`, or `unknown`.
 - `freshness` is `live`, `recent`, `stale`, `unknown`, `cached`, or `missing`.
 - `source` and source outcome `kind` are `gatus`, `docker`, `loki`,

@@ -29,6 +29,12 @@ Each evidence item has these fields:
   not change when the evidence cache serves the item.
 - `cache_read_at` is the time of a `get_evidence` cache read. It does not
   replace the source collection time in `retrieved_at`.
+- `observed_at_quality` is `exact`, `low_confidence`, `collection_derived`, or
+  `missing`. It states how the item obtained `observed_at`.
+- `observed_at_future` marks a source time ahead of the server clock.
+  `clock_skew_seconds` gives that lead in whole seconds, rounded down.
+- `time_uncertainty_seconds` bounds `observed_at` in whole seconds. It stays
+  absent for an `exact` time and for a time without a bound.
 
 ## Timeline order
 
@@ -97,6 +103,103 @@ reports `retention_limited: true` and `complete: false`, because the adapter
 cannot prove that the source retained the complete window. The API also cannot
 prove a restart gap in the default memory storage.
 
+## Timestamp quality
+
+Each item states how it obtained `observed_at`. The field is
+`observed_at_quality`:
+
+- `exact` means the source supplied the event time. Loki gives the line time.
+  Gatus gives the result time. ntfy gives the message time. Healthchecks gives
+  the transition time in transition mode. The value describes the origin of the
+  time. It does not prove that the source clock is correct.
+- `low_confidence` means the source supplied a time that bounds the event only
+  loosely. A Gatus result time without a zone has this quality. The server reads
+  it as UTC, sets `attributes.source_zone_known` to `false`, and reports a
+  `time_uncertainty_seconds` of 14 hours.
+- `collection_derived` means `observed_at` is the server read time. Docker,
+  Beszel, and a Healthchecks snapshot use it. A Gatus item also uses it when the
+  endpoint is absent, has no results, or has no usable result time. A
+  Healthchecks `last_ping` does not bound the state change, because a check can
+  keep one state through many pings.
+- `missing` means the item has no usable time. The server does not put such an
+  item in a timeline. A ntfy message without a usable time counts in
+  `unknown_time_records` and stays out of the timeline.
+
+The server never replaces a missing source time with the collection time
+without `observed_at_quality: collection_derived`. Collection time stays in
+`retrieved_at` as well.
+
+A source clock can run ahead of the server clock. Two fields report it:
+
+- `observed_at_future` is true when `observed_at` is more than 5 seconds after
+  `retrieved_at`. Five seconds is `FutureTolerance`.
+- `clock_skew_seconds` gives that lead in whole seconds, rounded down. It stays
+  absent when the time has no zone, because the zone can cause the lead.
+
+The server keeps the reported time as it is. It does not correct a future time
+and it does not move the record to the server clock.
+
+## Clock offset
+
+An item time can only show a clock that runs ahead. Each source outcome adds a
+measured lower bound:
+
+- `clock_offset_seconds` is the largest lead of an `exact` item time over the
+  read time. It stays absent when no such item is future-dated.
+- `clock_offset_resolution_seconds` is 1. The server rounds the lead down to
+  whole seconds, so the value does not exceed the measured lead.
+
+The indicator uses only data that the server already receives. It needs no
+extra request. Limits:
+
+- The indicator is a lower bound only when the clock of the source wrote the
+  time. A Loki client supplies the line time, so a Loki lead can belong to that
+  client.
+- The indicator cannot see a source clock that runs behind the server clock. A
+  behind clock produces an older event time, which looks like age.
+- A slow response lowers the measured lead, because `retrieved_at` follows the
+  response.
+- A source cache hit also lowers it. The body keeps its item times, but
+  `retrieved_at` is the later cache read. The lead decreases by the cache age,
+  and the mark disappears at 5 seconds or less.
+- A windowed tool drops a dated record after the end of the window. The default
+  end is the request time. Thus, `incident_context`, `search_logs`, and
+  `failed_crons` can omit the records that show the lead. An absent
+  `clock_offset_seconds` does not prove that the clocks agree.
+- A source without an `exact` item reports no offset. Docker and Beszel report
+  no offset for this reason.
+
+## Order across sources
+
+A multi-source timeline adds two fields:
+
+- `order_confidence` is `exact` or `approximate` for the cross-source order.
+- `approximate_order_pairs` counts the returned items whose order relative to an
+  earlier item of another source is uncertain. Each item counts once, although
+  it can be uncertain relative to several earlier items.
+
+The order of two items from different sources is uncertain in these cases:
+
+1. One item has a collection-derived, missing, or future-dated time.
+2. The time gap is less than the sum of both time uncertainties plus 5 seconds.
+   Five seconds is `FutureTolerance`. Two `exact` times less than 5 seconds apart
+   are in this case, because the server does not mark a lead up to that value.
+
+Both fields describe the returned items. The server computes them again after a
+selection limit or the byte budget omits items, so they do not describe the
+order of an omitted item. The source outcome counters keep the omitted items.
+
+The marker changes no item order. The deterministic tie break stays: time,
+source family, service identity, stable source position, source identity, then
+id. Thus, an equal-time pair keeps a stable order and reports `approximate`.
+
+Use `approximate` as a warning. A reader must not present the order as a causal
+sequence. A response with `order_confidence: exact` proves only that the times
+are far enough apart for the reported uncertainty. It does not prove that the
+device clocks agree. A clock that runs behind stays unmarked. A larger lead also
+stays unmarked when the item is older than that lead. Thus, items that are 5
+seconds or more apart can still have the wrong order.
+
 ## Multi-source envelope
 
 A grouped response contains:
@@ -104,6 +207,7 @@ A grouped response contains:
 - The requested and effective windows
 - Items sorted by date, source, stable source position, identity, and
   identifier
+- `order_confidence` and `approximate_order_pairs` for the cross-source order
 - The state and truncation of each source: `ok`, `error`, `timeout`,
   `canceled`, `skipped`, or `absent`
 - `source_complete` reports whether every queried source answered with
@@ -155,6 +259,14 @@ Execution status and evidence coverage are separate:
 - `cache_state` is `hit`, `miss`, `mixed`, or `disabled`.
   `cache_age_seconds` gives the age of the oldest cached snapshot used. These
   fields do not change `observed_at`.
+- `timestamp_quality` gives the weakest timestamp quality of the items that the
+  outcome collected, before a selection limit or the byte budget omits items.
+  The counters `exact_timestamps`, `low_confidence_timestamps`,
+  `collection_derived_timestamps`, and `missing_timestamps` state how many items
+  had each quality.
+  `clock_offset_seconds` and `clock_offset_resolution_seconds` report the
+  measured clock lead. See
+  [Timestamp quality](evidence-model.md#timestamp-quality).
 
 A multi-source result sets `complete` for the whole result. An `ok` source with
 `complete: false` means the source answered only part of the request. A

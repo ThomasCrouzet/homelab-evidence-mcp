@@ -44,21 +44,24 @@ type ListServicesOut struct {
 
 // ServiceStatusOut is the output of service_status.
 type ServiceStatusOut struct {
-	ServiceID           string                   `json:"service_id"`
-	DisplayName         string                   `json:"display_name"`
-	Items               []evidence.Item          `json:"items"`
-	Sources             []evidence.SourceOutcome `json:"sources"`
-	Complete            bool                     `json:"complete"`
-	SourceComplete      bool                     `json:"source_complete"`
-	DeliveryComplete    bool                     `json:"delivery_complete"`
-	Truncated           bool                     `json:"truncated"`
-	ByteBudget          int                      `json:"byte_budget"`
-	ByteSize            int                      `json:"byte_size"`
-	ByteBudgetTruncated bool                     `json:"byte_budget_truncated"`
-	OmittedItems        int                      `json:"omitted_items"`
-	Reason              string                   `json:"reason,omitempty"`
-	RetrievedAt         string                   `json:"retrieved_at"`
-	Note                string                   `json:"note"`
+	ServiceID   string                   `json:"service_id"`
+	DisplayName string                   `json:"display_name"`
+	Items       []evidence.Item          `json:"items"`
+	Sources     []evidence.SourceOutcome `json:"sources"`
+	// OrderConfidence is exact or approximate for the cross-source order.
+	OrderConfidence       string `json:"order_confidence"`
+	ApproximateOrderPairs int    `json:"approximate_order_pairs,omitempty"`
+	Complete              bool   `json:"complete"`
+	SourceComplete        bool   `json:"source_complete"`
+	DeliveryComplete      bool   `json:"delivery_complete"`
+	Truncated             bool   `json:"truncated"`
+	ByteBudget            int    `json:"byte_budget"`
+	ByteSize              int    `json:"byte_size"`
+	ByteBudgetTruncated   bool   `json:"byte_budget_truncated"`
+	OmittedItems          int    `json:"omitted_items"`
+	Reason                string `json:"reason,omitempty"`
+	RetrievedAt           string `json:"retrieved_at"`
+	Note                  string `json:"note"`
 }
 
 // IncidentContextOut is the output of incident_context.
@@ -119,10 +122,11 @@ var (
 
 func mustOutputSchema[T any]() *jsonschema.Schema {
 	options := &jsonschema.ForOptions{TypeSchemas: map[reflect.Type]*jsonschema.Schema{
-		reflect.TypeFor[evidence.Kind]():       {Type: "string", Enum: evidenceKindEnum()},
-		reflect.TypeFor[evidence.SourceKind](): {Type: "string", Enum: sourceKindEnum()},
-		reflect.TypeFor[evidence.Severity]():   {Type: "string", Enum: severityEnum()},
-		reflect.TypeFor[evidence.Freshness]():  {Type: "string", Enum: freshnessEnum()},
+		reflect.TypeFor[evidence.Kind]():        {Type: "string", Enum: evidenceKindEnum()},
+		reflect.TypeFor[evidence.SourceKind]():  {Type: "string", Enum: sourceKindEnum()},
+		reflect.TypeFor[evidence.Severity]():    {Type: "string", Enum: severityEnum()},
+		reflect.TypeFor[evidence.Freshness]():   {Type: "string", Enum: freshnessEnum()},
+		reflect.TypeFor[evidence.TimeQuality](): {Type: "string", Enum: timeQualityEnum()},
 	}}
 	schema, err := jsonschema.For[T](options)
 	if err != nil {
@@ -189,6 +193,11 @@ func freshnessEnum() []any {
 	return stringEnum(string(evidence.FreshnessLive), string(evidence.FreshnessRecent),
 		string(evidence.FreshnessStale), string(evidence.FreshnessUnknown),
 		string(evidence.FreshnessCached), string(evidence.FreshnessMissing))
+}
+
+func timeQualityEnum() []any {
+	return stringEnum(string(evidence.TimeQualityExact), string(evidence.TimeQualityLowConfidence),
+		string(evidence.TimeQualityCollectionDerived), string(evidence.TimeQualityMissing))
 }
 
 func stringEnum(values ...string) []any {
