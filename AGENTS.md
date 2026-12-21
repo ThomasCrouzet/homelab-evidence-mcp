@@ -129,8 +129,12 @@ make build
   scan results as artifacts.
 - Release on a tag `v*.*.*` that satisfies the invariant above. The release
   workflow checks and signs the release, and a `workflow_dispatch` run on `main`
-  does not publish. See `docs/release-verification.md`. Dependabot raises
-  routine updates and the auto-merge workflow handles them.
+  does not publish. See `docs/release-verification.md`.
+- Dependabot raises routine updates. The auto-merge workflow merges patch
+  updates and stable minor updates. Merge manually a major update, a 0.x minor,
+  a pre-release, a `dependabot/fetch-metadata` update, and each group that
+  contains one of them.
 - `internal/releaseworkflow` tests `.github/workflows/`. It rejects a `secrets.`
   reference in a shell line or a job-level `env`, and it asserts the signing job
-  design. Run `go test ./internal/releaseworkflow` after a workflow change.
+  design. It also runs the auto-merge classify script, which needs `bash` and
+  `jq`. Run `go test ./internal/releaseworkflow` after a workflow change.
