@@ -226,6 +226,14 @@ sources:
       header: X-API-KEY
       token_env: UNIFI_API_KEY
 
+  opensearch:
+    kind: opensearch
+    base_url: https://opensearch.example.internal:9200
+    # Use a credential with cluster_monitor and read on the bound indices.
+    auth:
+      scheme: bearer
+      token_env: OPENSEARCH_TOKEN
+
 # The auth block supports five schemes. Each one maps to one request header:
 #   bearer:        Authorization: Bearer TOKEN
 #   basic:         Authorization: Basic BASE64(USER_NAME:PASSWORD)
@@ -353,6 +361,19 @@ services:
         site: default
         devices: [media-switch]
         client_count: false
+      opensearch:
+        source: opensearch
+        # Cluster health is always read. A search needs the fixed query, time
+        # field, message field, and _source allowlist below.
+        indices: [app-logs]
+        query: "level:ERROR AND service:api"
+        time_field: "@timestamp"
+        message_field: message
+        fields: ["@timestamp", message, level, service]
+        size: 100
+        timeout: 1s
+        terminate_after: 10000
+        max_window: 24h
 
   - id: git-forge
     display_name: Git Forge

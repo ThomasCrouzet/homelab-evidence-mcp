@@ -264,6 +264,33 @@ Verification levels:
 - `unifi/clients-11.1.61.json`: UniFi Network 11.1.61
   `GET /v1/sites/{siteId}/clients?limit=0&offset=0`. Level: documented-replay.
   Covers a zero-record page with a non-zero `totalCount`.
+- `opensearch/root-3.10.1.json`: OpenSearch 3.10.1 `GET /` response. Level:
+  documented-replay. Fields follow `MainResponse.java` lines 119 to 129 and
+  `Build.java` (`distribution`). Names are synthetic under `example.internal`.
+- `opensearch/health-green-3.10.1.json`,
+  `opensearch/health-yellow-3.10.1.json`,
+  `opensearch/health-red-3.10.1.json`: OpenSearch 3.10.1
+  `GET /_cluster/health?level=cluster` responses. Level: documented-replay.
+  Field names and order follow `ClusterHealthResponse.java` lines 474 to 491:
+  `status`, `timed_out`, node counts, shard counts, and
+  `active_shards_percent_as_number`. The three states are the upstream
+  `ClusterHealthStatus` words.
+- `opensearch/search-hits-3.10.1.json`: OpenSearch 3.10.1
+  `GET /{index}/_search` response with two hits. Level: documented-replay.
+  Fields follow `SearchResponse.java` lines 90 to 92, 351 to 353, 595 to 638,
+  `SearchHits.java` lines 229 to 238, and `SearchHit.java`. The index name,
+  document ids, and message text are synthetic. The `_source` fields
+  `@timestamp`, `message`, `level`, and `service` are example log fields.
+- `opensearch/search-partial-shard-3.10.1.json`: OpenSearch 3.10.1 search
+  response with `_shards.failed` 1 and one hit. Level: documented-replay.
+  The `_shards` fields follow `SearchResponse.java` lines 595 to 638. The
+  failure `reason` is synthetic and the adapter does not copy it.
+- `opensearch/search-empty-3.10.1.json`: OpenSearch 3.10.1 search response with
+  `hits.total.value` 0 and an empty `hits.hits` array. Level:
+  documented-replay. The upstream `SearchResponse` writes `total` and `hits`.
+- `opensearch/search-malformed-3.10.1.json`: OpenSearch 3.10.1 search response
+  with `hits.total.value` of the wrong JSON type. Level: synthetic-contract.
+  The test server uses it to check that the adapter refuses a malformed value.
 
 ## Upstream references
 
@@ -304,6 +331,11 @@ Verification levels:
   (official integration API 11.1.61, local console server only), with
   <https://developer.ui.com/network/v11.1.61/gettingstarted> and
   <https://developer.ui.com/network/v11.1.61/error-handling>
+- OpenSearch: <https://github.com/opensearch-project/OpenSearch/releases/tag/3.10.1>
+  and the server sources at that tag: `ClusterHealthResponse.java`,
+  `RestClusterHealthAction.java`, `SearchResponse.java`, `RestSearchAction.java`,
+  `MainResponse.java`, `RestMainAction.java`, `SearchHits.java`, and
+  `SearchHit.java`
 
 ## Review
 

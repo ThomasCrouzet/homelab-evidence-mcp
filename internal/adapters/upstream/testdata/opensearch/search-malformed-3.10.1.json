@@ -1,0 +1,1 @@
+{"took":1,"timed_out":false,"_shards":{"total":1,"successful":1,"skipped":0,"failed":0},"hits":{"total":{"value":"not-a-number","relation":"eq"},"hits":[{"_source":{"@timestamp":"2026-12-21T10:05:00.000Z","message":"request ok"}}]}}

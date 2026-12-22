@@ -165,6 +165,19 @@ release that the live check used.
   or a service call. The binding refuses `person`, `device_tracker` and `zone`
   entities because their state is a location. History and logbook need the
   recorder. Logbook entries report only time, domain and configured entity.
+- **OpenSearch**:
+  Compatibility: unverified
+  Upstream version: OpenSearch 3.10.1
+  Evidence: documented replay of the root, cluster health, search, partial
+  shard, empty and malformed fixtures under
+  `internal/adapters/upstream/testdata/opensearch/`
+  Access path: `GET /`, `GET /_cluster/health?level=cluster`, and an optional
+  fixed `GET /{indices}/_search`
+  Gap: no live cluster check. The kind serves `service_status` and
+  `incident_context` only; it is not part of `search_logs`. The adapter sends
+  no POST request, no request body, no scroll, and no `source` parameter. It
+  refuses a server that does not prove OpenSearch on `GET /`. Elasticsearch is
+  not supported.
 - **Tailscale**:
   Compatibility: unverified
   Upstream version: tailscale.com/client/tailscale/v2 v2.13.0 (devices list)

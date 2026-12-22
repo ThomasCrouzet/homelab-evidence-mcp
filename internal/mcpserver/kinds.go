@@ -28,6 +28,7 @@ func builtinKinds() []registry.Kind {
 		homeAssistantKind(),
 		tailscaleKind(),
 		unifiKind(),
+		opensearchKind(),
 	}
 }
 

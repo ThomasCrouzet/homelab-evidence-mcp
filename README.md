@@ -22,6 +22,8 @@ evidence from Gatus, Docker Engine, Loki, Healthchecks, Beszel, ntfy,
 Prometheus, Alertmanager, metrics endpoints, Kubernetes, Proxmox VE,
 Proxmox Backup Server, OPNsense, AdGuard Home, Home Assistant, Tailscale, and
 UniFi Network.
+@@INTRO@@
+Proxmox Backup Server, OPNsense, AdGuard Home, Home Assistant, Tailscale, and OpenSearch.
 A configured `service_id` connects each service's identities across sources.
 The MCP client receives one redacted timeline with timestamps, source states,
 and collection limits.
@@ -70,6 +72,7 @@ All routes below use `GET`.
 | Home Assistant | `/api/states/{entity_id}` | State, history, logbook |
 | Tailscale | `/tailnet/{tailnet}/devices` | Device control state |
 | UniFi Network | `/v1/sites/{siteId}/devices` | Device state, client count |
+| OpenSearch | `/_cluster/health` | Cluster health, fixed search |
 
 Gatus selects the latest status by the greatest valid timestamp. An undated
 record or a record without a success field makes the snapshot coverage
