@@ -1,23 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="640" viewBox="0 0 1120 640" role="img" aria-labelledby="title desc">
-  <title id="title">Homelab evidence collection flow</title>
-  <desc id="desc">A stdio MCP request selects a service ID. A configured registry maps it to Gatus, Docker, Loki, Healthchecks, Beszel, and ntfy. GET-only collection, limits, redaction, and timestamp handling produce a bounded evidence timeline. Correlation does not identify a root cause.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="620" viewBox="0 0 1120 620" role="img" aria-labelledby="title desc">
+  <title id="title">Homelab evidence collection flow by source category</title>
+  <desc id="desc">An MCP client sends a stdio tool request with a service ID. The configured service registry maps it to eight source categories: uptime and heartbeat checks, container and cluster state, metric and log stores, alert and notification state, host and disk health, virtualization and backup, network and DNS and device control, and automation and dashboards. GET-only collection, fixed destinations, limits, redaction, and timestamp handling produce one bounded evidence timeline. Correlation presents evidence and does not identify a root cause.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#247d76"/></marker>
     <style>text{font-family:Arial,Helvetica,sans-serif;fill:#193d3b}.title{font-size:30px;font-weight:700}.label{font-size:20px;font-weight:700}.body{font-size:16px}.small{font-size:14px;fill:#516d69}.eyebrow{font-size:13px;font-weight:700;letter-spacing:2px;fill:#247d76}.box{fill:#fff;stroke:#c7ded9;stroke-width:1.5}.line{fill:none;stroke:#247d76;stroke-width:2;marker-end:url(#arrow)}</style>
   </defs>
-  <rect width="1120" height="640" rx="24" fill="#f2f8f6"/>
+  <rect width="1120" height="620" rx="24" fill="#f2f8f6"/>
   <text x="40" y="39" class="eyebrow">HOMELAB EVIDENCE / DATA FLOW</text>
-  <text x="40" y="79" class="title">Many sources. One service timeline.</text>
+  <text x="40" y="79" class="title">Many source kinds. One service timeline.</text>
   <path d="M40 106H1080" stroke="#c7ded9"/>
-  <text x="40" y="149" class="eyebrow">SOURCE RESPONSES</text>
-  <rect x="40" y="168" width="270" height="50" rx="10" class="box"/><text x="60" y="199" class="body">Gatus / endpoint status</text>
-  <rect x="40" y="230" width="270" height="50" rx="10" class="box"/><text x="60" y="261" class="body">Docker / container state</text>
-  <rect x="40" y="292" width="270" height="50" rx="10" class="box"/><text x="60" y="323" class="body">Loki / selected log streams</text>
-  <rect x="40" y="354" width="270" height="50" rx="10" class="box"/><text x="60" y="385" class="body">Healthchecks / job status</text>
-  <rect x="40" y="416" width="270" height="50" rx="10" class="box"/><text x="60" y="447" class="body">Beszel / host snapshot</text>
-  <rect x="40" y="478" width="270" height="50" rx="10" class="box"/><text x="60" y="509" class="body">ntfy / selected topic</text>
-  <path d="M310 193H350V503H310M310 255H350M310 317H350M310 379H350M310 441H350" fill="none" stroke="#247d76" stroke-width="2"/>
-  <path d="M350 349H398" class="line"/>
+  <text x="40" y="149" class="eyebrow">SOURCE CATEGORIES</text>
+  <rect x="40" y="166" width="272" height="42" rx="10" class="box"/><text x="60" y="193" class="body">Uptime and heartbeat checks</text>
+  <rect x="40" y="218" width="272" height="42" rx="10" class="box"/><text x="60" y="245" class="body">Container and cluster state</text>
+  <rect x="40" y="270" width="272" height="42" rx="10" class="box"/><text x="60" y="297" class="body">Metric and log stores</text>
+  <rect x="40" y="322" width="272" height="42" rx="10" class="box"/><text x="60" y="349" class="body">Alert and notification state</text>
+  <rect x="40" y="374" width="272" height="42" rx="10" class="box"/><text x="60" y="401" class="body">Host and disk health</text>
+  <rect x="40" y="426" width="272" height="42" rx="10" class="box"/><text x="60" y="453" class="body">Virtualization and backup</text>
+  <rect x="40" y="478" width="272" height="42" rx="10" class="box"/><text x="60" y="505" class="body">Network, DNS, and devices</text>
+  <rect x="40" y="530" width="272" height="42" rx="10" class="box"/><text x="60" y="557" class="body">Automation and dashboards</text>
+  <path d="M312 187H352V551H312M312 239H352M312 291H352M312 343H352M312 395H352M312 447H352M312 499H352" fill="none" stroke="#247d76" stroke-width="2"/>
+  <path d="M352 369H398" class="line"/>
   <rect x="400" y="145" width="300" height="82" rx="14" class="box"/>
   <text x="422" y="179" class="label">MCP client / stdio</text>
   <text x="422" y="207" class="body">Tool request + service_id</text>

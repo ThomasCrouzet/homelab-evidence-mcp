@@ -43,7 +43,7 @@ Source requests send credentials and query parameters to configured APIs.
 Redacted results go to the MCP client, which may send them to its model provider.
 The optional audit file persists operation metadata locally.
 
-![GET-only adapters feed a service registry and a redacted evidence timeline.](docs/diagrams/evidence-flow.svg)
+![Eight source categories feed a service registry and one redacted evidence timeline.](docs/diagrams/evidence-flow.svg)
 
 <!-- readme:section capabilities -->
 ## Source adapters
