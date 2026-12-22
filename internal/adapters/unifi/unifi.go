@@ -378,8 +378,10 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 	}
 
 	// Resolve the site on each read. The site id never stays in configuration.
+	// The internal reference is unique. Two sites can have one name.
 	siteID := ""
 	siteFound := false
+	sitesByName := map[string]bool{}
 	sitesComplete := true
 	offset := int64(0)
 	for page := 0; ; page++ {
@@ -422,9 +424,11 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 				result.Partial = true
 				continue
 			}
-			if !siteFound && (*row.Name == binding.Site || *row.InternalReference == binding.Site) {
+			if *row.InternalReference == binding.Site {
 				siteFound = true
 				siteID = *row.ID
+			} else if *row.Name == binding.Site {
+				sitesByName[*row.ID] = true
 			}
 		}
 		next := meta.offset + int64(len(rows))
@@ -437,6 +441,16 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 			break
 		}
 		offset = next
+	}
+	if !siteFound && len(sitesByName) > 1 {
+		result.Partial = true
+		result.Items = append(result.Items, c.ambiguousItem(serviceID, "site", binding.Site, c.now()))
+		return result, nil
+	}
+	if !siteFound {
+		for id := range sitesByName {
+			siteFound, siteID = true, id
+		}
 	}
 	if !siteFound {
 		if sitesComplete && result.Discarded == 0 && !result.Partial {
@@ -511,9 +525,10 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 
 	// Match every configured device against all records before the item bound.
 	type selection struct {
-		selector string
-		missing  bool
-		record   deviceRow
+		selector  string
+		missing   bool
+		ambiguous bool
+		record    deviceRow
 	}
 	var selections []selection
 	used := map[string]bool{}
@@ -521,7 +536,11 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 		matched := -1
 		matches := 0
 		for index, record := range records {
-			if selector == *record.ID || selector == *record.Name {
+			if selector == *record.ID {
+				matched, matches = index, 1
+				break
+			}
+			if selector == *record.Name {
 				matches++
 				if matched < 0 {
 					matched = index
@@ -529,8 +548,9 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 			}
 		}
 		if matches > 1 {
-			result.Discarded++
 			result.Partial = true
+			selections = append(selections, selection{selector: selector, ambiguous: true})
+			continue
 		}
 		if matched >= 0 {
 			id := *records[matched].ID
@@ -559,6 +579,10 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 		if chosen.missing {
 			result.Items = append(result.Items, c.missingItem(serviceID, "device", chosen.selector, c.now()))
 			result.MissingExpected = true
+			continue
+		}
+		if chosen.ambiguous {
+			result.Items = append(result.Items, c.ambiguousItem(serviceID, "device", chosen.selector, c.now()))
 			continue
 		}
 		record := chosen.record
@@ -853,6 +877,17 @@ func (c *Client) missingItem(serviceID, object, selector string, at time.Time) e
 		Freshness: evidence.FreshnessMissing,
 		Untrusted: true,
 	}
+}
+
+// ambiguousItem reports a configured name that two or more objects have. It
+// reports no state, because the name does not identify one object.
+func (c *Client) ambiguousItem(serviceID, object, selector string, at time.Time) evidence.Item {
+	item := c.missingItem(serviceID, object, selector, at)
+	item.Summary = "unifi " + object + " name matches more than one " + object
+	item.Attributes["state"] = "ambiguous"
+	item.Attributes["found"] = true
+	item.Freshness = evidence.FreshnessUnknown
+	return item
 }
 
 // clientCountItem is the aggregate client total count. It holds no client

@@ -924,6 +924,10 @@ is refused. The adapter reads a local console only and has this behavior:
   re-provision changes it. A configured site that a complete site list does not
   hold gives an explicit missing item with `attributes.found: false`, severity
   `unknown`, and `freshness: missing`.
+- An internal reference and a device id are unique, so they win over a name. A
+  name of two sites or of two devices gives one item with `state: ambiguous`,
+  severity `unknown`, and a partial read. Configure the internal reference or the
+  device id then.
 - The adapter walks every page of `GET /v1/sites/{siteId}/devices` with
   `limit=200`, compares every record with the binding device names or ids, and
   then bounds the items of the read by the local budget. A configured device

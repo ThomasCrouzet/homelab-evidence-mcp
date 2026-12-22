@@ -462,3 +462,48 @@ func TestUnifiIncompleteListGivesNoMissingItem(t *testing.T) {
 		}
 	}
 }
+
+// A name of two objects identifies none of them. The adapter must not report the
+// state of the first one.
+func TestUnifiSharedNameIsAmbiguous(t *testing.T) {
+	const otherSite = "99999999-9999-4999-8999-999999999999"
+	site := func(id, name, reference string) string {
+		return `{"id":"` + id + `","name":"` + name + `","internalReference":"` + reference + `"}`
+	}
+	sites := ""
+	client, _, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == SitesPath:
+			_, _ = w.Write([]byte(`{"count":2,"data":[` + sites + `],"limit":200,"offset":0,"totalCount":2}`))
+		case r.URL.Path == DevicesPath(testSiteID):
+			_, _ = w.Write([]byte(`{"count":2,"data":[` + deviceJSON(testDev1, "ap", "ONLINE") + `,` +
+				deviceJSON(testDev2, "ap", "OFFLINE") + `],"limit":200,"offset":0,"totalCount":2}`))
+		case !writeFixtureRoutes(w, r, t):
+			http.NotFound(w, r)
+		}
+	})
+	read := func(device string) Result {
+		t.Helper()
+		result, err := client.Snapshot(context.Background(), "edge", Binding{Site: "home", Devices: []string{device}}, 200)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Items) != 1 {
+			t.Fatalf("items %+v", result.Items)
+		}
+		return result
+	}
+
+	sites = site(otherSite, "home", "a") + "," + site(testSiteID, "home", "b")
+	if got := read(testDev2); got.Items[0].Attributes["state"] != "ambiguous" || !got.Partial || got.MissingExpected {
+		t.Errorf("two sites with one name: %+v", got)
+	}
+	// The internal reference is unique, so it wins over the name of another site.
+	sites = site(otherSite, "home", "a") + "," + site(testSiteID, "other", "home")
+	if got := read(testDev2); got.Items[0].Attributes["state"] != "offline" || got.Partial {
+		t.Errorf("internal reference: %+v", got)
+	}
+	if got := read("ap"); got.Items[0].Attributes["state"] != "ambiguous" || got.Items[0].Severity != "unknown" || !got.Partial || got.MissingExpected {
+		t.Errorf("two devices with one name: %+v", got)
+	}
+}
