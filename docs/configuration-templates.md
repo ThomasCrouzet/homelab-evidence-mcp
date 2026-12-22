@@ -51,8 +51,16 @@ their sources need.
 
 ### Existing files and file mode
 
-Without `--force`, the command refuses an existing output file with exit code
-`2` and does not change it.
+Without `--force`, the command refuses an existing file with exit code `2` and
+does not change it. It writes a temporary file with mode `0600` in the same
+directory and syncs it, then makes a hard link from the temporary file to the
+output path. The link fails if the output path exists, so a target that
+appears during the write is not replaced. An interrupted write leaves no
+partial file at the output path. The command removes the temporary file after
+a failure and after a success. On a file system without hard links, the
+command uses an exclusive create instead. That create removes a partial file
+after a failure.
+
 With `--force`, the command writes a temporary file in the same directory,
 syncs it, and renames it over the old file.
 A failure leaves the old file in place and removes the temporary file.
