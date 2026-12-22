@@ -935,8 +935,8 @@ is refused. The adapter reads a local console only and has this behavior:
   `u5g_incorrect_topology`. Unknown text gives `unknown` with severity
   `unknown`. `ONLINE` is the last state that the controller knows.
 - The adapter reads `GET /v1/sites/{siteId}/devices/{deviceId}/statistics/latest`
-  for each named device only. `attributes.last_heartbeat` contains `lastHeartbeatAt`.
-  The adapter compares the heartbeat age with the interval from
+  for each named device only. `attributes.last_heartbeat` contains
+  `lastHeartbeatAt`. The adapter compares the heartbeat age with the interval from
   `lastHeartbeatAt` to `nextHeartbeatAt`. A status `online` and a heartbeat
   older than twice that interval is contradictory data and gives severity
   `unknown`. A failed statistics read keeps the device item, sets
@@ -1066,17 +1066,18 @@ v0.11.0. The adapter has this behavior:
   the local item budget reports `truncated: true` and `complete: false`.
 - `device_status` is a bit mask. Bit 1 gives `failed_smart: true` and bit 2
   gives `failed_scrutiny: true`; either bit gives `state: failed` with
-  severity `error`. Bit 8 is the passed override; alone it gives
-  `state: override` with severity `warning`. Any other bit sets
-  `unknown_status_bits: true` and gives `state: unknown` with severity
-  `unknown`. An archived disk gives `state: archived` with severity `info`.
+  severity `error`, also without a sample. Bit 8 is the passed override; alone
+  it gives `state: override` with severity `warning`. Any other bit sets
+  `unknown_status_bits: true`. Without a failure bit, it gives `state:
+  unknown` with severity `unknown`. An archived disk gives `state: archived`
+  with severity `info`.
 - An item is `resource_state` with `attributes.temperature_c` and
-  `attributes.power_on_hours` when the sample holds positive values. A missing
-  `smart` member, a missing or zero collector date, or zero hours with zero
-  temperature gives `state: unknown`, not healthy. `observed_at` is
-  `collector_date` when it is a valid sample time, with `source_time_known:
-  true`. Otherwise `observed_at` is the collection time with
-  `source_time_known: false`.
+  `attributes.power_on_hours` when the sample holds positive values. The
+  server omits a zero value. When no failure bit is set, a missing `smart`
+  member or a missing or zero collector date gives `state: unknown`, not
+  healthy. `observed_at` is `collector_date` when it is a valid sample time,
+  with `source_time_known: true`. Otherwise `observed_at` is the collection
+  time with `source_time_known: false`.
 - `stale_after` sets the collector-date threshold from `1m` through `720h`.
   The default is `24h`. An older sample gives `state: stale` with severity
   `warning`, `collector_stale: true`, and `collector_age_seconds`. A future
@@ -1090,8 +1091,8 @@ v0.11.0. The adapter has this behavior:
   `complete: false` with `partial_fetch`. A summary HTTP 500 or `success:
   false` is an error whose message holds no response body. Scrutiny has no
   authentication, so bind it to loopback or an authenticating read-only proxy.
-- One binding reads a snapshot. The evidence kind is `resource_state`. A past
-  incident window reports `unsupported_history` and sends no request. The
+- One binding reads a snapshot for `service_status`. The evidence kind is
+  `resource_state`. The kind is not part of `incident_context`. The
   temperature history route and device detail route are out of scope. The
   `failed_crons` API is not offered.
 

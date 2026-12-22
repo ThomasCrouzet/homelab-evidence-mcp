@@ -38,13 +38,6 @@ func scrutinyKind() registry.Kind {
 				}
 				return collectScrutinySnapshot(ctx, host, serviceID, ref)
 			},
-			Window: func(ctx context.Context, host registry.Host, serviceID string, binding config.Binding, window registry.Window) (evidence.SourceOutcome, []evidence.Item) {
-				ref, ok := binding.(config.ScrutinyRef)
-				if !ok {
-					return bindingMismatch(scrutiny.Kind)
-				}
-				return collectScrutinyWindow(ctx, host, serviceID, ref, window)
-			},
 		},
 	}
 }
@@ -69,20 +62,6 @@ func collectScrutinySnapshot(ctx context.Context, host registry.Host, serviceID 
 	})
 	applyScrutinyResult(&outcome, result)
 	markEmpty(&outcome)
-	return outcome, items
-}
-
-func collectScrutinyWindow(ctx context.Context, host registry.Host, serviceID string, ref config.ScrutinyRef, window registry.Window) (evidence.SourceOutcome, []evidence.Item) {
-	if !window.End.IsZero() && windowIsHistorical(window.End) {
-		return unsupportedHistory(ref.Source, scrutiny.Kind), nil
-	}
-	outcome, items := collectScrutinySnapshot(ctx, host, serviceID, ref)
-	if outcome.Status == "ok" && !window.End.IsZero() {
-		items = filterCurrentSnapshots(items, window.Start, window.End)
-		outcome.ItemCount = len(items)
-		markSnapshotHistory(&outcome, window.Start, window.End)
-		markEmpty(&outcome)
-	}
 	return outcome, items
 }
 

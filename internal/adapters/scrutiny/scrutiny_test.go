@@ -361,3 +361,28 @@ func TestScrutinyUsesOnlyTwoGetRoutes(t *testing.T) {
 		}
 	}
 }
+
+// device_status is a stored fact of the server. It stays valid without a SMART
+// sample, and beside a status bit that the adapter does not know.
+func TestScrutinyFailedDiskStaysFailed(t *testing.T) {
+	const smart = `,"smart":{"collector_date":"2026-12-21T10:00:00Z","temp":34}`
+	for name, record := range map[string]string{
+		"no sample":   `{"device":{"archived":false,"device_status":1}}`,
+		"zero date":   `{"device":{"archived":false,"device_status":2},"smart":{"collector_date":"0001-01-01T00:00:00Z"}}`,
+		"unknown bit": `{"device":{"archived":false,"device_status":5}` + smart + `}`,
+	} {
+		server := &testServer{
+			summary: func() (int, string) {
+				return http.StatusOK, `{"success":true,"data":{"summary":{"00000000-0000-4000-8000-000000000101":` + record + `}}}`
+			},
+			health: func() (int, string) { return http.StatusOK, fixture(t, "health-ok-v0.11.0.json") },
+		}
+		result, err := newTestClient(t, server).Read(context.Background(), "nas", Options{Disks: []Disk{disk("101", "disk-101")}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Items) != 1 || result.Items[0].Attributes["state"] != "failed" || result.Items[0].Severity != evidence.SeverityError {
+			t.Errorf("%s: items %+v", name, result.Items)
+		}
+	}
+}

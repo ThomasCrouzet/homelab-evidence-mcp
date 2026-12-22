@@ -298,19 +298,13 @@ func (c *Client) diskItem(serviceID, display, sourceID string, rec record, colle
 	case rec.Archived:
 		state = "archived"
 		severity = evidence.SeverityInfo
-	case unknownBits:
-		state = "unknown"
-		severity = evidence.SeverityUnknown
-	case !rec.HasSmart || !rec.HasDate:
-		state = "unknown"
-		if failedSmart || failedScrutiny {
-			severity = evidence.SeverityError
-		} else {
-			severity = evidence.SeverityUnknown
-		}
 	case failedSmart || failedScrutiny:
+		// The server stores the failure bits. They stay valid without a sample.
 		state = "failed"
 		severity = evidence.SeverityError
+	case unknownBits, !rec.HasSmart, !rec.HasDate:
+		state = "unknown"
+		severity = evidence.SeverityUnknown
 	case passedOverride:
 		state = "override"
 		severity = evidence.SeverityWarning
