@@ -59,6 +59,9 @@ type Result struct {
 	Discarded            int
 	UnknownTime          int
 	RetentionLimited     bool
+	// Unattributed counts the events in the window that the label selector
+	// cannot link to the service.
+	Unattributed int
 }
 
 // Client reads one Kubernetes API through the shared HTTP client.
@@ -171,9 +174,9 @@ type listOutcome struct {
 	items                []evidence.Item
 	discarded            int
 	unknownTime          int
+	unattributed         int
 	paginationUnverified bool
 	partial              bool
-	forbidden            bool
 }
 
 type recordOutcome int
@@ -183,45 +186,55 @@ const (
 	recordDiscard
 	recordUnknownTime
 	recordOutside
+	// recordSpan is a repeated event without a dated occurrence in the window.
+	recordSpan
+	recordUnattributed
 )
 
-type itemBuilder func(raw json.RawMessage, namespace string, collected time.Time) (evidence.Item, recordOutcome)
+// itemBuilder makes one item. collected is the time of the upstream response,
+// and retrieved is the time of the current read.
+type itemBuilder func(raw json.RawMessage, collected, retrieved time.Time) (evidence.Item, recordOutcome)
 
 func pathFor(namespace, resource string) string {
 	return "/api/v1/namespaces/" + url.PathEscape(namespace) + "/" + resource
 }
 
 // list reads one namespace list with its page walk and one restart on HTTP 410.
+// Only the pod list uses the label selector: an event does not have the labels
+// of its pod. A pod holds environment values, so its body stays out of the
+// response cache.
 func (c *Client) list(ctx context.Context, namespace, resource string, binding Binding, budget *requestBudget, build itemBuilder) (listOutcome, error) {
 	var out listOutcome
+	selector := ""
+	if resource == "pods" {
+		selector = binding.LabelSelector
+		ctx = httpx.WithoutStore(ctx)
+	}
 	limit := pageLimit(binding)
 	base := pathFor(namespace, resource)
 
 	for attempt := 0; attempt < 2; attempt++ {
 		var items []evidence.Item
-		discarded, unknownTime := 0, 0
+		discarded, unknownTime, unattributed, span := 0, 0, 0, false
 		continueToken := ""
 		pages := 0
 		restart := false
-		final := false
 
 		for {
 			if pages >= pagesMaxPerList && continueToken != "" {
 				out.paginationUnverified = true
 				out.partial = true
-				final = true
 				break
 			}
 			if budget.used >= requestsMaxPerRead {
 				out.paginationUnverified = true
 				out.partial = true
-				final = true
 				break
 			}
 			query := url.Values{}
 			query.Set("limit", strconv.Itoa(limit))
-			if binding.LabelSelector != "" {
-				query.Set("labelSelector", binding.LabelSelector)
+			if selector != "" {
+				query.Set("labelSelector", selector)
 			}
 			if continueToken != "" {
 				query.Set("continue", continueToken)
@@ -240,21 +253,15 @@ func (c *Client) list(ctx context.Context, namespace, resource string, binding B
 					case se.code == http.StatusGone && continueToken != "":
 						out.paginationUnverified = true
 						out.partial = true
-						final = true
-					case se.code == http.StatusForbidden && pages == 0:
-						out.forbidden = true
-						return out, err
 					case pages == 0:
 						return out, err
 					default:
 						out.partial = true
-						final = true
 					}
 				} else if pages == 0 {
 					return out, err
 				} else {
 					out.partial = true
-					final = true
 				}
 				break
 			}
@@ -264,12 +271,12 @@ func (c *Client) list(ctx context.Context, namespace, resource string, binding B
 					return out, fmt.Errorf("kubernetes %s list: %w", resource, err)
 				}
 				out.partial = true
-				final = true
 				break
 			}
 			pages++
+			retrieved := c.now()
 			for _, raw := range raws {
-				item, status := build(raw, namespace, collected)
+				item, status := build(raw, collected, retrieved)
 				switch status {
 				case recordOK:
 					items = append(items, item)
@@ -277,10 +284,13 @@ func (c *Client) list(ctx context.Context, namespace, resource string, binding B
 					discarded++
 				case recordUnknownTime:
 					unknownTime++
+				case recordSpan:
+					span = true
+				case recordUnattributed:
+					unattributed++
 				}
 			}
 			if env.Metadata.Continue == "" {
-				final = true
 				break
 			}
 			continueToken = env.Metadata.Continue
@@ -289,11 +299,11 @@ func (c *Client) list(ctx context.Context, namespace, resource string, binding B
 		if restart {
 			continue
 		}
-		if final || len(items) > 0 || discarded > 0 || unknownTime > 0 {
-			out.items = items
-			out.discarded = discarded
-			out.unknownTime = unknownTime
-		}
+		out.items = items
+		out.discarded = discarded
+		out.unknownTime = unknownTime
+		out.unattributed = unattributed
+		out.partial = out.partial || span
 		break
 	}
 	return out, nil
@@ -307,22 +317,33 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 	if max <= 0 {
 		max = c.limit()
 	}
-	retrievedAt := c.now()
-	budget := &requestBudget{}
-	var result Result
-	var firstErr error
-	readable := 0
-
-	for _, namespace := range binding.Namespaces {
-		ns := namespace
-		build := func(raw json.RawMessage, namespace string, collected time.Time) (evidence.Item, recordOutcome) {
-			item, ok := c.podItem(raw, serviceID, namespace, collected, retrievedAt, binding.RestartWarning)
+	result, err := c.eachNamespace(binding, func(namespace string, budget *requestBudget) (listOutcome, error) {
+		return c.list(ctx, namespace, "pods", binding, budget, func(raw json.RawMessage, collected, retrieved time.Time) (evidence.Item, recordOutcome) {
+			item, ok := c.podItem(raw, serviceID, namespace, collected, retrieved, binding.RestartWarning)
 			if !ok {
 				return evidence.Item{}, recordDiscard
 			}
 			return item, recordOK
-		}
-		outcome, err := c.list(ctx, ns, "pods", binding, budget, build)
+		})
+	})
+	if err != nil {
+		return Result{}, err
+	}
+	kept, truncated := evidence.KeepNewest(result.Items, max)
+	result.Truncated = truncated
+	result.Items = kept
+	return result, nil
+}
+
+// eachNamespace runs one read for each allowlisted namespace with one shared
+// request budget. A failed namespace keeps the items of the other namespaces.
+func (c *Client) eachNamespace(binding Binding, read func(namespace string, budget *requestBudget) (listOutcome, error)) (Result, error) {
+	budget := &requestBudget{}
+	var result Result
+	var firstErr error
+	readable := 0
+	for _, namespace := range binding.Namespaces {
+		outcome, err := read(namespace, budget)
 		if err != nil {
 			var se *httpStatusError
 			if errors.As(err, &se) && se.code == http.StatusUnauthorized {
@@ -354,6 +375,7 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 		result.Items = append(result.Items, outcome.items...)
 		result.Discarded += outcome.discarded
 		result.UnknownTime += outcome.unknownTime
+		result.Unattributed += outcome.unattributed
 		result.Partial = result.Partial || outcome.partial
 		result.PaginationUnverified = result.PaginationUnverified || outcome.paginationUnverified
 	}
@@ -366,9 +388,6 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 	for index := range result.Items {
 		result.Items[index].Order = index
 	}
-	kept, truncated := evidence.KeepNewest(result.Items, max)
-	result.Truncated = truncated
-	result.Items = kept
 	return result, nil
 }
 
@@ -412,28 +431,7 @@ func (c *Client) podItem(raw json.RawMessage, serviceID, namespace string, colle
 	for _, status := range pod.Status.ContainerStatuses {
 		restarts += status.RestartCount
 	}
-	waitingReason := ""
-	restartReason := ""
-	exitCode := 0
-	haveExitCode := false
-	for _, status := range pod.Status.ContainerStatuses {
-		if waitingReason == "" && status.State.Waiting != nil && status.State.Waiting.Reason != "" {
-			waitingReason = closedReason(status.State.Waiting.Reason, waitingReasons)
-		}
-		terminated := status.LastState.Terminated
-		if terminated == nil {
-			terminated = status.State.Terminated
-		}
-		if terminated != nil {
-			if restartReason == "" && terminated.Reason != "" {
-				restartReason = closedReason(terminated.Reason, terminationReasons)
-			}
-			if !haveExitCode {
-				exitCode = terminated.ExitCode
-				haveExitCode = true
-			}
-		}
-	}
+	failure := failureOf(pod.Status.InitContainerStatuses, pod.Status.ContainerStatuses)
 	terminating := pod.Metadata.DeletionTimestamp != nil && *pod.Metadata.DeletionTimestamp != ""
 	containerCount := len(pod.Status.ContainerStatuses)
 	attrs := map[string]any{
@@ -446,14 +444,17 @@ func (c *Client) podItem(raw json.RawMessage, serviceID, namespace string, colle
 		"labels_dropped":      len(pod.Metadata.Labels),
 		"annotations_dropped": len(pod.Metadata.Annotations),
 	}
-	if restartReason != "" {
-		attrs["restart_reason"] = restartReason
+	if failure.terminated != nil {
+		attrs["exit_code"] = failure.terminated.ExitCode
+		if failure.terminated.Reason != "" {
+			attrs["restart_reason"] = closedReason(failure.terminated.Reason, terminationReasons)
+		}
 	}
-	if waitingReason != "" {
-		attrs["waiting_reason"] = waitingReason
+	if failure.waiting != "" {
+		attrs["waiting_reason"] = closedReason(failure.waiting, waitingReasons)
 	}
-	if haveExitCode {
-		attrs["exit_code"] = exitCode
+	if failure.init {
+		attrs["init_container"] = true
 	}
 	summary := fmt.Sprintf("kubernetes pod %s ready=%t restarts=%d containers=%d", state, ready, restarts, containerCount)
 	if terminating {
@@ -492,7 +493,8 @@ type podRecord struct {
 			Type   string `json:"type"`
 			Status string `json:"status"`
 		} `json:"conditions"`
-		ContainerStatuses []containerStatus `json:"containerStatuses"`
+		InitContainerStatuses []containerStatus `json:"initContainerStatuses"`
+		ContainerStatuses     []containerStatus `json:"containerStatuses"`
 	} `json:"status"`
 }
 
@@ -513,6 +515,57 @@ type terminalReason struct {
 	Reason   string `json:"reason"`
 	Message  string `json:"message"`
 	ExitCode int    `json:"exitCode"`
+}
+
+// containerFailure holds the state of the one container that explains the pod.
+type containerFailure struct {
+	waiting    string
+	terminated *terminalReason
+	init       bool
+}
+
+// lastTermination gives the newest termination of a container.
+func (s containerStatus) lastTermination() *terminalReason {
+	if s.State.Terminated != nil {
+		return s.State.Terminated
+	}
+	return s.LastState.Terminated
+}
+
+// failureOf selects one container, so the exit code and the reasons belong
+// together. The order is: a nonzero exit code, a waiting container, and then a
+// container that ended. The init containers come first, because the other
+// containers wait for them. A completed init container explains nothing.
+func failureOf(initContainers, containers []containerStatus) containerFailure {
+	var best containerFailure
+	bestRank := 0
+	consider := func(status containerStatus, init bool) {
+		current := containerFailure{terminated: status.lastTermination(), init: init}
+		if status.State.Waiting != nil {
+			current.waiting = status.State.Waiting.Reason
+		}
+		rank := 0
+		switch {
+		case current.terminated != nil && current.terminated.ExitCode != 0:
+			rank = 3
+		case current.waiting != "":
+			rank = 2
+		case current.terminated != nil && !init:
+			rank = 1
+		}
+		if rank > bestRank {
+			best, bestRank = current, rank
+		}
+	}
+	for _, status := range initContainers {
+		if done := status.State.Terminated; done == nil || done.ExitCode != 0 {
+			consider(status, true)
+		}
+	}
+	for _, status := range containers {
+		consider(status, false)
+	}
+	return best
 }
 
 var waitingReasons = map[string]bool{
@@ -562,74 +615,68 @@ func (c *Client) Window(ctx context.Context, serviceID string, binding Binding, 
 	if len(binding.Namespaces) == 0 {
 		return Result{}, errors.New("kubernetes binding has no namespace")
 	}
-	retrievedAt := c.now()
 	effectiveRetention := binding.EventRetention
 	if effectiveRetention <= 0 {
 		effectiveRetention = defaultRetention
 	}
-	budget := &requestBudget{}
-	var result Result
-	var firstErr error
-	readable := 0
-
-	for _, namespace := range binding.Namespaces {
-		ns := namespace
-		build := func(raw json.RawMessage, namespace string, collected time.Time) (evidence.Item, recordOutcome) {
-			item, status := c.eventItem(raw, serviceID, namespace, binding, start, end, retrievedAt)
-			return item, status
+	limited := start.Before(c.now().Add(-effectiveRetention))
+	result, err := c.eachNamespace(binding, func(namespace string, budget *requestBudget) (listOutcome, error) {
+		var scope map[objectKey]bool
+		var pods listOutcome
+		if binding.LabelSelector != "" {
+			var err error
+			if scope, pods, err = c.selectedObjects(ctx, namespace, binding, budget); err != nil {
+				return listOutcome{}, err
+			}
 		}
-		outcome, err := c.list(ctx, ns, "events", binding, budget, build)
-		if err != nil {
-			var se *httpStatusError
-			if errors.As(err, &se) && se.code == http.StatusUnauthorized {
-				return Result{}, err
-			}
-			isForbidden := errors.As(err, &se) && se.code == http.StatusForbidden
-			if errors.Is(err, httpx.ErrRateLimitExceeded) || errors.Is(err, httpx.ErrConcurrencyLimitExceeded) || errors.Is(err, httpx.ErrRetryPolicyExhausted) {
-				if readable == 0 {
-					return Result{}, err
-				}
-				result.Partial = true
-				if firstErr == nil {
-					firstErr = err
-				}
-				continue
-			}
-			if isForbidden {
-				result.Forbidden++
-				result.Partial = true
-			} else if readable > 0 || len(binding.Namespaces) > 1 {
-				result.Partial = true
-			}
-			if firstErr == nil {
-				firstErr = err
-			}
-			continue
-		}
-		readable++
-		result.Items = append(result.Items, outcome.items...)
-		result.Discarded += outcome.discarded
-		result.UnknownTime += outcome.unknownTime
-		result.Partial = result.Partial || outcome.partial
-		result.PaginationUnverified = result.PaginationUnverified || outcome.paginationUnverified
+		events, err := c.list(ctx, namespace, "events", binding, budget, func(raw json.RawMessage, _, retrieved time.Time) (evidence.Item, recordOutcome) {
+			return c.eventItem(raw, serviceID, namespace, binding, scope, start, end, retrieved)
+		})
+		events.discarded += pods.discarded
+		events.partial = events.partial || pods.partial
+		events.paginationUnverified = events.paginationUnverified || pods.paginationUnverified
+		return events, err
+	})
+	if err != nil {
+		return Result{}, err
 	}
-	if readable == 0 {
-		if firstErr != nil {
-			return Result{}, firstErr
-		}
-		return Result{}, errors.New("kubernetes read no namespace")
-	}
-	result.RetentionLimited = start.Before(retrievedAt.Add(-effectiveRetention))
+	result.RetentionLimited = limited
 	if result.UnknownTime > 0 {
 		result.Partial = true
-	}
-	for index := range result.Items {
-		result.Items[index].Order = index
 	}
 	kept, truncated := evidence.KeepNewest(result.Items, c.limit())
 	result.Truncated = truncated
 	result.Items = kept
 	return result, nil
+}
+
+// objectKey names one object of a namespace.
+type objectKey struct{ kind, name string }
+
+// selectedObjects gives the pods of the label selector and their direct owners.
+// An event names its object, but it does not have the labels of the object.
+func (c *Client) selectedObjects(ctx context.Context, namespace string, binding Binding, budget *requestBudget) (map[objectKey]bool, listOutcome, error) {
+	scope := map[objectKey]bool{}
+	outcome, err := c.list(ctx, namespace, "pods", binding, budget, func(raw json.RawMessage, _, _ time.Time) (evidence.Item, recordOutcome) {
+		var pod struct {
+			Metadata struct {
+				Name   string `json:"name"`
+				Owners []struct {
+					Kind string `json:"kind"`
+					Name string `json:"name"`
+				} `json:"ownerReferences"`
+			} `json:"metadata"`
+		}
+		if err := json.Unmarshal(raw, &pod); err != nil || pod.Metadata.Name == "" {
+			return evidence.Item{}, recordDiscard
+		}
+		scope[objectKey{"Pod", pod.Metadata.Name}] = true
+		for _, owner := range pod.Metadata.Owners {
+			scope[objectKey{owner.Kind, owner.Name}] = true
+		}
+		return evidence.Item{}, recordOutside
+	})
+	return scope, outcome, err
 }
 
 type eventRecord struct {
@@ -652,7 +699,8 @@ type eventRecord struct {
 	LastTimestamp  string `json:"lastTimestamp"`
 	FirstTimestamp string `json:"firstTimestamp"`
 	Series         *struct {
-		Count int `json:"count"`
+		Count            int    `json:"count"`
+		LastObservedTime string `json:"lastObservedTime"`
 	} `json:"series"`
 }
 
@@ -668,7 +716,25 @@ func parseSourceTime(raw string) (time.Time, bool) {
 	return parsed.UTC(), true
 }
 
-func (c *Client) eventItem(raw json.RawMessage, serviceID, namespace string, binding Binding, start, end, retrievedAt time.Time) (evidence.Item, recordOutcome) {
+// timeField is one parsed time of an event record.
+type timeField struct {
+	name string
+	at   time.Time
+}
+
+// firstTime gives the first field with a usable time.
+func firstTime(fields ...[2]string) (timeField, bool) {
+	for _, field := range fields {
+		if at, ok := parseSourceTime(field[1]); ok {
+			return timeField{name: field[0], at: at}, true
+		}
+	}
+	return timeField{}, false
+}
+
+// eventItem builds the evidence of one event. A nil scope selects each object
+// of the namespace.
+func (c *Client) eventItem(raw json.RawMessage, serviceID, namespace string, binding Binding, scope map[objectKey]bool, start, end, retrievedAt time.Time) (evidence.Item, recordOutcome) {
 	var event eventRecord
 	if err := json.Unmarshal(raw, &event); err != nil {
 		return evidence.Item{}, recordDiscard
@@ -676,29 +742,34 @@ func (c *Client) eventItem(raw json.RawMessage, serviceID, namespace string, bin
 	if event.Metadata.Name == "" {
 		return evidence.Item{}, recordDiscard
 	}
-	var observed time.Time
-	field := ""
-	candidates := []struct {
-		name string
-		raw  string
-	}{
-		{"eventTime", event.EventTime},
-		{"lastTimestamp", event.LastTimestamp},
-		{"firstTimestamp", event.FirstTimestamp},
-		{"creationTimestamp", event.Metadata.CreationTimestamp},
+	// eventTime is the first observation of a series. The last observation is in
+	// the series.
+	lastInSeries := ""
+	if event.Series != nil {
+		lastInSeries = event.Series.LastObservedTime
 	}
-	for _, candidate := range candidates {
-		if parsed, ok := parseSourceTime(candidate.raw); ok {
-			observed = parsed
-			field = candidate.name
-			break
-		}
-	}
-	if field == "" {
+	observed, known := firstTime([2]string{"series.lastObservedTime", lastInSeries}, [2]string{"eventTime", event.EventTime},
+		[2]string{"lastTimestamp", event.LastTimestamp}, [2]string{"firstTimestamp", event.FirstTimestamp},
+		[2]string{"creationTimestamp", event.Metadata.CreationTimestamp})
+	if !known {
 		return evidence.Item{}, recordUnknownTime
 	}
-	if observed.Before(start) || observed.After(end) {
+	if observed.at.After(end) {
+		// The last observation is after the window. The first one can be inside.
+		first, ok := firstTime([2]string{"eventTime", event.EventTime}, [2]string{"firstTimestamp", event.FirstTimestamp})
+		if !ok || first.at.After(end) {
+			return evidence.Item{}, recordOutside
+		}
+		observed = first
+		if first.at.Before(start) {
+			return evidence.Item{}, recordSpan
+		}
+	}
+	if observed.at.Before(start) {
 		return evidence.Item{}, recordOutside
+	}
+	if scope != nil && !scope[objectKey{event.InvolvedObject.Kind, event.InvolvedObject.Name}] {
+		return evidence.Item{}, recordUnattributed
 	}
 	eventType := "unknown"
 	severity := evidence.SeverityUnknown
@@ -721,7 +792,7 @@ func (c *Client) eventItem(raw json.RawMessage, serviceID, namespace string, bin
 	attrs := map[string]any{
 		"event_type":           eventType,
 		"reason":               reason,
-		"observed_at_field":    field,
+		"observed_at_field":    observed.name,
 		"source_time_known":    true,
 		"source_zone_known":    true,
 		"involved_object_kind": involvedKind(event.InvolvedObject.Kind),
@@ -729,9 +800,13 @@ func (c *Client) eventItem(raw json.RawMessage, serviceID, namespace string, bin
 	if stored, ok := parseSourceTime(event.Metadata.CreationTimestamp); ok {
 		attrs["stored_at"] = stored.Format(time.RFC3339Nano)
 	}
-	if event.Series != nil {
+	switch {
+	case event.Series != nil:
 		attrs["count"] = event.Series.Count
-	} else {
+	case event.Count == 0:
+		// A record without a series and without a count is one occurrence.
+		attrs["count"] = 1
+	default:
 		attrs["count"] = event.Count
 	}
 	if binding.IncludeMessage {
@@ -751,14 +826,14 @@ func (c *Client) eventItem(raw json.RawMessage, serviceID, namespace string, bin
 		Source:            Kind,
 		SourceID:          c.keyedID("event", namespace, event.Metadata.Name),
 		Kind:              evidence.KindEvent,
-		ObservedAt:        observed,
+		ObservedAt:        observed.at,
 		RetrievedAt:       retrievedAt,
 		Summary:           summary,
 		Severity:          severity,
 		Attributes:        attrs,
 		Truncated:         truncated,
 		RedactionsApplied: redactions,
-		Freshness:         evidence.ComputeFreshness(observed, retrievedAt),
+		Freshness:         evidence.ComputeFreshness(observed.at, retrievedAt),
 		Untrusted:         true,
 	}, recordOK
 }

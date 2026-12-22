@@ -229,7 +229,8 @@ the case in `Reads`.
 - `source-cache`: a second read that the source cache answers gives the same
   evidence. `observed_at` stays the same, and `retrieved_at` is the time of the
   current read. Use `httpx.CollectionTime` for `observed_at` when the source has
-  no time.
+  no time. A read that uses `httpx.WithoutStore` for each response gives its
+  reason in `NoSourceCacheReason`, and the check then requires new requests.
 - `hostile`: unsafe text, long text, deep nesting, and wrong value types.
   The adapter removes control characters. It keeps markup, because the evidence
   is marked untrusted. It reports a cut text with `truncated`.

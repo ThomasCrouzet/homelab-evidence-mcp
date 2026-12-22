@@ -154,6 +154,9 @@ type conformanceCase struct {
 	SourceTime time.Time
 	// CollectionTimeReason says why the source supplies no event time.
 	CollectionTimeReason string
+	// NoSourceCacheReason says why the read keeps each response body out of the
+	// source cache.
+	NoSourceCacheReason string
 	// NoZoneReason says why the event time of the source has no zone.
 	NoZoneReason string
 	// CredentialRequiredReason says why the kind refuses a source without a
@@ -781,7 +784,11 @@ func checkSourceCache(r *conformanceRun) {
 		r.fail("the first read gives no evidence, so the check proves nothing: status %q (%s)", first.outcome.Status, first.outcome.Error)
 		return
 	}
-	if len(second.requests) >= len(first.requests) {
+	if r.c.NoSourceCacheReason != "" {
+		if len(second.requests) != len(first.requests) {
+			r.fail("the case says that no response is stored (%s), but the second read sends %d of %d requests", r.c.NoSourceCacheReason, len(second.requests), len(first.requests))
+		}
+	} else if len(second.requests) >= len(first.requests) {
 		r.fail("no response of the second read comes from the source cache: %v", second.uris())
 	}
 	a, b := first.outcome, second.outcome

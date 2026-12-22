@@ -518,9 +518,16 @@ Kubernetes v1.36.8. It has this behavior:
   namespace. It never sends a cluster-wide list, and no tool argument can change
   the namespace, label selector, or path.
 - The binding label selector is optional. The adapter sends it as the
-  `labelSelector` query parameter and does not read a pod outside that selector.
-  A namespace list can return pods with the same labels from another workload
-  only when the selector allows it.
+  `labelSelector` query parameter of the pod list and does not read a pod
+  outside that selector.
+- An event does not have the labels of its pod, so the event list has no
+  selector. With a selector, the adapter first lists the selected pods of the
+  namespace. An event is evidence when `involvedObject` names one of these pods
+  or a direct owner of the pod, such as a ReplicaSet. A Deployment is not a
+  direct owner. The other events of the window are not reported, and the read
+  is incomplete with `identity_unverified`, because one of them can name a
+  deleted pod of the service. Without a selector, each event of the allowlisted
+  namespaces is evidence.
 - Each list follows `metadata.continue` with a `limit` from the binding. The
   adapter sends at most 10 pages for one list and 40 list requests for one read.
   It stops with `pagination_unverified: true` and reports a partial read when a
@@ -536,31 +543,37 @@ Kubernetes v1.36.8. It has this behavior:
   reports readiness, the summed container restart count, a restarting flag, the
   container count, the terminating flag, and dropped label and annotation
   counts. It does not show pod names, labels, annotations, container names, or
-  container messages.
+  container messages. The pod body can hold environment values, so it stays out
+  of the source cache through `httpx.WithoutStore`.
+- The attributes `exit_code`, `restart_reason`, and `waiting_reason` come from
+  one container. A container with a nonzero exit code comes first, and then a
+  waiting container. `init_container: true` marks an init container.
 - A failed pod has severity `error`. A pending pod, a not-ready pod, and a
   running pod at or above `restart_warning` have severity `warning`. Other known
   pod states have severity `info`. The restart count is a current counter, not
   a history.
 - A pod has no source time. Its `observed_at` is the collection time of the
-  response, with `collection_derived` time quality. A second read of a cached
-  response keeps the first collection time and reports the current read time in
-  `retrieved_at`.
+  response, with `collection_derived` time quality.
 - A missing pod is not proof that the operator deleted it. A deleted pod cannot
   appear in a list; its absence is a fact about the list only.
 - An event list gives `event` items with `observed_at` from the first valid
-  field of `eventTime`, `lastTimestamp`, `firstTimestamp`, and
-  `creationTimestamp`. A `Warning` event has severity `warning`, a `Normal`
+  field of `series.lastObservedTime`, `eventTime`, `lastTimestamp`,
+  `firstTimestamp`, and `creationTimestamp`. `attributes.observed_at_field` names
+  the field. When the last observation of a repeated event is after the window,
+  the adapter uses the first observation if it is in the window. When the two
+  observations are on each side of the window, the read is partial. A `Warning` event has severity `warning`, a `Normal`
   event has `info`, and an unknown type has `unknown`. The adapter reports the
-  event type, the closed reason class, the involved object class, the series
-  count when present, and `stored_at` from `metadata.creationTimestamp`.
+  event type, the reason, the involved object class, the series or event count,
+  and `stored_at` from `metadata.creationTimestamp`.
 - An event without a valid time is counted in `unknown_time_records` and makes
   the read partial. An event outside the requested window is not evidence. An
   event record without an identity is discarded, and a discarded record makes
   the read incomplete with `partial_invalid_records`.
-- The event reason is a short closed value. A waiting reason or termination
-  reason outside the known list becomes `unknown`. The event message enters the
+- The event reason is text of the source. It is redacted and bounded to 128
+  characters. A container waiting reason or termination reason outside the known
+  list becomes `unknown`. The event message enters the
   evidence only when `include_message` is true. It is redacted, bounded to 512
-  bytes, and marks the item `truncated` when cut.
+  characters, and marks the item `truncated` when cut.
 - The API server keeps events for about one hour. `event_retention` accepts a
   value from 1h to 168h and defaults to 1h. A window that starts before the
   configured retention makes the read incomplete with `retention_limited`. The

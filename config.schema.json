@@ -502,7 +502,7 @@
                     "items": { "type": "string", "maxLength": 63, "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" },
                     "description": "Allowlist of namespaces. The adapter reads one pod list and one event list for each namespace and never a cluster-wide list."
                   },
-                  "label_selector": { "type": "string", "maxLength": 256 },
+                  "label_selector": { "type": "string", "maxLength": 256, "description": "Selects the pods. An event is evidence when it names a selected pod or a direct owner of the pod. Without a selector, each event of the namespaces is evidence." },
                   "page_limit": { "type": "integer", "minimum": 1, "maximum": 500 },
                   "restart_warning": { "type": "integer", "minimum": 1, "maximum": 1000 },
                   "include_message": { "type": "boolean" },

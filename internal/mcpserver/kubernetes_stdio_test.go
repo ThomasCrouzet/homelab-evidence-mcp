@@ -73,6 +73,11 @@ func TestStdioKubernetesEvidence(t *testing.T) {
 			}
 			_, _ = w.Write([]byte(emptyPods))
 		case "/api/v1/namespaces/media/events":
+			if r.URL.Query().Get("labelSelector") != "" {
+				// An event has no pod label, so the API server selects none.
+				_, _ = w.Write([]byte(emptyEvents))
+				return
+			}
 			_, _ = w.Write([]byte(eventsBody))
 		case "/api/v1/namespaces/edge/events":
 			_, _ = w.Write([]byte(emptyEvents))
@@ -210,6 +215,36 @@ services:
 		}
 		if source.Complete || !source.Truncated || !source.LocalTruncated || source.UpstreamTruncated {
 			t.Fatalf("an item cap is a local truncation, not a source failure: %+v", source)
+		}
+	}
+
+	// A label selector keeps the events of the selected pods only. An event of
+	// another object can belong to a deleted pod, so the read is incomplete.
+	selectorConfig := filepath.Join(t.TempDir(), "config-selector.yaml")
+	selectorText := strings.Replace(configText, "        page_limit: 2", "        page_limit: 2\n        label_selector: app=media", 1)
+	if err := os.WriteFile(selectorConfig, []byte(selectorText), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	eventsBody = strings.Replace(eventsBody, `"name":"media-api-6f8c"`, `"name":"database-0"`, 1)
+	selectorCommand := exec.CommandContext(ctx, binary, "--config", selectorConfig)
+	selectorSession, err := client.Connect(ctx, &mcp.CommandTransport{Command: selectorCommand, TerminateDuration: stdioShutdownTimeout}, nil)
+	if err != nil {
+		t.Fatalf("connect to executable: %v", err)
+	}
+	defer func() { _ = selectorSession.Close() }()
+	selectorRaw := executableE2ECall(t, ctx, selectorSession, "incident_context", map[string]any{
+		"service_id": "media",
+		"start":      base.Add(-5 * time.Minute).Format(time.RFC3339),
+		"end":        base.Add(5 * time.Minute).Format(time.RFC3339),
+	})
+	var selected executableE2EResponse
+	executableE2EDecode(t, selectorRaw, &selected)
+	if len(selected.Items) != 1 || !strings.Contains(string(selectorRaw), "reason=Killing") {
+		t.Fatalf("item count=%d, want the event of the selected pod: %s", len(selected.Items), selectorRaw)
+	}
+	for _, source := range selected.Sources {
+		if source.Kind == "kubernetes" && (source.Complete || source.Reason != "identity_unverified") {
+			t.Fatalf("an event of another object must make the read incomplete: %+v", source)
 		}
 	}
 

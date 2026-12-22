@@ -124,6 +124,11 @@ func applyKubernetesResult(outcome *evidence.SourceOutcome, result kubernetes.Re
 	case result.Forbidden > 0 || result.Partial:
 		outcome.Complete = false
 		outcome.Reason = "partial_fetch"
+	case result.Unattributed > 0:
+		// The window has events of other objects. One of them can be a deleted
+		// pod of the service.
+		outcome.Complete = false
+		outcome.Reason = "identity_unverified"
 	case result.RetentionLimited:
 		outcome.Complete = false
 		outcome.Reason = "retention_limited"

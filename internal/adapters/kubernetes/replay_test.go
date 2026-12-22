@@ -105,7 +105,7 @@ func TestReplayKubernetesV1_36(t *testing.T) {
 			if item.Attributes["count"] != 4 {
 				t.Fatalf("series count=%v, want 4", item.Attributes["count"])
 			}
-			if item.Attributes["observed_at_field"] != "eventTime" || item.Attributes["stored_at"] != "2026-12-22T11:57:01Z" {
+			if item.Attributes["observed_at_field"] != "series.lastObservedTime" || item.Attributes["stored_at"] != "2026-12-22T11:57:01Z" {
 				t.Fatalf("event time fields=%v", item.Attributes)
 			}
 		}

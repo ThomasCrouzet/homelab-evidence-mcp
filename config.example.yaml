@@ -270,11 +270,14 @@ services:
       kubernetes:
         source: kubernetes
         namespaces: [media]
+        # The selector applies to the pods. An event is evidence when it names
+        # a selected pod or a direct owner of the pod.
         label_selector: app=media
         page_limit: 200
         restart_warning: 5
         include_message: false
-        event_retention: 24h
+        # Set the --event-ttl value of the API server. Its default is 1h.
+        event_retention: 1h
 
   - id: git-forge
     display_name: Git Forge

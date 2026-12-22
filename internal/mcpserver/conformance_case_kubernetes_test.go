@@ -120,6 +120,7 @@ func init() {
 				c.Fixture = conformanceFixture("kubernetes/pods-v1.36.8.json")
 				c.LastPageText = ""
 				c.PaginationReason = "the conformance window read covers the page walk; the pod snapshot uses the same walk and the adapter tests cover the multi-page path"
+				c.NoSourceCacheReason = "a pod body holds the pod spec with environment values"
 				c.SourceTime = time.Time{}
 				c.CollectionTimeReason = "a pod list has no event time, so the adapter uses the collection time and reports collection-derived quality"
 				c.Text = nil

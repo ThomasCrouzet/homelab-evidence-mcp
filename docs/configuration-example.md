@@ -109,7 +109,7 @@ services:
         page_limit: 200
         restart_warning: 5
         include_message: false
-        event_retention: 24h
+        event_retention: 1h
       proxmox:
         source: proxmox
         nodes: [example-a]
