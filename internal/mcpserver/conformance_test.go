@@ -57,6 +57,20 @@ const (
 	// conformanceMaxRequests stops an adapter that follows pages without a
 	// bound. A hostile source can repeat one cursor forever.
 	conformanceMaxRequests = 200
+	// conformanceScopeItems is the item budget of a scope probe. It holds the
+	// items of three members, so the checks compare the item count of each
+	// member with the service read.
+	conformanceScopeItems = 1000
+)
+
+// The members of a scope probe. The first two members share one binding, and
+// the third member has a second binding of the same kind.
+const (
+	conformanceMemberSame  = "member-same"
+	conformanceMemberOther = "member-other"
+	conformanceHostID      = "conformance-host"
+	conformanceGroupID     = "conformance-group"
+	conformanceOtherSource = "source-other"
 )
 
 func init() {
@@ -242,6 +256,9 @@ type conformanceOptions struct {
 	PerSourceTimeout time.Duration
 	ItemLimit        int
 	SourceCache      bool // keep each response for a second read
+	// Scope adds two members with the binding of the case and one member with
+	// another binding of the same kind, in one host and one dependency group.
+	Scope bool
 }
 
 // conformanceReply answers one request. The body is the normal answer. It
@@ -260,7 +277,7 @@ type conformanceProbe struct {
 	mu       sync.Mutex
 	primary  string // replaces every body of the primary endpoint
 	reply    conformanceReply
-	served   int // primary bodies of the current read
+	served   map[string]int // primary bodies of the current read, by source
 	requests []*http.Request
 }
 
@@ -276,11 +293,11 @@ type conformanceResult struct {
 
 // newConformanceProbe builds the fixture server and the application.
 func newConformanceProbe(r *conformanceRun, opts conformanceOptions) (*conformanceProbe, error) {
-	p := &conformanceProbe{run: r, limit: opts.ItemLimit, now: time.Now().UTC()}
+	p := &conformanceProbe{run: r, limit: opts.ItemLimit, now: time.Now().UTC(), served: map[string]int{}}
 	if p.limit == 0 {
 		p.limit = 100
 	}
-	server := httptest.NewServer(http.HandlerFunc(p.serve))
+	server := httptest.NewServer(p.handler(conformanceSource))
 	r.t.Cleanup(server.Close)
 
 	// The parser needs one source. The probe replaces the source map below.
@@ -318,21 +335,48 @@ func newConformanceProbe(r *conformanceRun, opts conformanceOptions) (*conforman
 	cfg.Sources = map[string]config.Source{conformanceSource: source}
 	cfg.Services = []config.Service{{ID: conformanceServiceID, DisplayName: "Conformance App",
 		Sources: config.Sources(r.c.Binding(conformanceSource))}}
+	if opts.Scope {
+		// The second source of the same kind answers the same bodies, so the
+		// third member has a second binding and the scope reads two bindings.
+		// The source has its own fixture server, because a scope reads the two
+		// bindings at the same time and each read walks its own pages.
+		other := httptest.NewServer(p.handler(conformanceOtherSource))
+		r.t.Cleanup(other.Close)
+		otherSource := source
+		otherSource.BaseURL = other.URL
+		cfg.Sources[conformanceOtherSource] = otherSource
+		cfg.Limits.MaxEvidenceItems = conformanceScopeItems
+		cfg.Limits.MaxIncidentBytes = 1 << 20
+		cfg.Services = append(cfg.Services,
+			config.Service{ID: conformanceMemberSame, DisplayName: "Conformance Same",
+				Sources: config.Sources(r.c.Binding(conformanceSource))},
+			config.Service{ID: conformanceMemberOther, DisplayName: "Conformance Other",
+				Sources: config.Sources(r.c.Binding(conformanceOtherSource))})
+		members := []string{conformanceServiceID, conformanceMemberSame, conformanceMemberOther}
+		cfg.Hosts = []config.Host{{ID: conformanceHostID, DisplayName: "Conformance Host", Members: slices.Clone(members)}}
+		cfg.Groups = []config.DependencyGroup{{ID: conformanceGroupID, DisplayName: "Conformance Group",
+			Dependency: conformanceServiceID, Members: slices.Clone(members)}}
+	}
 	p.app, err = newApp(registry.NewCatalog(r.kind), cfg,
 		slog.New(slog.NewTextHandler(io.Discard, nil)), audit.New(io.Discard))
 	return p, err
 }
 
+// handler answers the requests of one source.
+func (p *conformanceProbe) handler(name string) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) { p.serve(w, req, name) }
+}
+
 // serve answers one request of the adapter. Each answer repeats the credential
-// in its headers.
-func (p *conformanceProbe) serve(w http.ResponseWriter, req *http.Request) {
+// in its headers. The name gives the source, which has its own page walk.
+func (p *conformanceProbe) serve(w http.ResponseWriter, req *http.Request, name string) {
 	route := p.run.c.route(req.URL.RequestURI())
 	p.mu.Lock()
 	p.requests = append(p.requests, req)
 	reply, body, endless := p.reply, p.run.c.Routes[route], len(p.requests) > conformanceMaxRequests
 	if route == p.run.c.Path && route != "" {
 		bodies := p.run.c.bodies()
-		body = bodies[min(p.served, len(bodies)-1)]
+		body = bodies[min(p.served[name], len(bodies)-1)]
 		if p.primary != "" {
 			body = p.primary
 		}
@@ -358,25 +402,39 @@ func (p *conformanceProbe) serve(w http.ResponseWriter, req *http.Request) {
 	}
 	if route == p.run.c.Path {
 		p.mu.Lock()
-		p.served++
+		p.served[name]++
 		p.mu.Unlock()
 	}
 	_, _ = io.WriteString(w, body)
 }
 
-// read drives the read function once and applies the rules of every read.
-func (p *conformanceProbe) read() conformanceResult {
-	r := p.run
-	p.mu.Lock()
-	p.served, p.requests = 0, nil
-	p.mu.Unlock()
-
-	ctx, binding := context.Background(), r.c.Binding(conformanceSource)
-	anchor := r.c.SourceTime
+// window gives the window of one read. The source time of the case anchors it,
+// and a case without a source time uses the probe clock.
+func (p *conformanceProbe) window() registry.Window {
+	anchor := p.run.c.SourceTime
 	if anchor.IsZero() {
 		anchor = p.now
 	}
-	window := registry.Window{Start: anchor.Add(-2 * time.Hour), End: anchor.Add(time.Hour), Limit: p.limit, LogLimit: p.limit}
+	return registry.Window{Start: anchor.Add(-2 * time.Hour), End: anchor.Add(time.Hour), Limit: p.limit, LogLimit: p.limit}
+}
+
+// reset starts one read. Each source walks its own pages again.
+func (p *conformanceProbe) reset() {
+	p.mu.Lock()
+	p.requests = nil
+	for name := range p.served {
+		p.served[name] = 0
+	}
+	p.mu.Unlock()
+}
+
+// read drives the read function once and applies the rules of every read.
+func (p *conformanceProbe) read() conformanceResult {
+	r := p.run
+	p.reset()
+
+	ctx, binding := context.Background(), r.c.Binding(conformanceSource)
+	window := p.window()
 	result := conformanceResult{started: time.Now()}
 	switch r.read {
 	case readSnapshot:
@@ -657,6 +715,8 @@ var conformanceChecks = []conformanceCheck{
 	{"fixture", checkFixture},
 	{"source-time", checkSourceTime},
 	{"source-cache", checkSourceCache},
+	{"scope", checkScope},
+	{"scope-cache", checkScopeCache},
 	{"hostile", checkHostile},
 	{"truncated", checkTruncated},
 	{"body-budget", checkBodyBudget},

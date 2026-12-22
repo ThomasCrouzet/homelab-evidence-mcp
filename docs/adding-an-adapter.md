@@ -233,6 +233,18 @@ the case in `Reads`.
   current read. Use `httpx.CollectionTime` for `observed_at` when the source has
   no time. A read that uses `httpx.WithoutStore` for each response gives its
   reason in `NoSourceCacheReason`, and the check then requires new requests.
+- `scope`: every kind that serves `incident_context` runs through a host scope
+  and through a dependency-group scope. The scope holds three members: two
+  members share one binding, and the third member has another binding of the
+  same kind. The two bindings send one read each, so a shared binding sends no
+  second request. Each member gets its own items with its own `service_id` and
+  its own evidence identifiers, and no item of one member mixes with another
+  member. Each member reports the outcome and the completeness of one service
+  read. `observed_at`, `retrieved_at`, and the time origin are those of the
+  service read.
+- `scope-cache`: a second scope read that the source cache answers gives the
+  same evidence as the first read, with the read time of the current read. A
+  kind declares `NoSourceCacheReason` when it does not keep its responses.
 - `hostile`: unsafe text, long text, deep nesting, and wrong value types.
   The adapter removes control characters. It keeps markup, because the evidence
   is marked untrusted. It reports a cut text with `truncated`.
