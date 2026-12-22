@@ -171,8 +171,8 @@ sources:
   proxmox-backup:
     kind: proxmox_backup
     base_url: https://pbs.example.internal:8007/api2/json
-    # Use a token with DatastoreAudit on the configured datastore and Sys.Audit
-    # on /system/tasks for task history of other users.
+    # Use a token with the DatastoreAudit role on the configured datastore and
+    # the Audit role on /system/tasks for task history of other users.
     auth:
       scheme: pbs_api_token
       token_id: backup-reader@pbs!evidence
