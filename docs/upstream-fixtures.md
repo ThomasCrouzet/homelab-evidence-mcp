@@ -226,6 +226,19 @@ release that the live check used.
   device detail route, or write route. The summary wrapper has no error object
   in the handler, and a failed health route holds raw driver text that the
   adapter never reports.
+- **Grafana**:
+  Compatibility: unverified
+  Upstream version: Grafana v13.4.0 (annotations list)
+  Evidence: documented replay of
+  `internal/adapters/upstream/testdata/grafana/annotations-v13.4.0.json`
+  Access path: `GET /api/annotations` with `bearer` and the `annotations:read`
+  permission
+  Gap: no live check. The `/apis` annotation path and the `/api/health` body at
+  v13.4.0 are unverified. An empty array can also mean a denied dashboard scope,
+  because Grafana filters annotations by dashboard permission; an empty array is
+  reported as a real empty result. Alert annotations report the history of a
+  state change, never the current alert state. Only `incident_context` is
+  served. The adapter calls no write route.
 
 ## Read-only scopes
 
@@ -294,6 +307,10 @@ the upstream scope:
   `header` auth scheme and the adapter adds no Uptime Kuma login.
   The adapter sends only the two public status-page GET routes and calls no
   Socket.IO stream, no `/metrics` route, and no write route.
+- Grafana: use a service account token with the `annotations:read` permission.
+  The adapter sends only `GET /api/annotations` with an explicit time window,
+  limit, and binding scope. A token without permission on a dashboard can get an
+  empty array for that scope, so an empty result also means a denied scope.
 
 The server does not refresh, rotate, or create credentials. Provision and rotate
 them outside the server. A restart reads the new value from `token_env` or

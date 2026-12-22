@@ -136,6 +136,12 @@ sources:
     base_url: http://scrutiny.example.internal:8080
     # Scrutiny has no authentication. Use a loopback address or an
     # authenticating read-only proxy.
+  grafana:
+    kind: grafana
+    base_url: http://grafana.example.internal:3000
+    auth:
+      scheme: bearer
+      token_env: GRAFANA_TOKEN
 services:
   - id: media
     display_name: Media
@@ -189,6 +195,7 @@ services:
         disks:
           - scrutiny_uuid: "00000000-0000-4000-8000-000000000001"
             label: pool-a
+      grafana: { source: grafana, tags: ["env:prod"], include_text: false }
 ```
 
 The Uptime Kuma public status page is the default read mode. If a reverse proxy

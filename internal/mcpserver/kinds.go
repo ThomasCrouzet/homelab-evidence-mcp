@@ -31,6 +31,7 @@ func builtinKinds() []registry.Kind {
 		opensearchKind(),
 		uptimeKumaKind(),
 		scrutinyKind(),
+		grafanaKind(),
 	}
 }
 

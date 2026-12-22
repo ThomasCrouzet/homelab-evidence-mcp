@@ -813,6 +813,52 @@ object. The adapter drops a version text above 64 characters. The API key is the
 basic-auth user name and the secret is the password. Neither appears in an
 output, an error, or a log.
 
+## Grafana
+
+The Grafana adapter reads annotation events from `GET /api/annotations` only.
+It is unverified against a live Grafana instance. The field names follow
+Grafana v13.4.0. The adapter has this behavior:
+
+- The binding must name tags or one dashboard UID. A binding without a scope
+  fails configuration validation. The adapter sends every named tag and lets
+  Grafana keep annotations with all tags. It sends `type` when the binding sets
+  it. The scope comes from the configuration only; an MCP argument never changes
+  the scope.
+- The adapter sends `from` and `to` in epoch milliseconds, an explicit `limit`
+  (default 100, maximum 200), and the bearer service account token. It reads one
+  page. A page with `limit` records reports `truncated`, because more records can
+  follow.
+- The time window is capped at `max_window` (default 168h, 1m through 720h). A
+  wider window is clamped to its end and reports `truncated`. A region annotation
+  whose `time` is before the window and whose `timeEnd` is inside the window is
+  evidence. An annotation outside the window is not an invalid record and does
+  not count as a discard.
+- Each annotation is an `event` item. `observed_at` is `time`. A valid `timeEnd`
+  gives the `time_end` attribute. A zero or absent `timeEnd` gives no attribute.
+  A `timeEnd` before `time` sets `time_end_invalid: true` and keeps the event
+  time. An annotation without a valid `id` or `time` is invalid and makes the
+  read partial with `partial_invalid_records`.
+- Alert annotations carry `new_state` and `prev_state` with the exact words of
+  the source, such as `Alerting` or `NoData (NoData)`. These items state the
+  history of a state change, never the current alert state:
+  `history_only: true`, and the summary says `not current state`. The adapter
+  maps `Normal` to `info`, `Alerting`, `Pending` and `Recovering` to `warning`,
+  `Error` to `error`, and `NoData` to `unknown`. An unknown or absent state word
+  is not healthy and gives `unknown` with `alert_state_known: false`.
+- The adapter always drops user, login, e-mail, avatar, `data`, and dashboard and
+  panel ids that the binding does not name. Tags attribute holds only the tags
+  that the binding names. Annotation text is opt-in with `include_text`, is
+  bounded to 512 characters, and passes the redaction engine. A cut sets
+  `truncated` on the item.
+- An empty array is a complete empty result with `empty_result`. It can also
+  mean a denied dashboard scope, because Grafana filters annotations by dashboard
+  permission. The adapter cannot tell the two cases apart.
+- The kind serves `incident_context` only. It has no current state, so
+  `service_status` reports the kind as skipped.
+- Responses hold user fields and free text. The adapter stores no response in
+  the source cache. It redacts a removed credential and keeps the response body
+  out of an error.
+
 ## Tailscale
 
 The Tailscale adapter reads device state and key expiry from the control API.

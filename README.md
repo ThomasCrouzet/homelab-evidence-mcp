@@ -79,6 +79,7 @@ All routes below use `GET`.
 | OpenSearch | `/_cluster/health` | Cluster health, fixed search |
 | Uptime Kuma | `/api/status-page/{slug}` and heartbeat | Endpoint checks |
 | Scrutiny | `/api/summary` and `/api/health` | Disk health snapshot |
+| Grafana | `/api/annotations` | Annotation events, alert state history |
 
 Gatus selects the latest status by the greatest valid timestamp. An undated
 record or a record without a success field makes the snapshot coverage

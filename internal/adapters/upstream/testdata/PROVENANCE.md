@@ -241,6 +241,18 @@ Verification levels:
   read on 2026-12-22. That file says that `lastSeen` is nil on a connected
   device. The request example on <https://tailscale.com/api> shows a time, so
   the fixture has both forms.
+- `grafana/annotations-v13.4.0.json`: Grafana v13.4.0
+  `GET /api/annotations` bare array. Level: documented-replay. Field names follow
+  `pkg/services/annotations/models.go` lines 120 to 145 (`ItemDTO`) and the
+  handler `pkg/api/annotations.go` lines 38 to 86. Covers a deploy annotation
+  with dashboard, panel, user, login, e-mail, avatar and data, two alert state
+  changes with `newState` and `prevState` from
+  `pkg/services/ngalert/state/state.go` lines 299 to 305 and 748 to 754, and a
+  region annotation whose `time` is before the read window and whose `timeEnd`
+  is inside it. The time filter follows
+  `pkg/services/annotations/annotationsimpl/xorm_store.go` lines 395 to 396 and
+  the order follows lines 445 to 447. Values are synthetic. The names, e-mail
+  and avatar URL use `example.invalid`.
 
 - `unifi/info-11.1.61.json`: UniFi Network integration API 11.1.61
   `GET /v1/info`. Level: documented-replay. Covers `applicationVersion`.
@@ -385,6 +397,10 @@ Verification levels:
   `server/model/monitor.js`, `server/model/group.js`, and
   `server/jobs/clear-old-data.js` at that tag. The time format follows
   `redbean-node` 0.3.3 `isoDateTimeMillis` as resolved by the tag lock file.
+- Grafana: <https://github.com/grafana/grafana/tree/v13.4.0> and
+  `pkg/api/api.go`, `pkg/api/annotations.go`, `pkg/services/annotations/models.go`,
+  `pkg/services/annotations/annotationsimpl/xorm_store.go`,
+  `pkg/services/ngalert/state/state.go` at tag v13.4.0
 
 ## Review
 

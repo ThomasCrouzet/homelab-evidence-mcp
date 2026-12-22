@@ -251,6 +251,15 @@ sources:
     # authenticating read-only proxy in front of the server.
     # Put no write route behind this base_url.
 
+  grafana:
+    kind: grafana
+    base_url: http://grafana.example.internal:3000
+    # Use a service account token with the annotations:read permission.
+    # The adapter reads GET /api/annotations only.
+    auth:
+      scheme: bearer
+      token_env: GRAFANA_TOKEN
+
 # The auth block supports five schemes. Each one maps to one request header:
 #   bearer:        Authorization: Bearer TOKEN
 #   basic:         Authorization: Basic BASE64(USER_NAME:PASSWORD)
@@ -402,6 +411,11 @@ services:
         disks:
           - scrutiny_uuid: "00000000-0000-4000-8000-000000000001"
             label: "pool-a"
+      grafana:
+        source: grafana
+        # Tags and one dashboard UID scope the read. A binding needs a scope.
+        tags: ["env:prod"]
+        include_text: false
 
   - id: git-forge
     display_name: Git Forge
