@@ -289,9 +289,9 @@ the upstream scope:
   and `/storage/{storage}` of the configured objects.
 - Proxmox Backup Server: use an API token with the `DatastoreAudit` role on
   the configured datastore and the `Audit` role on `/system/tasks` for task
-  history of other users. Token permissions cannot exceed the user permissions. The
-  narrowest scope is a proxy rule that permits `GET` on `/status/datastore-usage`,
-  `/admin/datastore`, and `/nodes/{node}/tasks`.
+  history of other users. Token permissions cannot exceed the user permissions.
+  The narrowest scope is a proxy rule that permits `GET` on
+  `/status/datastore-usage`, `/admin/datastore`, and `/nodes/{node}/tasks`.
 - OPNsense: an API key inherits the privileges of its user. The server cannot
   limit the key to read operations. Use a separate user with only the Web GUI
   privileges that grant read access to the Firmware Status, Interfaces Overview,
