@@ -144,7 +144,8 @@ from the evidence model instead. Examples are `upstream_error`,
 `source_concurrency_limited`, and `retry_exhausted`.
 
 `service_status` marks Loki and ntfy as `skipped`.
-It collects Gatus, Docker, Healthchecks, Beszel, Alertmanager, and Proxmox VE snapshots.
+It collects Gatus, Docker, Healthchecks, Beszel, Alertmanager, Kubernetes,
+Proxmox VE, and Proxmox Backup Server snapshots.
 `search_logs` accepts optional `text`, `regex`, and `limit` arguments.
 Every evidence result keeps `complete` equal to `source_complete`.
 `delivery_complete` and the omission fields describe local output loss only.

@@ -52,7 +52,8 @@ func TestStdioProxmoxEvidence(t *testing.T) {
 			_, _ = w.Write([]byte(`{"data":null}`))
 			return
 		}
-		body, ok := bodies[r.URL.Path]
+		body, ok := bodies[strings.TrimPrefix(r.URL.Path, "/api2/json")]
+		ok = ok && strings.HasPrefix(r.URL.Path, "/api2/json/")
 		if !ok {
 			http.NotFound(w, r)
 			return
@@ -69,7 +70,7 @@ limits:
 sources:
   pve:
     kind: "proxmox"
-    base_url: ` + server.URL + `
+    base_url: ` + server.URL + `/api2/json
     auth:
       scheme: "pve_api_token"
       token_id: "monitoring@pve!readonly"

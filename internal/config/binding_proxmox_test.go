@@ -10,7 +10,7 @@ const proxmoxConfigHeader = `version: 1
 sources:
   pve:
     kind: proxmox
-    base_url: https://pve.example.internal:8006
+    base_url: https://pve.example.internal:8006/api2/json
 services:
   - id: cluster
     sources:

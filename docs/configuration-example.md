@@ -8,9 +8,8 @@ This example has this topology:
 
 - The MCP client host runs `homelab-evidence-mcp` as a stdio process.
 - The monitoring host gives access to Gatus, Loki, Healthchecks, Beszel, ntfy,
-  Prometheus, Alertmanager, the metrics endpoints, and the Kubernetes API.
-  Prometheus, Alertmanager, the metrics endpoints, and a Proxmox Backup Server
-  endpoint.
+  Prometheus, Alertmanager, the metrics endpoints, the Kubernetes API, Proxmox
+  VE, and Proxmox Backup Server.
 - Each Docker host gives access through a read-limited socket proxy.
 
 ## Pilot services
@@ -77,7 +76,7 @@ sources:
     base_url: https://kubernetes.example.internal:6443
   proxmox:
     kind: proxmox
-    base_url: https://pve.example.internal:8006
+    base_url: https://pve.example.internal:8006/api2/json
     auth:
       scheme: pve_api_token
       token_id: monitoring@pve!readonly

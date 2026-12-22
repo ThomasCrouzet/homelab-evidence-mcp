@@ -586,6 +586,7 @@ Use one Role and RoleBinding for each allowlisted namespace. Do not grant
 
 The Proxmox VE adapter has this behavior:
 
+- The source `base_url` ends with `/api2/json`.
 - One binding names one cluster endpoint. The node, guest, and storage
   allowlists stay in the configuration. The adapter reads only allowlisted
   objects, or every object of that type when the allowlist is empty.
