@@ -564,6 +564,9 @@ logbook entries from Home Assistant Core 2026.12.3. It has this behavior:
 - The response bodies stay out of the source response cache.
 - `unavailable` and `unknown` are plain state strings. They give severity
   `error` and `unknown` with the normal item shape.
+- With history and logbook off, `incident_context` gives the entity state for a
+  current window. A past window reports `unsupported_history` and sends no
+  request.
 - History and logbook reads are opt-in on the binding. `incident_context` uses
   `GET /api/history/period/{start}` with `filter_entity_id`, `end_time`,
   `skip_initial_state`, `minimal_response`, `no_attributes` and

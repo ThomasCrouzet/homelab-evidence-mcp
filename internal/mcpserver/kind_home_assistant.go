@@ -19,6 +19,7 @@ func homeAssistantKind() registry.Kind {
 		Feature:           "home_assistant",
 		CompatibilityNote: "Home Assistant uses GET /api/states/{entity_id} for each allowlisted entity. " +
 			"Incident context uses GET /api/history/period/{start} when history is enabled and GET /api/logbook/{start} when logbook is enabled. " +
+			"With both disabled, incident context gives the entity state for a current window. " +
 			"The adapter never calls GET /api/states, changes a state, or calls a service.",
 		Binding: config.BindingCodecFor("home_assistant"),
 		NewAdapter: func(env registry.AdapterEnv) (any, error) {
@@ -81,9 +82,17 @@ func collectHomeAssistantSnapshot(ctx context.Context, host registry.Host, servi
 
 func collectHomeAssistantWindow(ctx context.Context, host registry.Host, serviceID string, ref config.HomeAssistantRef, window registry.Window) (evidence.SourceOutcome, []evidence.Item) {
 	if !ref.History && !ref.Logbook {
-		outcome := unsupportedHistory(ref.Source, homeassistant.Kind)
-		outcome.ServiceID = serviceID
-		return outcome, nil
+		// Without history and logbook, the source gives its current state only.
+		if windowIsHistorical(window.End) {
+			outcome := unsupportedHistory(ref.Source, homeassistant.Kind)
+			outcome.ServiceID = serviceID
+			return outcome, nil
+		}
+		outcome, items := collectHomeAssistantSnapshot(ctx, host, serviceID, ref)
+		items = filterCurrentSnapshots(items, window.Start, window.End)
+		outcome.ItemCount = len(items)
+		markSnapshotHistory(&outcome, window.Start, window.End)
+		return outcome, items
 	}
 	var result homeassistant.Result
 	outcome, items := host.RunSource(ctx, ref.Source, homeassistant.Kind, func(ctx context.Context) ([]evidence.Item, error) {
