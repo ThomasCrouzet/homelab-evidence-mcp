@@ -301,7 +301,7 @@ func (a *App) Server() *mcp.Server {
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:         "search_logs",
-		Description:  "Examine Loki logs for a service_id with the selector from the configuration. Use the optional text filter. The caller cannot change the URL or stream selector labels.",
+		Description:  "Examine the logs of a service_id: Loki, and OpenSearch or Elasticsearch with an index list in the binding. Use the optional text and regex filters. Loki filters on the server. OpenSearch and Elasticsearch filter one bounded page after redaction, so complete is false when more records exist. The configuration supplies the selector, the index, the query, and the fields. The caller cannot change them.",
 		Annotations:  readOnlyAnns(true),
 		OutputSchema: searchLogsSchema,
 	}, a.toolSearchLogs)

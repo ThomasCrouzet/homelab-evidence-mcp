@@ -173,11 +173,12 @@ release that the live check used.
   `internal/adapters/upstream/testdata/opensearch/`
   Access path: `GET /`, `GET /_cluster/health?level=cluster`, and an optional
   fixed `GET /{indices}/_search`
-  Gap: no live cluster check. The kind serves `service_status` and
-  `incident_context` only; it is not part of `search_logs`. The adapter sends
+  Gap: no live cluster check. The kind serves `service_status`,
+  `incident_context`, and `search_logs` with an index binding. The adapter sends
   no POST request, no request body, no scroll, and no `source` parameter. It
-  refuses a server that does not prove OpenSearch on `GET /`. Elasticsearch is
-  not supported.
+  refuses a server that does not prove the product of the binding on `GET /`.
+  The proven Elasticsearch range is 8.15.0 to 9.6.0. Another release keeps its
+  read and is reported as partial
 - **Tailscale**:
   Compatibility: unverified
   Upstream version: tailscale.com/client/tailscale/v2 v2.13.0 (devices list)

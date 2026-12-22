@@ -96,13 +96,16 @@ stable `reason` from this closed set:
   Treat it as a capacity error and retry later.
 - `canceled`: the caller canceled the request. Send a new request.
 
-A failed single-source `search_logs` request reports the source coverage code
-from the [evidence model](evidence-model.md#outcome-and-coverage) instead.
+A failed `search_logs` source reports the source coverage code from the
+[evidence model](evidence-model.md#outcome-and-coverage) instead.
 
 A multi-source collection failure is different: the call succeeds and the
 result has `complete: false` with per-source `status` and `reason`. A mixed
 failure keeps the evidence from successful sources. An all-source failure has
-no `ok` source. A single-source `search_logs` failure uses `isError: true`.
+no `ok` source. `search_logs` follows the same rule: one failed log source
+keeps the records of the other, with its status and reason in `sources`, and
+only a call where no log source answers uses `isError: true`. A one-source
+service has no `sources` field and keeps its present output.
 
 ## Empty results
 
