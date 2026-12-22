@@ -177,7 +177,8 @@ release that the live check used.
   `incident_context`, and `search_logs` with an index binding. The adapter sends
   no POST request, no request body, no scroll, and no `source` parameter. It
   refuses a server that does not prove the product of the binding on `GET /`.
-  It reads Elasticsearch only from 8.15.0 to 9.6.0
+  The proven Elasticsearch range is 8.15.0 to 9.6.0. Another release keeps its
+  read and is reported as partial
 - **Tailscale**:
   Compatibility: unverified
   Upstream version: tailscale.com/client/tailscale/v2 v2.13.0 (devices list)

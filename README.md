@@ -180,9 +180,9 @@ items only. It filters `text` and `regex` locally, on the redacted message and
 before the line cut, so an argument cannot probe a redacted value. The filter
 reads one page of the binding `size`, and `limit` counts the matching lines.
 When the search has more hits than the page, or an unknown total, the source is
-not `complete`. Loki filters on the server. A binding without an index list has no
-search, so it is not a log source; `incident_context` still reports its cluster
-health.
+not `complete`. Loki filters on the server. A binding without an index list has
+no search, so it is not a log source; `incident_context` still reports its
+cluster health.
 The AdGuard Home query log is opt-in in the binding and appears as `log_line`
 items in `incident_context`. The kind is not part of `search_logs`.
 `search_logs` accepts optional `text`, `regex`, and `limit` arguments.

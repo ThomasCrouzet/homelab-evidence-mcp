@@ -148,7 +148,7 @@ func opensearchKind() registry.Kind {
 			"and an optional GET /{indices}/_search with the fixed q, time field, and _source allowlist of the binding. " +
 			"The search severity comes from one allowlisted field path, then from the line text. " +
 			"The adapter sends no POST request, no request body, no scroll, and no source parameter. " +
-			"The binding can declare the product opensearch or elasticsearch. Elasticsearch is read only from 8.15.0 to 9.6.0, with basic authentication and an unverified row. " +
+			"The binding can declare the product opensearch or elasticsearch. The proven Elasticsearch range is 8.15.0 to 9.6.0, with basic authentication and an unverified row. A release outside the range keeps its read and is partial. " +
 			"search_logs uses the fixed search of a binding with an index list, and returns its log_line items only. " +
 			"The text and regex arguments filter one bounded page of the binding size locally, after the redaction. Loki filters on the server. " +
 			"A filtered page is not complete when more hits exist.",
