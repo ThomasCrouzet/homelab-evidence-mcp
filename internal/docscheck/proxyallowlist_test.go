@@ -16,6 +16,8 @@ package docscheck
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/pem"
 	"fmt"
 	"net"
 	"net/http"
@@ -39,18 +41,19 @@ import (
 )
 
 const (
-	proxyExampleDir  = "../../docs/examples/"
-	proxyAuthPage    = "../../docs/authentication.md"
-	proxyFixtureDir  = "../../internal/adapters/upstream/testdata/"
-	proxyListenOld   = "http://127.0.0.1:8081"
-	proxyTestTimeout = 2 * time.Second
+	proxyExampleDir    = "../../docs/examples/"
+	proxyAuthPage      = "../../docs/authentication.md"
+	proxyFixtureDir    = "../../internal/adapters/upstream/testdata/"
+	proxyExampleListen = "http://127.0.0.1:8081"
+	proxyTestTimeout   = 2 * time.Second
 )
 
 // proxyRequest is one request that an adapter sends.
 type proxyRequest struct {
-	method string
-	path   string
-	query  url.Values
+	method  string
+	path    string
+	query   url.Values
+	headers http.Header
 }
 
 // String gives the request in the form that a failure message prints.
@@ -121,17 +124,43 @@ type proxyExample struct {
 	upstream string
 	// basePath is the path prefix that the source base_url adds.
 	basePath string
-	// collect reads the adapter routes through a local httptest server. It
-	// returns the requests, the upstream host:port of the server, and the
-	// fixture that the server answers with.
-	collect func(t *testing.T) (requests []proxyRequest, upstream string)
+	// tls reports that the product serves HTTPS only.
+	tls bool
+	// caToken is the placeholder of the certificate file of the product.
+	caToken string
+	// hostHeader is the Host header that the product needs.
+	hostHeader string
+	// envName is the proxy variable that holds the upstream credential.
+	envName string
+	// authHeader and authPrefix give the header that the proxy injects.
+	authHeader string
+	authPrefix string
+	// collect reads the adapter routes against a local upstream.
+	collect func(t *testing.T) ([]proxyRequest, string)
 }
 
 var proxyExamples = []proxyExample{
-	{name: "adguard_home", file: "adguard-home.caddy", upstream: "ADGUARD_UPSTREAM", collect: collectAdGuardHome},
-	{name: "unifi", file: "unifi-network.caddy", upstream: "UNIFI_UPSTREAM", basePath: "/proxy/network/integration", collect: collectUnifi},
-	{name: "scrutiny", file: "scrutiny.caddy", upstream: "SCRUTINY_UPSTREAM", collect: collectScrutiny},
-	{name: "opnsense", file: "opnsense.caddy", upstream: "OPNSENSE_UPSTREAM", collect: collectOpnsense},
+	{
+		name: "adguard_home", file: "adguard-home.caddy", upstream: "ADGUARD_UPSTREAM",
+		envName: "ADGUARD_HOME_BASIC_AUTH", authHeader: "Authorization", authPrefix: "Basic ",
+		collect: collectAdGuardHome,
+	},
+	{
+		name: "unifi", file: "unifi-network.caddy", upstream: "UNIFI_UPSTREAM",
+		basePath: "/proxy/network/integration", tls: true, caToken: "UNIFI_CA_FILE",
+		hostHeader: "unifi.example.internal", envName: "UNIFI_API_KEY",
+		authHeader: "X-API-KEY", collect: collectUnifi,
+	},
+	{
+		name: "scrutiny", file: "scrutiny.caddy", upstream: "SCRUTINY_UPSTREAM",
+		collect: collectScrutiny,
+	},
+	{
+		name: "opnsense", file: "opnsense.caddy", upstream: "OPNSENSE_UPSTREAM",
+		tls: true, caToken: "OPNSENSE_CA_FILE", hostHeader: "firewall.example.internal",
+		envName: "OPNSENSE_BASIC_AUTH", authHeader: "Authorization", authPrefix: "Basic ",
+		collect: collectOpnsense,
+	},
 }
 
 // proxyExampleText reads one example file.
@@ -160,6 +189,13 @@ type proxyRecorder struct {
 	requests []proxyRequest
 }
 
+// received gives a copy of the recorded requests.
+func (r *proxyRecorder) received() []proxyRequest {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]proxyRequest(nil), r.requests...)
+}
+
 // startUpstream starts a recording upstream with one handler.
 func startUpstream(t *testing.T, handler http.HandlerFunc) (*proxyRecorder, *httptest.Server) {
 	t.Helper()
@@ -167,9 +203,10 @@ func startUpstream(t *testing.T, handler http.HandlerFunc) (*proxyRecorder, *htt
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		recorder.mu.Lock()
 		recorder.requests = append(recorder.requests, proxyRequest{
-			method: r.Method,
-			path:   r.URL.Path,
-			query:  r.URL.Query(),
+			method:  r.Method,
+			path:    r.URL.Path,
+			query:   r.URL.Query(),
+			headers: r.Header.Clone(),
 		})
 		recorder.mu.Unlock()
 		handler(w, r)
@@ -497,7 +534,7 @@ func parseProxyExample(t *testing.T, example proxyExample) parsedProxy {
 	if len(parsed.routes) == 0 {
 		t.Fatalf("%s: no route block", example.file)
 	}
-	if parsed.listen != proxyListenOld {
+	if parsed.listen != proxyExampleListen {
 		t.Fatalf("%s: the site address is %q, the examples use a loopback address", example.file, parsed.listen)
 	}
 	if parsed.deny != http.StatusForbidden {
@@ -514,8 +551,12 @@ func parseProxyExample(t *testing.T, example proxyExample) parsedProxy {
 		if !ok {
 			t.Fatalf("%s: route %s has no handle block", example.file, route.name)
 		}
-		if target != example.upstream {
-			t.Fatalf("%s: route %s proxies to %q, the example uses the placeholder %q", example.file, route.name, target, example.upstream)
+		wantTarget := example.upstream
+		if example.tls {
+			wantTarget = "https://" + example.upstream
+		}
+		if target != wantTarget {
+			t.Fatalf("%s: route %s proxies to %q, the example uses the placeholder %q", example.file, route.name, target, wantTarget)
 		}
 	}
 	return parsed
@@ -531,6 +572,7 @@ func TestProxyExamplesMatchAdapterRequests(t *testing.T) {
 	for _, example := range proxyExamples {
 		t.Run(example.name, func(t *testing.T) {
 			parsed := parseProxyExample(t, example)
+			checkProxyExampleText(t, example)
 			if !strings.Contains(string(authPage), "docs/examples/"+example.file) {
 				t.Fatalf("docs/authentication.md does not link docs/examples/%s", example.file)
 			}
@@ -572,6 +614,81 @@ func TestProxyExamplesMatchAdapterRequests(t *testing.T) {
 	}
 }
 
+// checkProxyExampleText proves the transport, the certificate, the host header,
+// and the credential statement of one example.
+func checkProxyExampleText(t *testing.T, example proxyExample) {
+	t.Helper()
+	text := proxyExampleText(t, example)
+	if strings.Contains(text, "insecure_skip_verify") {
+		t.Fatalf("%s: the example skips certificate verification", example.file)
+	}
+	want := example.upstream
+	if example.tls {
+		want = "https://" + example.upstream
+		if !strings.Contains(text, "tls_trusted_ca_certs "+example.caToken) {
+			t.Fatalf("%s: the example must trust the product certificate from %s", example.file, example.caToken)
+		}
+	}
+	if !strings.Contains(text, "reverse_proxy "+want) {
+		t.Fatalf("%s: the upstream of the proxy must be %q, because the product refuses plain HTTP", example.file, want)
+	}
+	if example.hostHeader != "" && !strings.Contains(text, "header_up Host "+example.hostHeader) {
+		t.Fatalf("%s: the example must send Host %s, the product refuses an unknown host name", example.file, example.hostHeader)
+	}
+	if example.envName != "" && !strings.Contains(text, "{env."+example.envName+"}") {
+		t.Fatalf("%s: the proxy must read its credential from the variable %s", example.file, example.envName)
+	}
+	if !strings.Contains(text, "reaches this port") {
+		t.Fatalf("%s: the example must state that the proxy serves every client that reaches its port", example.file)
+	}
+}
+
+// proxyEveryRouteHandler answers every request, so the proxy upstream of the
+// live test needs no fixture.
+func proxyEveryRouteHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write([]byte("{}"))
+}
+
+// startUpstreamTLS starts a recording upstream that serves HTTPS with its own
+// certificate authority. Two products serve HTTPS only.
+func startUpstreamTLS(t *testing.T, handler http.HandlerFunc) (*proxyRecorder, *httptest.Server) {
+	t.Helper()
+	recorder := &proxyRecorder{}
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		recorder.mu.Lock()
+		recorder.requests = append(recorder.requests, proxyRequest{
+			method:  r.Method,
+			path:    r.URL.Path,
+			query:   r.URL.Query(),
+			headers: r.Header.Clone(),
+		})
+		recorder.mu.Unlock()
+		handler(w, r)
+	}))
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	return recorder, server
+}
+
+// certificateFile writes the certificate of a TLS upstream to a file. The proxy
+// trusts that file, so the example needs no skipped verification.
+func certificateFile(t *testing.T, server *httptest.Server) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "upstream-ca.pem")
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatalf("certificate file: %v", err)
+	}
+	if err := pem.Encode(file, &pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}); err != nil {
+		t.Fatalf("certificate file: %v", err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatalf("certificate file: %v", err)
+	}
+	return path
+}
+
 // TestProxyExamplesDenyWritesAndUnlistedPaths runs the Caddy binary on each
 // example against a local upstream. It skips when the binary is absent.
 func TestProxyExamplesDenyWritesAndUnlistedPaths(t *testing.T) {
@@ -582,50 +699,124 @@ func TestProxyExamplesDenyWritesAndUnlistedPaths(t *testing.T) {
 	for _, example := range proxyExamples {
 		t.Run(example.name, func(t *testing.T) {
 			parsed := parseProxyExample(t, example)
-			requests, upstream := example.collect(t)
+			requests, _ := example.collect(t)
+			var recorder *proxyRecorder
+			var upstream *httptest.Server
+			if example.tls {
+				recorder, upstream = startUpstreamTLS(t, proxyEveryRouteHandler)
+			} else {
+				recorder, upstream = startUpstream(t, proxyEveryRouteHandler)
+			}
+			credential := ""
+			if example.envName != "" {
+				credential = proxyCredentialValue(t)
+			}
 			port := freePort(t)
 			text := proxyExampleText(t, example)
-			text = strings.ReplaceAll(text, proxyListenOld, "http://127.0.0.1:"+port)
-			text = strings.ReplaceAll(text, example.upstream, upstream)
+			text = strings.ReplaceAll(text, proxyExampleListen, "http://127.0.0.1:"+port)
+			text = strings.ReplaceAll(text, example.upstream, upstream.Listener.Addr().String())
+			if example.caToken != "" {
+				text = strings.ReplaceAll(text, example.caToken, certificateFile(t, upstream))
+			}
 			config := filepath.Join(t.TempDir(), "Caddyfile")
 			if err := os.WriteFile(config, []byte(text), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			runCaddy(t, binary, config, port)
+			runCaddy(t, binary, config, port, example.envName, credential)
 			base := "http://127.0.0.1:" + port
 			client := &http.Client{Timeout: proxyTestTimeout}
-			// One permitted request passes for each route.
+
 			for _, route := range parsed.routes {
-				request := routeRequest(t, requests, route, parsed.routes)
-				if code := proxyCall(t, client, http.MethodGet, base+request); code != http.StatusOK {
-					t.Fatalf("GET %s answered HTTP %d, the route %s permits it", request, code, route)
+				permitted := routeRequest(t, requests, route, parsed.routes)
+				path, query := splitRequestURI(t, permitted)
+				if code := proxyCall(t, client, http.MethodGet, base+permitted); code != http.StatusOK {
+					t.Fatalf("GET %s answered HTTP %d, the route %s permits it", permitted, code, route)
+				}
+				for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodHead} {
+					expectDenied(t, recorder, client, method, base+permitted, route)
+				}
+				for _, variant := range unlistedPaths(path) {
+					expectDenied(t, recorder, client, http.MethodGet, base+variant, route)
+				}
+				if len(route.query) > 0 {
+					expectDenied(t, recorder, client, http.MethodGet, base+path, route)
+				}
+				// Caddy cleans a double slash into one path, so the request
+				// must reach the allowed path and no other.
+				cleaned := "//" + strings.TrimPrefix(path, "/")
+				if query != "" {
+					cleaned += "?" + query
+				}
+				before := len(recorder.received())
+				if code := proxyCall(t, client, http.MethodGet, base+cleaned); code != http.StatusOK {
+					t.Fatalf("GET %s answered HTTP %d, the cleaned path is the allowed path %s", cleaned, code, path)
+				}
+				received := recorder.received()
+				if len(received) != before+1 {
+					t.Fatalf("GET %s reached the upstream %d times, the route %s permits one", cleaned, len(received)-before, route)
+				}
+				if got := received[len(received)-1].path; got != "//"+strings.TrimPrefix(path, "/") {
+					t.Fatalf("GET %s reached the upstream as %s, the route %s permits the allowed path only", cleaned, got, route)
 				}
 			}
-			// A write method is denied.
-			first := requests[0]
-			target := base + first.path
-			if len(first.query) > 0 {
-				target += "?" + first.query.Encode()
-			}
-			for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete} {
-				if code := proxyCall(t, client, method, target); code != http.StatusForbidden {
-					t.Fatalf("%s %s answered HTTP %d, the example denies a write method", method, first.path, code)
+			// The upstream receives the credential of the proxy environment,
+			// never a credential of the MCP configuration.
+			if example.envName != "" {
+				want := example.authPrefix + credential
+				found := false
+				for _, request := range recorder.received() {
+					if request.headers.Get(example.authHeader) == want {
+						found = true
+					}
 				}
-			}
-			// An unlisted path is denied.
-			if code := proxyCall(t, client, http.MethodGet, base+first.path+"/extra"); code != http.StatusForbidden {
-				t.Fatalf("GET %s/extra answered HTTP %d, the example denies an unlisted path", first.path, code)
-			}
-			// A route with query rules denies an incomplete query string.
-			for _, route := range parsed.routes {
-				if len(route.query) == 0 {
-					continue
-				}
-				if code := proxyCall(t, client, http.MethodGet, base+route.path); code != http.StatusForbidden {
-					t.Fatalf("GET %s without its query parameters answered HTTP %d, the route %s requires them", route.path, code, route)
+				if !found {
+					t.Fatalf("no upstream request carried %s from the proxy variable %s", example.authHeader, example.envName)
 				}
 			}
 		})
+	}
+}
+
+// proxyCredentialValue builds a fixture credential from parts.
+func proxyCredentialValue(t *testing.T) string {
+	t.Helper()
+	raw := strings.Join([]string{"example-reader", strings.Repeat("q", 12)}, ":")
+	return base64.StdEncoding.EncodeToString([]byte(raw))
+}
+
+// splitRequestURI splits one request URI into a path and a query string.
+func splitRequestURI(t *testing.T, uri string) (string, string) {
+	t.Helper()
+	parsed, err := url.Parse(uri)
+	if err != nil {
+		t.Fatalf("%s: %v", uri, err)
+	}
+	return parsed.Path, parsed.RawQuery
+}
+
+// unlistedPaths gives paths near one permitted path that no route permits.
+func unlistedPaths(path string) []string {
+	last := path
+	if index := strings.LastIndex(path, "/"); index > 0 {
+		last = path[index+1:]
+	}
+	return []string{
+		path + "/extra",
+		path + "%2fextra",
+		strings.TrimSuffix(path, "/"+last) + "/..",
+	}
+}
+
+// expectDenied proves that one request is denied and does not reach the
+// upstream.
+func expectDenied(t *testing.T, recorder *proxyRecorder, client *http.Client, method, target string, route proxyRoute) {
+	t.Helper()
+	before := len(recorder.received())
+	if code := proxyCall(t, client, method, target); code != http.StatusForbidden {
+		t.Fatalf("%s %s answered HTTP %d, the example denies the route %s", method, target, code, route)
+	}
+	if got := len(recorder.received()); got != before {
+		t.Fatalf("%s %s reached the upstream, the example denies the route %s", method, target, route)
 	}
 }
 
@@ -662,7 +853,7 @@ func proxyCall(t *testing.T, client *http.Client, method, target string) int {
 }
 
 // runCaddy starts the proxy on one configuration and waits for its port.
-func runCaddy(t *testing.T, binary, config, port string) {
+func runCaddy(t *testing.T, binary, config, port, envName, envValue string) {
 	t.Helper()
 	dir := t.TempDir()
 	output, err := os.Create(filepath.Join(dir, "caddy.log"))
@@ -672,9 +863,12 @@ func runCaddy(t *testing.T, binary, config, port string) {
 	command := exec.Command(binary, "run", "--config", config, "--adapter", "caddyfile")
 	command.Dir = filepath.Dir(config)
 	command.Stdout, command.Stderr = output, output
-	// The placeholders of the example stay unset, so the proxy starts without
-	// an upstream credential.
+	// Only the credential variable of the example is set. A product refuses a
+	// request without it, so the live test needs it.
 	command.Env = []string{"PATH=/usr/bin:/bin"}
+	if envName != "" {
+		command.Env = append(command.Env, envName+"="+envValue)
+	}
 	if err := command.Start(); err != nil {
 		t.Fatalf("start caddy: %v", err)
 	}

@@ -9,8 +9,9 @@
 #
 # The Scrutiny listener must accept connections from this proxy only, or bind it
 # to a loopback address that only this proxy reaches. The proxy adds no
-# credential, so a client that reaches the proxy can read disk health. That
-# reading is the documented purpose of the source.
+# credential of its own, so every client that reaches this port can read disk
+# health. That reading is the documented purpose of this source. If that is too
+# wide, add a basic_auth directive to the block below.
 #
 # Adapter configuration: base_url http://127.0.0.1:8081 and no auth block.
 

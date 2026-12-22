@@ -239,13 +239,34 @@ then holds no upstream secret.
 Each example permits GET only, one exact path or one path expression, and the
 query parameters that the adapter always sends. Every other method, path, and
 incomplete query string gets HTTP 403. Put each product behind the proxy only.
-A stolen credential reaches the product directly when the product answers
-other clients.
+A stolen key still reaches the product, so the port of the product must accept
+this proxy only.
+
+The proxy is not an access control for the MCP host. It sends its own credential
+to every local client that reaches its port, so any process that can connect to
+that port reads the same routes. Two limits reduce this exposure. Keep the
+listener on a loopback address, or add a `basic_auth` directive to the site
+block. The route allowlist does not change in either case.
+
+Two of the examples use an `https://` upstream, because UniFi Network and
+OPNsense serve the API over HTTPS only. They trust the certificate of the
+product from a file and verify it, so the credential never travels in clear
+text. They also send the `Host` header that the product knows, because OPNsense
+refuses an unknown host name.
 
 The examples have two limits. Caddy checks that the listed query parameters are
 present, and it does not reject an extra parameter. The product ignores an
 unknown parameter. A path with a site or device identifier uses a regular
 expression for one segment, and the expression does not cross a slash.
+
+References:
+
+- Caddy `reverse_proxy`, the HTTP transport and its certificate options:
+  <https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#the-http-transport>.
+- Caddy `header_up` and the `Host` header rule for an HTTPS upstream:
+  <https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#headers>.
+- OPNsense web GUI host names and the DNS rebind check:
+  <https://docs.opnsense.org/manual/settingsmenu.html>.
 
 Tests: `TestProxyExamplesMatchAdapterRequests` compares each route list with
 the requests that the adapter sends to a local `httptest` server, in both

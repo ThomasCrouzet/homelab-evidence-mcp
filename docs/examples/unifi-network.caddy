@@ -4,13 +4,29 @@
 # configuration. This file gives the key the authority of five GET routes only.
 #
 # Replace UNIFI_UPSTREAM with the console address, for example
-# unifi.example.internal:443. It is not a real host name. Set the
-# UNIFI_API_KEY variable in the proxy environment to the key of a local
-# administrator that you create for this purpose.
+# unifi.example.internal. It is not a real host name. Set the UNIFI_API_KEY
+# variable in the proxy environment to the key of a local administrator that you
+# create for this purpose.
+#
+# The console serves HTTPS only. Its certificate comes from the console itself
+# or from a private authority. Save that certificate in UNIFI_CA_FILE. The proxy
+# verifies the console certificate against that file. Do not disable
+# verification.
+# Reference: https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#the-http-transport
+#
+# The console checks the Host header. Caddy sends the upstream address in that
+# header when it proxies to HTTPS, and the client value before version 2.11.
+# Neither value is the name that the console knows, so this file sets it.
+# Reference: https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#headers
 #
 # The console must accept connections from this proxy only. Firewall its HTTPS
 # port to the proxy host. A stolen key bypasses this file when the console
 # answers other clients.
+#
+# The proxy adds no authentication of its own. It serves every client that
+# reaches this port, and it adds the integration key. Keep the listener on a
+# loopback address, or add a basic_auth directive to the site block. The five
+# routes do not change.
 #
 # The site and device identifiers are path segments. The regular expressions
 # accept one segment without a slash, so the allowlist cannot reach another
@@ -32,7 +48,11 @@ http://127.0.0.1:8081 {
 		path /proxy/network/integration/v1/info
 	}
 	handle @route_1 {
-		reverse_proxy UNIFI_UPSTREAM {
+		reverse_proxy https://UNIFI_UPSTREAM {
+			transport http {
+				tls_trusted_ca_certs UNIFI_CA_FILE
+			}
+			header_up Host unifi.example.internal
 			header_up X-API-KEY {env.UNIFI_API_KEY}
 		}
 	}
@@ -44,7 +64,11 @@ http://127.0.0.1:8081 {
 		query limit=* offset=*
 	}
 	handle @route_2 {
-		reverse_proxy UNIFI_UPSTREAM {
+		reverse_proxy https://UNIFI_UPSTREAM {
+			transport http {
+				tls_trusted_ca_certs UNIFI_CA_FILE
+			}
+			header_up Host unifi.example.internal
 			header_up X-API-KEY {env.UNIFI_API_KEY}
 		}
 	}
@@ -56,7 +80,11 @@ http://127.0.0.1:8081 {
 		query limit=* offset=*
 	}
 	handle @route_3 {
-		reverse_proxy UNIFI_UPSTREAM {
+		reverse_proxy https://UNIFI_UPSTREAM {
+			transport http {
+				tls_trusted_ca_certs UNIFI_CA_FILE
+			}
+			header_up Host unifi.example.internal
 			header_up X-API-KEY {env.UNIFI_API_KEY}
 		}
 	}
@@ -67,7 +95,11 @@ http://127.0.0.1:8081 {
 		path_regexp device_statistics ^/proxy/network/integration/v1/sites/[A-Za-z0-9._-]+/devices/[A-Za-z0-9._-]+/statistics/latest$
 	}
 	handle @route_4 {
-		reverse_proxy UNIFI_UPSTREAM {
+		reverse_proxy https://UNIFI_UPSTREAM {
+			transport http {
+				tls_trusted_ca_certs UNIFI_CA_FILE
+			}
+			header_up Host unifi.example.internal
 			header_up X-API-KEY {env.UNIFI_API_KEY}
 		}
 	}
@@ -79,7 +111,11 @@ http://127.0.0.1:8081 {
 		query limit=* offset=*
 	}
 	handle @route_5 {
-		reverse_proxy UNIFI_UPSTREAM {
+		reverse_proxy https://UNIFI_UPSTREAM {
+			transport http {
+				tls_trusted_ca_certs UNIFI_CA_FILE
+			}
+			header_up Host unifi.example.internal
 			header_up X-API-KEY {env.UNIFI_API_KEY}
 		}
 	}

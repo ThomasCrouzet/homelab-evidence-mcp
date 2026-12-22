@@ -13,6 +13,11 @@
 # Firewall its port to the proxy host. A stolen credential bypasses this file
 # when the product answers other clients.
 #
+# The proxy adds no authentication of its own. It serves every client that
+# reaches this port, and it adds the reader credential. Keep the listener on a
+# loopback address, or add a basic_auth directive to the site block. The three
+# routes do not change.
+#
 # Adapter configuration: base_url http://127.0.0.1:8081 and no auth block.
 # The proxy stores the upstream credential, so the MCP configuration holds no
 # AdGuard Home secret.
