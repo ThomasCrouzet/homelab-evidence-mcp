@@ -304,6 +304,22 @@ dependency_groups:
 		}
 	})
 
+	t.Run("past window omits a sample from before its start", func(t *testing.T) {
+		raw := executableE2ECall(t, ctx, session, "incident_context", map[string]any{
+			"service_id": "nas",
+			"start":      now.Add(-24 * time.Hour).Format(time.RFC3339),
+			"end":        now.Add(-150 * time.Minute).Format(time.RFC3339),
+		})
+		got := scrutinyDisks(t, raw)
+		failed, ok := got["pool-failed"]
+		if len(got) != 1 || !ok || !failed.ObservedAt.Equal(failedAt) {
+			t.Fatalf("the past window must hold the failed disk only: %s", raw)
+		}
+		if outcome := scrutinyOutcome(t, raw); outcome.Reason != "unsupported_history" || outcome.Complete || outcome.ItemCount != 1 {
+			t.Fatalf("source outcome %+v: %s", outcome, raw)
+		}
+	})
+
 	t.Run("future window gives no item", func(t *testing.T) {
 		before := fixture.calls()
 		raw := executableE2ECall(t, ctx, session, "incident_context", map[string]any{
