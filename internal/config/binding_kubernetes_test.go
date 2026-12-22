@@ -139,6 +139,43 @@ func TestKubernetesBindingRefusesAnUnknownKey(t *testing.T) {
 	}
 }
 
+// TestKubernetesBindingNamesTheWorkloads detects a binding statement that the
+// adapter does not read.
+func TestKubernetesBindingNamesTheWorkloads(t *testing.T) {
+	cfg, err := parseKubernetesBinding(`{source: cluster, namespaces: [media], label_selector: 'app=media', workloads: ['Deployment/media-api', 'StatefulSet/media-db']}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := cfg.Services[0].Sources.Binding("kubernetes").(KubernetesRef)
+	if !reflect.DeepEqual(got.Workloads, []string{"Deployment/media-api", "StatefulSet/media-db"}) {
+		t.Fatalf("workloads = %#v", got.Workloads)
+	}
+}
+
+func TestKubernetesBindingRefusesBadWorkloadNames(t *testing.T) {
+	many := make([]string, 0, 17)
+	for index := 0; index < 17; index++ {
+		many = append(many, "'Deployment/media-"+string(rune('a'+index))+"'")
+	}
+	tests := map[string]string{
+		"no kind":      `{source: cluster, namespaces: [media], workloads: [media-api]}`,
+		"unknown kind": `{source: cluster, namespaces: [media], workloads: ['Secret/media-api']}`,
+		"pod kind":     `{source: cluster, namespaces: [media], workloads: ['Pod/media-api-1']}`,
+		"bad name":     `{source: cluster, namespaces: [media], workloads: ['Deployment/Media.API']}`,
+		"empty name":   `{source: cluster, namespaces: [media], workloads: ['Deployment/']}`,
+		"too many":     `{source: cluster, namespaces: [media], workloads: [` + strings.Join(many, ", ") + `]}`,
+		"duplicate":    `{source: cluster, namespaces: [media], workloads: ['Deployment/media', 'Deployment/media']}`,
+		"control":      "{source: cluster, namespaces: [media], workloads: ['Deployment/me\\tdia']}",
+	}
+	for name, body := range tests {
+		t.Run(name, func(t *testing.T) {
+			if _, err := parseKubernetesBinding(body); err == nil {
+				t.Fatalf("expected an error for %s", body)
+			}
+		})
+	}
+}
+
 func TestKubernetesBindingTrimsSelectorSpace(t *testing.T) {
 	cfg, err := parseKubernetesBinding(`{source: cluster, namespaces: [ media ], label_selector: "  app=media  "}`)
 	if err != nil {
@@ -150,5 +187,32 @@ func TestKubernetesBindingTrimsSelectorSpace(t *testing.T) {
 	}
 	if got.LabelSelector != "app=media" {
 		t.Fatalf("selector = %q", got.LabelSelector)
+	}
+}
+
+// TestKubernetesBindingTakesADNSSubdomainWorkloadName detects a valid
+// Deployment name that the binding refuses.
+func TestKubernetesBindingTakesADNSSubdomainWorkloadName(t *testing.T) {
+	long := strings.Repeat("a", 63) + "." + strings.Repeat("b", 63) + "." +
+		strings.Repeat("c", 63) + "." + strings.Repeat("d", 61)
+	if len(long) != 253 {
+		t.Fatalf("the fixture name has %d characters", len(long))
+	}
+	body := `{source: cluster, namespaces: [media], label_selector: 'app=media', workloads: ['Deployment/media.api.example', 'Deployment/` + long + `']}`
+	cfg, err := parseKubernetesBinding(body)
+	if err != nil {
+		t.Fatalf("a Deployment name is a DNS subdomain: %v", err)
+	}
+	got := cfg.Services[0].Sources.Binding("kubernetes").(KubernetesRef)
+	if !reflect.DeepEqual(got.Workloads, []string{"Deployment/media.api.example", "Deployment/" + long}) {
+		t.Fatalf("workloads = %#v", got.Workloads)
+	}
+}
+
+func TestKubernetesBindingRefusesALongWorkloadName(t *testing.T) {
+	name := strings.Repeat("a", 254)
+	body := `{source: cluster, namespaces: [media], workloads: ['Deployment/` + name + `']}`
+	if _, err := parseKubernetesBinding(body); err == nil {
+		t.Fatal("expected an error for a name above 253 characters")
 	}
 }

@@ -618,13 +618,43 @@ Kubernetes v1.36.8. It has this behavior:
   `labelSelector` query parameter of the pod list and does not read a pod
   outside that selector.
 - An event does not have the labels of its pod, so the event list has no
-  selector. With a selector, the adapter first lists the selected pods of the
-  namespace. An event is evidence when `involvedObject` names one of these pods
-  or a direct owner of the pod, such as a ReplicaSet. A Deployment is not a
-  direct owner. The other events of the window are not reported, and the read
-  is incomplete with `identity_unverified`, because one of them can name a
-  deleted pod of the service. Without a selector, each event of the allowlisted
-  namespaces is evidence.
+  labels selector. When `label_selector` is set, the adapter lists the selected
+  pods of the namespace and reads the objects that can hold them. An event is
+  evidence only for an object of the service. The next table gives the rule.
+  Without a selector, each event of the allowlisted namespaces is evidence.
+- The rule for a service with a label selector:
+
+<!-- markdownlint-disable MD013 -->
+
+  | involvedObject of the event | Data the adapter read | Result |
+  | --- | --- | --- |
+  | A selected pod | The pod list with the selector | Evidence |
+  | A direct owner of a selected pod: ReplicaSet, StatefulSet, DaemonSet, Job | `metadata.ownerReferences` of the pod | Evidence |
+  | The owner of such a ReplicaSet, usually a Deployment | `GET /apis/apps/v1/namespaces/{namespace}/replicasets/{name}` by name | Evidence. Needs `get` on `replicasets` in the `apps` group |
+  | A workload object that the binding names in `workloads` | The binding | Evidence. Needs no extra permission |
+  | A pod outside the selector | The pod list | Not evidence. `identity_unverified`, and the read is incomplete |
+  | A ReplicaSet or a Job outside the scope | The pod list and the ReplicaSet read | Not evidence. `identity_unverified`, because it can be a child of a workload of the service with no pod now. The adapter does not read the owner of an unknown ReplicaSet or Job |
+  | A Deployment, StatefulSet, DaemonSet, or CronJob outside the scope, with `workloads` set, and every ReplicaSet read complete | The pod list, the ReplicaSet read, and `workloads` | Not evidence. Another workload, and the read stays complete |
+  | The same kinds without `workloads`, or after a ReplicaSet read that failed with a code other than 403 or a stop at the bound of 8 | The pod list and the ReplicaSet read | Not evidence. `identity_unverified`, because the scope can miss a workload of the service |
+  | A kind outside the known workload set, for example a Service, a HorizontalPodAutoscaler, a PersistentVolumeClaim, a PodDisruptionBudget, or a custom controller | The event record | Not evidence. `identity_unverified`, because such an object can concern the service |
+  | A Node | The event record | Not evidence. A node holds no pod of the service, and the read stays complete |
+  | A Deployment whose ReplicaSet read returned HTTP 403 | HTTP 403 | Keeps the scope of the pods. `identity_unverified` and a sentence that names the missing permission |
+
+  The adapter reads at most 8 ReplicaSets for one read. These reads have a
+  separate bound, so they cannot stop a page walk. A read that stops at this
+  bound or that fails with a code other than 403 keeps a workload event
+  unverified, because the scope can miss a workload of the service.
+
+<!-- markdownlint-enable MD013 -->
+
+- The optional key `workloads` holds one `Kind/name` value for each workload
+  object of the service. It accepts the kinds Deployment, ReplicaSet,
+  StatefulSet, DaemonSet, Job, and CronJob. It refuses another kind, for example
+  a Pod, a Service, or a custom kind such as an Argo Rollout. The name is a DNS
+  subdomain of 1 to 253 characters, so it can hold dots. The list must name each
+  workload object that can hold a pod of the service, because the adapter does
+  not list the ReplicaSets of a named Deployment or the Jobs of a named CronJob.
+
 - Each list follows `metadata.continue` with a `limit` from the binding. The
   adapter sends at most 10 pages for one list and 40 list requests for one read.
   It stops with `pagination_unverified: true` and reports a partial read when a
@@ -642,9 +672,15 @@ Kubernetes v1.36.8. It has this behavior:
   counts. It does not show pod names, labels, annotations, container names, or
   container messages. The pod body can hold environment values, so it stays out
   of the source cache through `httpx.WithoutStore`.
-- The attributes `exit_code`, `restart_reason`, and `waiting_reason` come from
-  one container. A container with a nonzero exit code comes first, and then a
-  waiting container. `init_container: true` marks an init container.
+- The attributes `exit_code`, `termination_reason`, `restart_reason`, and
+  `waiting_reason` come from one container. A container with a non-zero exit
+  code comes first, then a container that waits. `init_container: true` marks an
+  init container. `exit_code` is the exit code of the last termination of that
+  container. `termination_reason` is the reason of that termination when the
+  restart count of the container is zero. `restart_reason` is the same reason
+  when the restart count is above zero. A container without a restart has no
+  `restart_reason`. A completed init container explains no failure, so it has no
+  reason and no exit code.
 - A failed pod has severity `error`. A pending pod, a not-ready pod, and a
   running pod at or above `restart_warning` have severity `warning`. Other known
   pod states have severity `info`. The restart count is a current counter, not
@@ -678,7 +714,10 @@ Kubernetes v1.36.8. It has this behavior:
   adapter sends an event item only when the API returns it.
 - The adapter never sends a request to a secret, log, or exec route. Grant a
   read-only Role and RoleBinding in each allowlisted namespace for pods and
-  events only. For example, in namespace `media`:
+  events. Add `get` on `replicasets` in the `apps` group to read the Deployment
+  of an event. This one rule is optional: without it, the adapter keeps the
+  scope of the pods and names the missing permission in the outcome. For
+  example, in namespace `media`:
 
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
@@ -687,6 +726,9 @@ metadata:
   name: homelab-evidence-reader
   namespace: media
 rules:
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get"]
   - apiGroups: [""]
     resources: ["pods", "events"]
     verbs: ["list"]
