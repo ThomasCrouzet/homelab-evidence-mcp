@@ -967,10 +967,22 @@ is refused. The adapter reads a local console only and has this behavior:
 ## OpenSearch
 
 The OpenSearch adapter is unverified against a live cluster. The field names
-follow OpenSearch 3.10.1. The adapter has this behavior:
+follow OpenSearch 3.10.1. The binding can declare the product `opensearch` or
+`elasticsearch`. The default is `opensearch`, and a configuration without the key
+keeps its present output. The adapter has this behavior:
 
-- It reads `GET /` first. It refuses a server that does not report
-  `version.distribution: opensearch`. Elasticsearch is not supported.
+- It reads `GET /` first and refuses a server that proves it is another
+  product. With `product: opensearch` the root document must report
+  `version.distribution: opensearch`. With `product: elasticsearch` the root
+  document must report the tagline `You Know, for Search`, a version number, and
+  no `version.distribution` other than `elasticsearch`
+  (`MainResponse.java:80` at 8.15.0 and `:81` at 9.6.0). The error names the
+  declared product and carries no response content.
+- Elasticsearch support covers 8.15.0 through 9.6.0, the range that the three
+  routes were read against. A release outside the range keeps its read and
+  reports `partial`. The Elasticsearch row is unverified: no live record
+  exists. Authentication is `basic` only. An API key needs the Authorization
+  `ApiKey` scheme, which the configuration does not support yet.
 - It reads `GET /_cluster/health?level=cluster`. Status `green` is `info`,
   `yellow` is `warning`, and `red` is `error`. Another status is `unknown`. A
   health request that times out on the server answers HTTP 408. The read is then
@@ -982,6 +994,18 @@ follow OpenSearch 3.10.1. The adapter has this behavior:
   nested objects.
 - The time field must hold an RFC 3339 text with a zone or an epoch in
   milliseconds. The adapter discards and counts a record with another time.
+- Severity comes from the configured `severity_field` first. The adapter then
+  reads an allowlisted `level` or `severity` field, then a small list of common
+  names: `log.level`, `log_level`, `loglevel`, `severity_text`, `levelname`, and
+  `@level`. It reads a name only when the binding allowlists that exact name.
+  A dotted name matches a dotted key, nested objects, and an array of objects.
+  The walk reads at most 16 elements of one array and stops after 6 levels. A
+  value outside those bounds, two values that disagree, or a value that is not a
+  known severity gives `unknown`. `attributes.severity_source` is `field` for
+  one of these reads. `attributes.severity_field` names the path from the
+  common list or from the binding. The two present names `level` and `severity`
+  keep their present output and state no path. Without a severity field, the
+  adapter reads a bounded `level=` field, then the text.
 - It sends no request body, no scroll request, and no `source` parameter.
 - A failed shard, a search without a shard, a search timeout, an early end, or a
   total that is only a lower bound makes the read incomplete. After an early end

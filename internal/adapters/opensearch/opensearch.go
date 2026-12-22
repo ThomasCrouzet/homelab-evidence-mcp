@@ -38,13 +38,29 @@ const (
 	SearchSuffix = "/_search"
 )
 
+// Product names the declared upstream product of a binding.
+const (
+	ProductOpensearch    = "opensearch"
+	ProductElasticsearch = "elasticsearch"
+)
+
 const (
 	defaultSize           = 100
 	defaultTimeout        = time.Second
 	defaultTerminateAfter = 10000
 	trackTotalHitsLimit   = "10000"
 	maxAttributeRunes     = 128
+	// maxSeverityElements bounds the elements of one array in the severity
+	// walk. maxSeverityDepth bounds the object and array levels of the walk.
+	maxSeverityElements = 16
+	maxSeverityDepth    = 6
 )
+
+// commonSeverityFields are the common names of a severity field. The adapter
+// reads one only when the binding allowlists the same name. The list holds the
+// dotted form of the Elastic Common Schema log.level field, and the usual names
+// of the OpenTelemetry, Python logging, and Serilog models.
+var commonSeverityFields = []string{"log.level", "log_level", "loglevel", "severity_text", "levelname", "@level"}
 
 var (
 	structuredLevelRe = regexp.MustCompile(`(?i)(?:^|[\s,;{])\s*"?(?:level|severity|lvl)"?\s*[=:]\s*"?([a-z]+)"?`)
@@ -73,6 +89,8 @@ type Binding struct {
 	Query          string
 	TimeField      string
 	MessageField   string
+	SeverityField  string
+	Product        string
 	Fields         []string
 	Size           int
 	Timeout        time.Duration
@@ -176,26 +194,80 @@ func (c *Client) get(ctx context.Context, path string) ([]byte, time.Time, time.
 	return body, collectedAt, retrievedAt, nil
 }
 
+// elasticTagline is the positive product marker of Elasticsearch. The root
+// document of the release writes this exact text (MainResponse.java:80 at
+// 8.15.0 and :81 at 9.6.0). OpenSearch writes another tagline.
+const elasticTagline = "You Know, for Search"
+
+// The proven range is the release range that the three routes were read
+// against: 8.15.0 through 9.6.0.
+const (
+	elasticMinMajor = 8
+	elasticMinMinor = 15
+	elasticMaxMajor = 9
+	elasticMaxMinor = 6
+)
+
 // checkProduct reads the root document and refuses a server that proves it is
-// not OpenSearch. The check uses one bounded GET.
-func (c *Client) checkProduct(ctx context.Context) error {
+// not the declared product. proven is false for a release outside the range
+// that the adapter was read against. The check uses one bounded GET and the
+// error carries no response content.
+func (c *Client) checkProduct(ctx context.Context, product string) (proven bool, err error) {
 	body, _, _, err := c.get(ctx, RootPath)
 	if err != nil {
-		return err
+		return false, err
 	}
 	var root struct {
+		Tagline *string `json:"tagline"`
 		Version *struct {
 			Distribution *string `json:"distribution"`
 			Number       *string `json:"number"`
 		} `json:"version"`
 	}
 	if err := json.Unmarshal(body, &root); err != nil {
-		return errors.New("opensearch refused the source: the root document is not JSON")
+		return false, errors.New("opensearch refused the source: the root document is not JSON")
 	}
-	if root.Version == nil || root.Version.Distribution == nil || *root.Version.Distribution != "opensearch" {
-		return errors.New("opensearch refused the source: the server is not OpenSearch")
+	if product == ProductElasticsearch {
+		if root.Version == nil || root.Version.Number == nil || root.Tagline == nil || *root.Tagline != elasticTagline {
+			return false, errors.New("opensearch refused the source: the server is not Elasticsearch")
+		}
+		if root.Version.Distribution != nil && *root.Version.Distribution != "" && *root.Version.Distribution != ProductElasticsearch {
+			return false, errors.New("opensearch refused the source: the server is not Elasticsearch")
+		}
+		return elasticVersionProven(*root.Version.Number), nil
 	}
-	return nil
+	if root.Version == nil || root.Version.Distribution == nil || *root.Version.Distribution != ProductOpensearch {
+		return false, errors.New("opensearch refused the source: the server is not OpenSearch")
+	}
+	return true, nil
+}
+
+// elasticVersionProven reports whether a version number is inside the proven
+// range. A version outside the range keeps its read and is reported as a
+// partial read.
+func elasticVersionProven(number string) bool {
+	parts := strings.SplitN(strings.TrimSpace(number), ".", 3)
+	if len(parts) < 2 {
+		return false
+	}
+	major, err := strconv.Atoi(parts[0])
+	if err != nil {
+		return false
+	}
+	minor, err := strconv.Atoi(parts[1])
+	if err != nil {
+		return false
+	}
+	if major < elasticMinMajor || major > elasticMaxMajor {
+		return false
+	}
+	if major == elasticMinMajor && minor < elasticMinMinor {
+		return false
+	}
+	if major == elasticMaxMajor && minor > elasticMaxMinor {
+		return false
+	}
+	return true
 }
 
 // healthBody gives the fields that the cluster health endpoint writes. Each
@@ -219,10 +291,14 @@ type healthBody struct {
 }
 
 // Snapshot reads cluster health and gives one resource_state item.
-func (c *Client) Snapshot(ctx context.Context, serviceID string) (Result, error) {
+func (c *Client) Snapshot(ctx context.Context, serviceID string, product string) (Result, error) {
 	var result Result
-	if err := c.checkProduct(ctx); err != nil {
+	proven, err := c.checkProduct(ctx, product)
+	if err != nil {
 		return result, err
+	}
+	if !proven {
+		result.Partial = true
 	}
 	query := url.Values{}
 	query.Set("level", "cluster")
@@ -357,8 +433,12 @@ func (c *Client) Window(ctx context.Context, opts Options) (Result, error) {
 	if len(binding.Indices) == 0 {
 		return result, errors.New("the opensearch binding has no search")
 	}
-	if err := c.checkProduct(ctx); err != nil {
+	proven, err := c.checkProduct(ctx, binding.Product)
+	if err != nil {
 		return result, err
+	}
+	if !proven {
+		result.Partial = true
 	}
 	// The query sends milliseconds, so the local check uses the same bounds.
 	start, end := opts.Start.UTC().Truncate(time.Millisecond), opts.End.UTC().Truncate(time.Millisecond)
@@ -501,12 +581,15 @@ func (c *Client) Window(ctx context.Context, opts Options) (Result, error) {
 		line = redaction.NeutralizeInstructionLike(line)
 		line, lineTruncated := redaction.TruncateBytes(line, maxLine)
 		summary, summaryTruncated := c.cleanText(line, 200)
-		severity, severitySource := severityFor(hit.Source, allowed, binding.MessageField, line)
+		severity, severitySource, severityField := severityFor(hit.Source, allowed, binding.MessageField, binding.SeverityField, line)
 		attrs := map[string]any{
 			"line":              line,
 			"severity_source":   severitySource,
 			"source_time_known": true,
 			"source_zone_known": true,
+		}
+		if severityField != "" {
+			attrs["severity_field"] = severityField
 		}
 		redactions := rn
 		truncated := lineTruncated || summaryTruncated
@@ -663,40 +746,147 @@ func sourceTime(raw json.RawMessage) (time.Time, bool) {
 	return at, true
 }
 
-func severityFor(source map[string]json.RawMessage, allowed map[string]bool, messageField, line string) (evidence.Severity, string) {
-	for _, key := range []string{"level", "severity"} {
-		if !allowed[key] || key == messageField {
+func severityFor(source map[string]json.RawMessage, allowed map[string]bool, messageField, configured, line string) (evidence.Severity, string, string) {
+	for _, name := range severityNames(configured) {
+		if !allowed[name] || name == messageField {
 			continue
 		}
-		raw, ok := source[key]
-		if !ok {
+		severity, found, certain := severityAtPath(source, name)
+		if !found {
 			continue
 		}
-		var value string
-		if err := json.Unmarshal(raw, &value); err != nil {
-			continue
+		// The two present names keep the present output and state no path.
+		state := name
+		if name == "level" || name == "severity" {
+			state = ""
 		}
-		severity, known := severityFromLevel(value)
-		if known {
-			return severity, "field"
+		if !certain {
+			return evidence.SeverityUnknown, "field", state
 		}
-		return evidence.SeverityUnknown, "field"
+		return severity, "field", state
 	}
 	if match := structuredLevelRe.FindStringSubmatch(line); match != nil {
 		if severity, known := severityFromLevel(match[1]); known {
-			return severity, "structured"
+			return severity, "structured", ""
 		}
-		return evidence.SeverityUnknown, "structured"
+		return evidence.SeverityUnknown, "structured", ""
 	}
 	stripped := negatedIssueRe.ReplaceAllString(line, " ")
 	switch {
 	case errorWordRe.MatchString(stripped):
-		return evidence.SeverityError, "text"
+		return evidence.SeverityError, "text", ""
 	case warningWordRe.MatchString(stripped):
-		return evidence.SeverityWarning, "text"
+		return evidence.SeverityWarning, "text", ""
 	default:
-		return evidence.SeverityInfo, "text"
+		return evidence.SeverityInfo, "text", ""
 	}
+}
+
+// severityNames gives the field paths that can hold the severity, in read
+// order: the configured name, the two present names, and the common names.
+func severityNames(configured string) []string {
+	names := make([]string, 0, len(commonSeverityFields)+2)
+	if configured != "" {
+		names = append(names, configured)
+	}
+	names = append(names, "level", "severity")
+	return append(names, commonSeverityFields...)
+}
+
+// severityAtPath reads one dotted field path. found is false when the path
+// holds no text. certain is false when the walk stopped at a bound, when the
+// values disagree, or when one value is not a known severity.
+func severityAtPath(source map[string]json.RawMessage, path string) (severity evidence.Severity, found, certain bool) {
+	var values []json.RawMessage
+	complete := severityMapValues(source, strings.Split(path, "."), 0, &values)
+	if len(values) == 0 {
+		if complete {
+			return evidence.SeverityUnknown, false, true
+		}
+		// The walk stopped at a bound, so the path can hold a value that the
+		// adapter did not read.
+		return evidence.SeverityUnknown, true, false
+	}
+	severity = evidence.SeverityUnknown
+	for index, raw := range values {
+		var text string
+		if err := json.Unmarshal(raw, &text); err != nil {
+			return evidence.SeverityUnknown, true, false
+		}
+		next, known := severityFromLevel(text)
+		if !known || (index > 0 && next != severity) {
+			return evidence.SeverityUnknown, true, false
+		}
+		severity = next
+	}
+	if !complete {
+		return evidence.SeverityUnknown, true, false
+	}
+	return severity, true, true
+}
+
+// severityMapValues starts the severity walk at a _source object. The client can
+// index one dotted key, nested objects, or a mix, so the longest literal key has
+// priority. A cut by a bound reports false.
+func severityMapValues(object map[string]json.RawMessage, segments []string, depth int, out *[]json.RawMessage) bool {
+	if depth > maxSeverityDepth {
+		return false
+	}
+	if len(segments) == 0 {
+		return true
+	}
+	for cut := len(segments); cut > 0; cut-- {
+		child, ok := object[strings.Join(segments[:cut], ".")]
+		if !ok {
+			continue
+		}
+		return severityValues(child, segments[cut:], depth+1, out)
+	}
+	return true
+}
+
+// severityValues walks one path value through objects and arrays. An array of
+// objects gives one value for each element. The walk reads at most
+// maxSeverityElements elements of one array and stops after maxSeverityDepth
+// levels. A cut by a bound reports false.
+func severityValues(node json.RawMessage, segments []string, depth int, out *[]json.RawMessage) bool {
+	if depth > maxSeverityDepth {
+		return false
+	}
+	node = bytes.TrimSpace(node)
+	if len(node) == 0 || string(node) == "null" {
+		return true
+	}
+	if node[0] == '[' {
+		var items []json.RawMessage
+		if json.Unmarshal(node, &items) != nil {
+			return true
+		}
+		complete := true
+		for index, item := range items {
+			if index >= maxSeverityElements {
+				return false
+			}
+			if !severityValues(item, segments, depth+1, out) {
+				complete = false
+			}
+		}
+		return complete
+	}
+	if len(segments) == 0 {
+		if node[0] == '"' {
+			*out = append(*out, node)
+		}
+		return true
+	}
+	if node[0] != '{' {
+		return true
+	}
+	var nested map[string]json.RawMessage
+	if json.Unmarshal(node, &nested) != nil {
+		return true
+	}
+	return severityMapValues(nested, segments, depth, out)
 }
 
 func severityFromLevel(value string) (evidence.Severity, bool) {

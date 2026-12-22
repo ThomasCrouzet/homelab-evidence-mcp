@@ -144,3 +144,99 @@ func TestOpensearchBindingRejects(t *testing.T) {
 		})
 	}
 }
+
+// #265: the binding can name the severity field. The name must be an
+// allowlisted field, and it must not be the message field.
+func TestOpensearchBindingParsesSeverityField(t *testing.T) {
+	cfg, err := parseOpensearch(t, `        source: os
+        indices: [app-logs]
+        query: "level:ERROR"
+        time_field: "t"
+        message_field: message
+        fields: ["t", message, "log.level"]
+        severity_field: "log.level"
+`)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	ref := cfg.Services[0].Sources.Binding("opensearch").(OpensearchRef)
+	if ref.SeverityField != "log.level" {
+		t.Fatalf("severity field %q", ref.SeverityField)
+	}
+}
+
+func TestOpensearchBindingRejectsSeverityField(t *testing.T) {
+	full := `        source: os
+        indices: [app-logs]
+        query: "level:ERROR"
+        time_field: "t"
+        message_field: message
+        fields: ["t", message, "log.level"]
+        severity_field: "log.level"
+`
+	cases := []struct {
+		name string
+		body string
+		want string
+	}{
+		{"not allowlisted", strings.Replace(full, `severity_field: "log.level"`, `severity_field: "log.severity"`, 1), "opensearch.severity_field"},
+		{"message field", strings.Replace(full, `severity_field: "log.level"`, `severity_field: "message"`, 1), "opensearch.severity_field"},
+		{"unsafe name", strings.Replace(full, `severity_field: "log.level"`, `severity_field: "bad field"`, 1), "opensearch.severity_field"},
+		{"health only", "        source: os\n        severity_field: \"log.level\"\n", "opensearch.severity_field"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := parseOpensearch(t, test.body)
+			if err == nil {
+				t.Fatal("parse accepted the binding")
+			}
+			if !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("error %q does not name %s", err, test.want)
+			}
+		})
+	}
+}
+
+// #271: the binding declares the product. The default is opensearch, and any
+// other value than the two product names is a validation error.
+func TestOpensearchBindingParsesProduct(t *testing.T) {
+	body := `        source: os
+        indices: [app-logs]
+        query: "level:ERROR"
+        time_field: "t"
+        message_field: message
+        fields: ["t", message]
+`
+	cases := []struct{ name, extra, want string }{
+		{"default", "", "opensearch"},
+		{"explicit", "        product: elasticsearch\n", "elasticsearch"},
+		{"explicit opensearch", "        product: opensearch\n", "opensearch"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			cfg, err := parseOpensearch(t, body+test.extra)
+			if err != nil {
+				t.Fatalf("parse: %v", err)
+			}
+			ref := cfg.Services[0].Sources.Binding("opensearch").(OpensearchRef)
+			if ref.Product != test.want {
+				t.Fatalf("product %q, want %q", ref.Product, test.want)
+			}
+		})
+	}
+}
+
+func TestOpensearchBindingRejectsProduct(t *testing.T) {
+	body := `        source: os
+        indices: [app-logs]
+        query: "level:ERROR"
+        time_field: "t"
+        message_field: message
+        fields: ["t", message]
+        product: kibana
+`
+	_, err := parseOpensearch(t, body)
+	if err == nil || !strings.Contains(err.Error(), "opensearch.product") {
+		t.Fatalf("error %v does not name opensearch.product", err)
+	}
+}

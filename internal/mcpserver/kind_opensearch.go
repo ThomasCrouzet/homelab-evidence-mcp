@@ -19,7 +19,7 @@ func opensearchKind() registry.Kind {
 			if err != nil {
 				return nil, err
 			}
-			read, err := client.Snapshot(ctx, serviceID)
+			read, err := client.Snapshot(ctx, serviceID, ref.Product)
 			if err != nil {
 				return nil, err
 			}
@@ -63,6 +63,8 @@ func opensearchKind() registry.Kind {
 					Query:          ref.Query,
 					TimeField:      ref.TimeField,
 					MessageField:   ref.MessageField,
+					SeverityField:  ref.SeverityField,
+					Product:        ref.Product,
 					Fields:         ref.Fields,
 					Size:           ref.Size,
 					Timeout:        ref.Timeout,
@@ -79,7 +81,7 @@ func opensearchKind() registry.Kind {
 			result = read
 			items := read.Items
 			if includeHealth {
-				health, healthErr := client.Snapshot(ctx, serviceID)
+				health, healthErr := client.Snapshot(ctx, serviceID, ref.Product)
 				if healthErr != nil {
 					result.Partial = true
 				} else {
@@ -106,8 +108,10 @@ func opensearchKind() registry.Kind {
 		Feature:           "opensearch",
 		CompatibilityNote: "OpenSearch uses GET / to prove the product, GET /_cluster/health?level=cluster for cluster health, " +
 			"and an optional GET /{indices}/_search with the fixed q, time field, and _source allowlist of the binding. " +
+			"The search severity comes from one allowlisted field path, then from the line text. " +
 			"The adapter sends no POST request, no request body, no scroll, and no source parameter. " +
-			"The kind is not part of search_logs. Elasticsearch is not supported.",
+			"The binding can declare the product opensearch or elasticsearch. Elasticsearch is read only from 8.15.0 to 9.6.0, with basic authentication and an unverified row. " +
+			"The kind is not part of search_logs.",
 		Binding: config.BindingCodecFor("opensearch"),
 		NewAdapter: func(env registry.AdapterEnv) (any, error) {
 			return &opensearch.Client{

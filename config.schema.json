@@ -756,6 +756,18 @@
                     "pattern": "^[A-Za-z0-9@][A-Za-z0-9@._-]{0,127}$",
                     "description": "Field that holds the message text of a log_line item. The fields list must contain it."
                   },
+                  "product": {
+                    "type": "string",
+                    "enum": ["opensearch", "elasticsearch"],
+                    "default": "opensearch",
+                    "description": "Declared upstream product. opensearch is the default and keeps the present behaviour. elasticsearch is supported from 8.15.0 to 9.6.0, with basic authentication, and its row is unverified."
+                  },
+                  "severity_field": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9@][A-Za-z0-9@._-]{0,127}$",
+                    "description": "Optional severity field. It must be in the fields list and must not be the message field. A dotted path reads a dotted key, nested objects, and an array of objects. An absent value falls back to the common names and then to the text."
+                  },
                   "fields": {
                     "type": "array",
                     "minItems": 1,
