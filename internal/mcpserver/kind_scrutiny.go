@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"context"
+	"time"
 
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/adapters/scrutiny"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/config"
@@ -73,19 +74,49 @@ func collectScrutinySnapshot(ctx context.Context, host registry.Host, serviceID 
 	return outcome, items
 }
 
-// collectScrutinyWindow serves a current window from the disk summary. Scrutiny
-// keeps no history, so a window that ends in the past reports
-// unsupported_history and sends no request.
+// collectScrutinyWindow serves the disk summary for a window. Scrutiny collects
+// once a day by default, so a window that holds the current time reports every
+// configured disk, with the collector date as observed_at. A disk with a
+// collector date before the window start stays in the result: the attributes
+// give that date and its age. A window that ends in the past holds only the
+// samples that the collector dated inside it, because the summary has the last
+// sample only. A window that has not started holds no item.
 func collectScrutinyWindow(ctx context.Context, host registry.Host, serviceID string, ref config.ScrutinyRef, window registry.Window) (evidence.SourceOutcome, []evidence.Item) {
-	if window.End.IsZero() || windowIsHistorical(window.End) {
+	if window.Start.After(time.Now().UTC()) {
 		return unsupportedHistory(ref.Source, scrutiny.Kind), nil
 	}
 	outcome, items := collectScrutinySnapshot(ctx, host, serviceID, ref)
-	items = filterCurrentSnapshots(items, window.Start, window.End)
+	if windowIsHistorical(window.End) {
+		items = samplesInPastWindow(items, window.Start, window.End)
+	} else {
+		for index := range items {
+			items[index].WindowStart = utcTimePtr(window.Start)
+			items[index].WindowEnd = utcTimePtr(window.End)
+		}
+	}
 	outcome.ItemCount = len(items)
 	markSnapshotHistory(&outcome, window.Start, window.End)
 	markEmpty(&outcome)
 	return outcome, items
+}
+
+// samplesInPastWindow keeps the disk samples that the collector dated inside the
+// window. A disk without a collector date is not evidence for a past window,
+// because its observed_at is the read time.
+func samplesInPastWindow(items []evidence.Item, start, end time.Time) []evidence.Item {
+	out := make([]evidence.Item, 0, len(items))
+	for _, item := range items {
+		if known, _ := item.Attributes["source_time_known"].(bool); !known {
+			continue
+		}
+		if item.ObservedAt.Before(start) || item.ObservedAt.After(end) {
+			continue
+		}
+		item.WindowStart = utcTimePtr(start)
+		item.WindowEnd = utcTimePtr(end)
+		out = append(out, item)
+	}
+	return out
 }
 
 // applyScrutinyResult states the coverage of one read. A discarded record, a

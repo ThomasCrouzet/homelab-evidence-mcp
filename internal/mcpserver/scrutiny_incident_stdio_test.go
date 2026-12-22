@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -116,24 +117,67 @@ func scrutinyOutcome(t *testing.T, raw []byte) evidence.SourceOutcome {
 	return evidence.SourceOutcome{}
 }
 
+// scrutinyDisks gives the disk items of one response, by binding label.
+func scrutinyDisks(t *testing.T, raw []byte) map[string]evidence.Item {
+	t.Helper()
+	var out scopeResponse
+	executableE2EDecode(t, raw, &out)
+	got := make(map[string]evidence.Item, len(out.Items))
+	for _, item := range out.Items {
+		if item.Source != "scrutiny" {
+			t.Fatalf("unexpected item source %q: %s", item.Source, raw)
+		}
+		label, _ := item.Attributes["disk"].(string)
+		got[label] = item
+	}
+	return got
+}
+
+// scrutinyWindow gives the requested window of one response.
+func scrutinyWindow(t *testing.T, raw []byte) (time.Time, time.Time) {
+	t.Helper()
+	var out struct {
+		Start time.Time `json:"requested_start"`
+		End   time.Time `json:"requested_end"`
+	}
+	executableE2EDecode(t, raw, &out)
+	return out.Start, out.End
+}
+
+// scrutinyState gives the state word of one disk item.
+func scrutinyState(t *testing.T, item evidence.Item) string {
+	t.Helper()
+	state, _ := item.Attributes["state"].(string)
+	return state
+}
+
 // TestStdioScrutinyIncidentContext proves the incident_context read of the
-// Scrutiny kind: a current window serves the disk state, a past window reports
-// unsupported_history without a request, a stale sample stays stale, and a host
-// and a dependency group include the disk evidence.
+// Scrutiny kind. Scrutiny collects once a day by default, so the usual read is
+// a default window of one hour. Such a window contains the current time and
+// gives every configured disk, with the collector date as observed_at. A window
+// that ends in the past holds only the samples inside it and reports
+// unsupported_history. A window that starts after the current time gives no
+// item. A host and a dependency group include the disks.
 func TestStdioScrutinyIncidentContext(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 
 	now := time.Now().UTC().Truncate(time.Second)
 	const (
-		freshDisk  = "00000000-0000-4000-8000-000000000101"
-		failedDisk = "00000000-0000-4000-8000-000000000102"
-		staleDisk  = "00000000-0000-4000-8000-000000000106"
+		freshDisk   = "00000000-0000-4000-8000-000000000101"
+		failedDisk  = "00000000-0000-4000-8000-000000000102"
+		staleDisk   = "00000000-0000-4000-8000-000000000106"
+		undatedDisk = "00000000-0000-4000-8000-000000000107"
 	)
+	freshAt := now.Add(-2 * time.Hour)
+	failedAt := now.Add(-3 * time.Hour)
+	staleAt := now.Add(-30 * time.Hour)
+	// The fixture record 107 has no smart block, so it carries no collector
+	// date and its observed_at is the read time.
 	summary := scrutinySummaryWithDates(t, map[string]time.Time{
-		freshDisk:  now.Add(-time.Hour),
-		failedDisk: now.Add(-2 * time.Hour),
-		staleDisk:  now.Add(-30 * time.Hour),
+		freshDisk:  freshAt,
+		failedDisk: failedAt,
+		staleDisk:  staleAt,
 	})
 	health, err := os.ReadFile(filepath.Join("..", "adapters", "upstream", "testdata", "scrutiny", "health-ok-v0.11.0.json"))
 	if err != nil {
@@ -167,6 +211,8 @@ services:
             label: "pool-failed"
           - scrutiny_uuid: "`+staleDisk+`"
             label: "pool-stale"
+          - scrutiny_uuid: "`+undatedDisk+`"
+            label: "pool-undated"
 hosts:
   - id: host-nas
     display_name: NAS host
@@ -179,116 +225,121 @@ dependency_groups:
 `)
 	session := startScopeSession(t, ctx, stdioTestBinary(t, ctx), configPath)
 
-	current := map[string]any{
-		"start": now.Add(-48 * time.Hour).Format(time.RFC3339),
-		"end":   now.Add(5 * time.Minute).Format(time.RFC3339),
-	}
-	// states gives the disk state words that the read reports, by source id.
-	states := func(t *testing.T, raw []byte) map[string]map[string]any {
+	// checkDisks states the four disks of a window that contains the current
+	// time, and proves that a disk with a sample before the window start stays
+	// in the result.
+	checkDisks := func(t *testing.T, raw []byte) {
 		t.Helper()
+		got := scrutinyDisks(t, raw)
+		if len(got) != 4 {
+			t.Fatalf("disk items=%d, want 4: %s", len(got), raw)
+		}
+		failed, ok := got["pool-failed"]
+		if !ok || scrutinyState(t, failed) != "failed" || failed.Severity != evidence.SeverityError {
+			t.Fatalf("the failed disk is missing or wrong: %s", raw)
+		}
+		stale, ok := got["pool-stale"]
+		if !ok || scrutinyState(t, stale) != "stale" || stale.Severity != evidence.SeverityWarning {
+			t.Fatalf("the stale disk is missing or wrong: %s", raw)
+		}
+		if stale.Attributes["collector_stale"] != true {
+			t.Fatalf("the stale sample lost its marker: %s", raw)
+		}
+		if !stale.ObservedAt.Equal(staleAt) {
+			t.Fatalf("observed_at=%s, want the collector date %s: %s", stale.ObservedAt, staleAt, raw)
+		}
+		start, end := scrutinyWindow(t, raw)
+		if !stale.ObservedAt.Before(start) || !stale.ObservedAt.Before(end) {
+			t.Fatalf("the sample must stay before the window start %s: %s", start, raw)
+		}
+		if end.Before(now) {
+			t.Fatalf("the window must contain the current time: %s", raw)
+		}
+		if healthy, ok := got["pool-healthy"]; !ok || scrutinyState(t, healthy) != "healthy" {
+			t.Fatalf("the healthy disk is missing or wrong: %s", raw)
+		}
+		if undated, ok := got["pool-undated"]; !ok || scrutinyState(t, undated) != "unknown" {
+			t.Fatalf("the disk without a collector date is missing or wrong: %s", raw)
+		}
+		if outcome := scrutinyOutcome(t, raw); outcome.Status != "ok" || outcome.Reason != "" || !outcome.Complete || outcome.ItemCount != 4 {
+			t.Fatalf("source outcome %+v: %s", outcome, raw)
+		}
 		var out scopeResponse
 		executableE2EDecode(t, raw, &out)
-		got := make(map[string]map[string]any, len(out.Items))
-		for _, item := range out.Items {
-			if item.Source != "scrutiny" {
-				t.Fatalf("unexpected item source %q: %s", item.Source, raw)
-			}
-			got[item.SourceID] = map[string]any{
-				"state":    item.Attributes["state"],
-				"severity": string(item.Severity),
-				"stale":    item.Attributes["collector_stale"],
-			}
-		}
-		return got
-	}
-	want := map[string]map[string]any{
-		"pool-healthy": {"state": "healthy", "severity": "info", "stale": false},
-		"pool-failed":  {"state": "failed", "severity": "error", "stale": false},
-		"pool-stale":   {"state": "stale", "severity": "warning", "stale": true},
-	}
-	check := func(t *testing.T, raw []byte) {
-		t.Helper()
-		got := states(t, raw)
-		if len(got) != len(want) {
-			t.Fatalf("disk items=%d, want %d: %s", len(got), len(want), raw)
-		}
-		for id, expect := range want {
-			item, ok := got[id]
-			if !ok {
-				t.Fatalf("no evidence for %s: %s", id, raw)
-			}
-			for field, value := range expect {
-				if value == nil {
-					continue
-				}
-				if item[field] != value {
-					t.Fatalf("%s %s=%v, want %v: %s", id, field, item[field], value, raw)
-				}
-			}
+		if !strings.Contains(out.FactualSummary, "4 returned evidence item(s)") &&
+			!strings.Contains(out.FactualSummary, "4 evidence item(s)") {
+			t.Fatalf("the summary hides the disk items: %s", raw)
 		}
 	}
 
-	t.Run("current window serves the failed disk", func(t *testing.T) {
-		args := map[string]any{"service_id": "nas"}
-		for key, value := range current {
-			args[key] = value
-		}
-		raw := executableE2ECall(t, ctx, session, "incident_context", args)
-		check(t, raw)
-		if got := scrutinyOutcome(t, raw); got.Status != "ok" || got.Reason != "" || !got.Complete {
-			t.Fatalf("source outcome %+v: %s", got, raw)
-		}
-		if got := fixture.calls(); got != 2 {
+	t.Run("default window shows every disk", func(t *testing.T) {
+		before := fixture.calls()
+		raw := executableE2ECall(t, ctx, session, "incident_context", map[string]any{"service_id": "nas"})
+		checkDisks(t, raw)
+		if got := fixture.calls() - before; got != 2 {
 			t.Fatalf("one incident read sends %d requests, want 2: %v", got, fixture.requests())
 		}
 	})
 
-	t.Run("past window sends no request", func(t *testing.T) {
+	t.Run("past window holds only the samples inside it", func(t *testing.T) {
 		before := fixture.calls()
 		raw := executableE2ECall(t, ctx, session, "incident_context", map[string]any{
 			"service_id": "nas",
-			"start":      now.Add(-72 * time.Hour).Format(time.RFC3339),
-			"end":        now.Add(-48 * time.Hour).Format(time.RFC3339),
+			"start":      now.Add(-48 * time.Hour).Format(time.RFC3339),
+			"end":        now.Add(-24 * time.Hour).Format(time.RFC3339),
 		})
-		var out scopeResponse
-		executableE2EDecode(t, raw, &out)
-		if len(out.Items) != 0 {
-			t.Fatalf("a past window presents the current state: %s", raw)
+		got := scrutinyDisks(t, raw)
+		if len(got) != 1 {
+			t.Fatalf("disk items=%d, want 1: %s", len(got), raw)
 		}
-		if got := scrutinyOutcome(t, raw); got.Reason != "unsupported_history" || got.Complete {
-			t.Fatalf("source outcome %+v: %s", got, raw)
+		stale, ok := got["pool-stale"]
+		if !ok || scrutinyState(t, stale) != "stale" || !stale.ObservedAt.Equal(staleAt) {
+			t.Fatalf("the sample inside the past window is missing or wrong: %s", raw)
 		}
-		if after := fixture.calls(); after != before {
-			t.Fatalf("a past window sends %d requests: %v", after-before, fixture.requests())
+		if outcome := scrutinyOutcome(t, raw); outcome.Reason != "unsupported_history" || outcome.Complete || outcome.ItemCount != 1 {
+			t.Fatalf("source outcome %+v: %s", outcome, raw)
+		}
+		if got := fixture.calls() - before; got != 2 {
+			t.Fatalf("a past window sends %d requests, want 2: %v", got, fixture.requests())
+		}
+	})
+
+	t.Run("future window gives no item", func(t *testing.T) {
+		before := fixture.calls()
+		raw := executableE2ECall(t, ctx, session, "incident_context", map[string]any{
+			"service_id": "nas",
+			"start":      now.Add(10 * time.Second).Format(time.RFC3339),
+			"end":        now.Add(time.Hour).Format(time.RFC3339),
+		})
+		if got := scrutinyDisks(t, raw); len(got) != 0 {
+			t.Fatalf("a window that starts in the future gives %d items: %s", len(got), raw)
+		}
+		if outcome := scrutinyOutcome(t, raw); outcome.Reason != "unsupported_history" || outcome.Complete {
+			t.Fatalf("source outcome %+v: %s", outcome, raw)
+		}
+		if got := fixture.calls() - before; got != 0 {
+			t.Fatalf("a future window sends %d requests: %v", got, fixture.requests())
 		}
 	})
 
 	t.Run("host scope includes the disk evidence", func(t *testing.T) {
-		args := map[string]any{"host_id": "host-nas"}
-		for key, value := range current {
-			args[key] = value
-		}
-		raw := executableE2ECall(t, ctx, session, "incident_context", args)
+		raw := executableE2ECall(t, ctx, session, "incident_context", map[string]any{"host_id": "host-nas"})
 		var out scopeResponse
 		executableE2EDecode(t, raw, &out)
 		if out.Scope == nil || out.Scope.Kind != "host" || out.Scope.ID != "host-nas" {
 			t.Fatalf("host scope is missing: %s", raw)
 		}
-		check(t, raw)
+		checkDisks(t, raw)
 	})
 
 	t.Run("dependency group includes the disk evidence", func(t *testing.T) {
-		args := map[string]any{"group_id": "storage-stack"}
-		for key, value := range current {
-			args[key] = value
-		}
-		raw := executableE2ECall(t, ctx, session, "incident_context", args)
+		raw := executableE2ECall(t, ctx, session, "incident_context", map[string]any{"group_id": "storage-stack"})
 		var out scopeResponse
 		executableE2EDecode(t, raw, &out)
 		if out.Scope == nil || out.Scope.Kind != "dependency_group" || out.Scope.ID != "storage-stack" {
 			t.Fatalf("group scope is missing: %s", raw)
 		}
-		check(t, raw)
+		checkDisks(t, raw)
 	})
 
 	for _, uri := range fixture.requests() {

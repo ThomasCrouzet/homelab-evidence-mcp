@@ -1100,14 +1100,20 @@ v0.11.0. The adapter has this behavior:
   authentication, so bind it to loopback or an authenticating read-only proxy.
 - One binding reads a snapshot for `service_status` and for
   `incident_context`. The evidence kind is `resource_state`.
-  `incident_context` serves a window that ends in the present from the current
-  summary. It keeps the disks whose collector date is in the window. An item
-  without a collector date uses the read time. A window that ends in the past
-  is `unsupported_history` and sends no request, so the current state never
-  appears as past evidence. A sample inside the window stays `stale` when it is
-  older than `stale_after`. A host or dependency-group timeline includes the
-  disk items of each member. The temperature history route and device detail
-  route are out of scope. The `failed_crons` API is not offered.
+- Scrutiny collects a disk state once a day. A window that contains the current
+  time is the usual incident read. It returns one item for each configured
+  disk, whatever the collection date. `observed_at` stays the collector date,
+  also when that date is before the window start, and the attributes give the
+  collector date and its age. A sample older than `stale_after` stays `stale`.
+- A window that ends in the past returns only the disks whose collector date
+  lies in the window. It reports `unsupported_history` and `complete` false,
+  because the summary holds the last sample only. A disk without a collector
+  date is no evidence for a past window. A window that starts after the current
+  time returns no item.
+- A host or dependency-group timeline includes the disk items of each member,
+  also when a sample is older than the window start. The temperature history
+  route and the device detail route are out of scope. The `failed_crons` API is
+  not offered.
 
 ## Gotify
 
