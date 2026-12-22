@@ -974,6 +974,22 @@ func TestWindowWithoutItemsReturnsTheFirstError(t *testing.T) {
 			},
 		},
 		{
+			name:     "split group, first half empty and second half HTTP 500",
+			entities: []string{"sensor.s1", "sensor.s2"},
+			binding:  Binding{History: true, HistoryRetention: 24 * time.Hour, MaxWindow: 24 * time.Hour},
+			maxBody:  1024,
+			want:     "history route returned HTTP 500",
+			handler: func(chunk []string) (int, string) {
+				if len(chunk) > 1 {
+					return http.StatusOK, `[{"entity_id":"` + chunk[0] + `","state":"` + strings.Repeat("x", 2048) + `"}]`
+				}
+				if chunk[0] == "sensor.s2" {
+					return http.StatusInternalServerError, ""
+				}
+				return http.StatusOK, `[]`
+			},
+		},
+		{
 			name:     "history route returns HTTP 401 and the token probe HTTP 503",
 			entities: []string{"sensor.h1"},
 			binding:  Binding{History: true, HistoryRetention: 24 * time.Hour, MaxWindow: 24 * time.Hour},
