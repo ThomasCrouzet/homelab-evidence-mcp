@@ -253,7 +253,8 @@ func evidenceKindEnum() []any {
 	return stringEnum(string(evidence.KindEndpointCheck),
 		string(evidence.KindContainer), string(evidence.KindLogLine),
 		string(evidence.KindCronCheck), string(evidence.KindMetricSample),
-		string(evidence.KindNotification), string(evidence.KindAlertState))
+		string(evidence.KindNotification), string(evidence.KindAlertState),
+		string(evidence.KindEvent), string(evidence.KindResourceState))
 }
 
 func severityEnum() []any {

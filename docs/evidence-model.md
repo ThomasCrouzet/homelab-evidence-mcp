@@ -10,7 +10,7 @@ Each evidence item has these fields:
   `prometheus`, `alertmanager`, or `metrics`.
 - `source_id` is the source-specific identity.
 - `kind` is `endpoint_check`, `container_state`, `log_line`, `cron_check`,
-  `metric_sample`, `notification`, or `alert_state`.
+  `metric_sample`, `notification`, `alert_state`, `event`, or `resource_state`.
 - `observed_at` is the observation time at the source.
 - `retrieved_at` is the time when the server made the response.
 - `window_start` and `window_end` give the requested window when applicable.
