@@ -60,9 +60,16 @@ const (
 	kubernetesRetentionMax  = 168 * time.Hour
 	// kubernetesWorkloadsMax bounds the named workload objects of one binding.
 	kubernetesWorkloadsMax = 16
+	// kubernetesNameMax bounds the name of a workload object. A Deployment
+	// name is a DNS subdomain.
+	kubernetesNameMax = 253
 )
 
 var kubernetesNamespaceRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// kubernetesNameRe matches a DNS subdomain, which is the name of a workload
+// object. A Deployment name can hold dots and up to 253 characters.
+var kubernetesNameRe = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`)
 
 // kubernetesWorkloadKinds are the kinds that can hold a pod of the service.
 var kubernetesWorkloadKinds = map[string]string{
@@ -144,8 +151,8 @@ func checkKubernetesWorkloads(path string, entries []string) ([]string, Validati
 		case !known:
 			errs = append(errs, ValidationError{path, "must use a workload kind: Deployment, ReplicaSet, StatefulSet, DaemonSet, Job, or CronJob"})
 			continue
-		case len(name) > kubernetesNamespaceMax || !kubernetesNamespaceRe.MatchString(name):
-			errs = append(errs, ValidationError{path, "must hold a DNS label of 1 to 63 characters"})
+		case len(name) > kubernetesNameMax || !kubernetesNameRe.MatchString(name):
+			errs = append(errs, ValidationError{path, "must hold a DNS subdomain of 1 to 253 characters"})
 			continue
 		}
 		value := canonical + "/" + name

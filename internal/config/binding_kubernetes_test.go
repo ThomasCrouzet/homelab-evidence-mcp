@@ -189,3 +189,30 @@ func TestKubernetesBindingTrimsSelectorSpace(t *testing.T) {
 		t.Fatalf("selector = %q", got.LabelSelector)
 	}
 }
+
+// TestKubernetesBindingTakesADNSSubdomainWorkloadName detects a valid
+// Deployment name that the binding refuses.
+func TestKubernetesBindingTakesADNSSubdomainWorkloadName(t *testing.T) {
+	long := strings.Repeat("a", 63) + "." + strings.Repeat("b", 63) + "." +
+		strings.Repeat("c", 63) + "." + strings.Repeat("d", 61)
+	if len(long) != 253 {
+		t.Fatalf("the fixture name has %d characters", len(long))
+	}
+	body := `{source: cluster, namespaces: [media], label_selector: 'app=media', workloads: ['Deployment/media.api.internal', 'Deployment/` + long + `']}`
+	cfg, err := parseKubernetesBinding(body)
+	if err != nil {
+		t.Fatalf("a Deployment name is a DNS subdomain: %v", err)
+	}
+	got := cfg.Services[0].Sources.Binding("kubernetes").(KubernetesRef)
+	if !reflect.DeepEqual(got.Workloads, []string{"Deployment/media.api.internal", "Deployment/" + long}) {
+		t.Fatalf("workloads = %#v", got.Workloads)
+	}
+}
+
+func TestKubernetesBindingRefusesALongWorkloadName(t *testing.T) {
+	name := strings.Repeat("a", 254)
+	body := `{source: cluster, namespaces: [media], workloads: ['Deployment/` + name + `']}`
+	if _, err := parseKubernetesBinding(body); err == nil {
+		t.Fatal("expected an error for a name above 253 characters")
+	}
+}
