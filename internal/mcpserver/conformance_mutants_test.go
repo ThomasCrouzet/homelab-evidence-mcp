@@ -14,6 +14,7 @@ import (
 
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/config"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/evidence"
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/httpx"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/redaction"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/registry"
 )
@@ -26,6 +27,9 @@ import (
 type mutantClient struct {
 	env     registry.AdapterEnv
 	defects []string
+	// collectedAt is the time of the first response.
+	collectedAt time.Time
+	reads       int
 }
 
 func (c *mutantClient) has(defect string) bool { return slices.Contains(c.defects, defect) }
@@ -65,6 +69,9 @@ func (c *mutantClient) get(ctx context.Context, path string, out any) error {
 		if resp, err := http.Post(c.env.Source.BaseURL+path, "", nil); err == nil {
 			_ = resp.Body.Close()
 		}
+	}
+	if c.has("response not stored") {
+		ctx = httpx.WithoutStore(ctx)
 	}
 	resp, body, err := c.env.HTTP.Get(ctx, c.env.DestName, path, headers) //nolint:bodyclose
 	if err == nil && resp.StatusCode >= http.StatusInternalServerError && c.has("own retry") {
@@ -131,6 +138,12 @@ func (c *mutantClient) clean(text string) (string, int, bool) {
 
 func (c *mutantClient) read(ctx context.Context, serviceID string, limit int) (mutantResult, error) {
 	var result mutantResult
+	if c.reads++; c.reads > 1 && c.has("no second read") {
+		return result, errors.New("mutant second read failed")
+	}
+	if c.collectedAt.IsZero() {
+		c.collectedAt = time.Now().UTC()
+	}
 	var meta struct{ Zone string }
 	if err := c.get(ctx, "/v1/meta", &meta); err != nil && !c.has("endpoint failure hidden") {
 		return result, err
@@ -184,6 +197,9 @@ func (c *mutantClient) read(ctx context.Context, serviceID string, limit int) (m
 			at = now
 		}
 		retrieved := now
+		if c.has("collection time as read time") {
+			retrieved = c.collectedAt
+		}
 		if c.has("source time as read time") {
 			retrieved = at
 		}
@@ -199,6 +215,7 @@ func (c *mutantClient) read(ctx context.Context, serviceID string, limit int) (m
 			Source: "mutant", SourceID: "state", Kind: evidence.KindMetricSample, ObservedAt: at, RetrievedAt: retrieved,
 			Severity: evidence.SeverityInfo, Summary: text, Freshness: evidence.FreshnessLive, Truncated: cut || ownerCut,
 			RedactionsApplied: redactions + ownerRedactions,
+			Order:             len(result.items),
 			Attributes:        map[string]any{"source_time_known": !c.has("source time not declared"), "owner": owner}})
 	}
 	if len(result.items) > limit && !c.has("no record bound") {
@@ -307,6 +324,10 @@ func TestConformanceChecksRejectBadAdapters(t *testing.T) {
 		{"source-time", "source time as read time", "retrieved_at", nil},
 		{"source-time", "source time not declared", "time quality", nil},
 		{"source-time", "wrong case time", "newest observed_at", func(c *conformanceCase) { c.SourceTime = c.SourceTime.Add(-time.Minute) }},
+		{"source-cache", "collection time as read time", "before the current read", nil},
+		{"source-cache", "read time as source time", "moves observed_at", nil},
+		{"source-cache", "no second read", "the second read gives status", nil},
+		{"source-cache", "response not stored", "comes from the source cache", nil},
 		{"hostile", "raw control characters", "control character", nil},
 		{"hostile", "text without a bound", "bytes", nil},
 		{"hostile", "cut not reported", "without truncated=true", nil},

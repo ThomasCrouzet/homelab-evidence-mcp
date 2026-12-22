@@ -123,7 +123,7 @@ func (c *Client) Window(ctx context.Context, serviceID string, filters Filters, 
 // read includes; a nil keep keeps every record.
 func (c *Client) collect(ctx context.Context, serviceID string, filters Filters, keep func(time.Time) bool, max int) (Result, error) {
 	var result Result
-	alertBody, alertRetrieved, err := c.get(ctx, "alerts", filteredPath(alertsPath, filters.Alerts))
+	alertBody, alertsCollected, err := c.get(ctx, "alerts", filteredPath(alertsPath, filters.Alerts))
 	if err != nil {
 		return Result{}, err
 	}
@@ -131,7 +131,7 @@ func (c *Client) collect(ctx context.Context, serviceID string, filters Filters,
 	if err != nil {
 		return Result{}, fmt.Errorf("alertmanager alerts decode: invalid response")
 	}
-	silenceBody, silenceRetrieved, err := c.get(ctx, "silences", filteredPath(silencesPath, filters.Silences))
+	silenceBody, silencesCollected, err := c.get(ctx, "silences", filteredPath(silencesPath, filters.Silences))
 	if err != nil {
 		return Result{}, err
 	}
@@ -139,6 +139,8 @@ func (c *Client) collect(ctx context.Context, serviceID string, filters Filters,
 	if err != nil {
 		return Result{}, fmt.Errorf("alertmanager silences decode: invalid response")
 	}
+	// A cache hit keeps the collection time of each list. The read time is now.
+	retrievedAt := c.now()
 	items := make([]evidence.Item, 0, len(alertRecords)+len(silenceRecords))
 	order := 0
 	for _, raw := range alertRecords {
@@ -147,7 +149,7 @@ func (c *Client) collect(ctx context.Context, serviceID string, filters Filters,
 			result.Discarded++
 			continue
 		}
-		item, known, ok := c.alertItem(serviceID, record, alertRetrieved)
+		item, known, ok := c.alertItem(serviceID, record, alertsCollected, retrievedAt)
 		if !ok {
 			result.Discarded++
 			continue
@@ -172,7 +174,7 @@ func (c *Client) collect(ctx context.Context, serviceID string, filters Filters,
 			result.Discarded++
 			continue
 		}
-		item, known, ok := c.silenceItem(serviceID, record, silenceRetrieved)
+		item, known, ok := c.silenceItem(serviceID, record, silencesCollected, retrievedAt)
 		if !ok {
 			result.Discarded++
 			continue
@@ -286,7 +288,7 @@ type silenceRecord struct {
 
 // alertItem builds the evidence of one alert. known reports that the record
 // carries a usable source time.
-func (c *Client) alertItem(serviceID string, record alertRecord, retrievedAt time.Time) (evidence.Item, bool, bool) {
+func (c *Client) alertItem(serviceID string, record alertRecord, collectedAt, retrievedAt time.Time) (evidence.Item, bool, bool) {
 	fingerprint := strings.TrimSpace(record.Fingerprint)
 	if fingerprint == "" {
 		// Without the fingerprint the alert has no stable identity, so two
@@ -297,14 +299,14 @@ func (c *Client) alertItem(serviceID string, record alertRecord, retrievedAt tim
 	state := alertState(record.Status.State)
 	observed, known := sourceTime(record.StartsAt)
 	if !known {
-		// The record stays evidence, and its time is the read time.
-		observed = retrievedAt
+		// The record stays evidence, and its time is the collection time.
+		observed = collectedAt
 	}
 	endsAt, endsKnown := sourceTime(record.EndsAt)
-	passed := endsKnown && endsAt.Before(retrievedAt)
+	passed := endsKnown && endsAt.Before(collectedAt)
 	label := state
 	if passed {
-		// The server says the alert ends before the read. It is not firing,
+		// The server says the alert ends before the collection. It is not firing,
 		// and the adapter does not claim that it resolved.
 		label = "past_ends_at"
 	}
@@ -368,7 +370,7 @@ func (c *Client) alertItem(serviceID string, record alertRecord, retrievedAt tim
 // silenceItem builds the evidence of one silence. The silence id becomes a
 // keyed opaque id, so an alert can point at the same silence without the
 // evidence showing the upstream identifier.
-func (c *Client) silenceItem(serviceID string, record silenceRecord, retrievedAt time.Time) (evidence.Item, bool, bool) {
+func (c *Client) silenceItem(serviceID string, record silenceRecord, collectedAt, retrievedAt time.Time) (evidence.Item, bool, bool) {
 	id := strings.TrimSpace(record.ID)
 	if id == "" {
 		return evidence.Item{}, false, false
@@ -376,7 +378,7 @@ func (c *Client) silenceItem(serviceID string, record silenceRecord, retrievedAt
 	state := silenceState(record.Status.State)
 	observed, known := sourceTime(record.StartsAt)
 	if !known {
-		observed = retrievedAt
+		observed = collectedAt
 	}
 	endsAt, endsKnown := sourceTime(record.EndsAt)
 	name, nameRedactions, nameCut := c.silenceAlertname(record.Matchers)

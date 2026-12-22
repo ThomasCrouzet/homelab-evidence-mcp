@@ -238,6 +238,7 @@ type conformanceOptions struct {
 	MaxBodyBytes     int64
 	PerSourceTimeout time.Duration
 	ItemLimit        int
+	SourceCache      bool // keep each response for a second read
 }
 
 // conformanceReply answers one request. The body is the normal answer. It
@@ -251,6 +252,7 @@ type conformanceProbe struct {
 	auth   string // the header value that each request must carry
 	header string
 	limit  int
+	now    time.Time // one window for each read of the probe
 
 	mu       sync.Mutex
 	primary  string // replaces every body of the primary endpoint
@@ -271,7 +273,7 @@ type conformanceResult struct {
 
 // newConformanceProbe builds the fixture server and the application.
 func newConformanceProbe(r *conformanceRun, opts conformanceOptions) (*conformanceProbe, error) {
-	p := &conformanceProbe{run: r, limit: opts.ItemLimit}
+	p := &conformanceProbe{run: r, limit: opts.ItemLimit, now: time.Now().UTC()}
 	if p.limit == 0 {
 		p.limit = 100
 	}
@@ -284,6 +286,9 @@ func newConformanceProbe(r *conformanceRun, opts conformanceOptions) (*conforman
 		return nil, fmt.Errorf("base configuration: %w", err)
 	}
 	cfg.Limits.SourceCacheTTL = 0
+	if opts.SourceCache {
+		cfg.Limits.SourceCacheTTL = time.Minute
+	}
 	cfg.Limits.PerSourceTimeout = 10 * time.Second
 	cfg.Limits.TotalTimeout = 10 * time.Second
 	cfg.Limits.MaxBodyBytes = 2 << 20
@@ -366,7 +371,7 @@ func (p *conformanceProbe) read() conformanceResult {
 	ctx, binding := context.Background(), r.c.Binding(conformanceSource)
 	anchor := r.c.SourceTime
 	if anchor.IsZero() {
-		anchor = time.Now().UTC()
+		anchor = p.now
 	}
 	window := registry.Window{Start: anchor.Add(-2 * time.Hour), End: anchor.Add(time.Hour), Limit: p.limit, LogLimit: p.limit}
 	result := conformanceResult{started: time.Now()}
@@ -648,6 +653,7 @@ type conformanceCheck struct {
 var conformanceChecks = []conformanceCheck{
 	{"fixture", checkFixture},
 	{"source-time", checkSourceTime},
+	{"source-cache", checkSourceCache},
 	{"hostile", checkHostile},
 	{"truncated", checkTruncated},
 	{"body-budget", checkBodyBudget},
@@ -760,6 +766,45 @@ func checkSourceTime(r *conformanceRun) {
 	}
 	if hasTime && !newest.Equal(r.c.SourceTime) {
 		r.fail("the newest observed_at is %s, the source time is %s", newest, r.c.SourceTime)
+	}
+}
+
+// checkSourceCache reads twice with the source cache. The second read must give
+// the same evidence. A cached response keeps observed_at, and retrieved_at is the
+// time of the current read.
+func checkSourceCache(r *conformanceRun) {
+	probe := r.probe(conformanceOptions{SourceCache: true})
+	first := probe.read()
+	time.Sleep(5 * time.Millisecond)
+	second := probe.read()
+	if first.outcome.Status != "ok" || len(first.items) == 0 {
+		r.fail("the first read gives no evidence, so the check proves nothing: status %q (%s)", first.outcome.Status, first.outcome.Error)
+		return
+	}
+	if len(second.requests) >= len(first.requests) {
+		r.fail("no response of the second read comes from the source cache: %v", second.uris())
+	}
+	a, b := first.outcome, second.outcome
+	if a.Status != b.Status || a.Complete != b.Complete || a.Reason != b.Reason || a.Discarded != b.Discarded || a.Truncated != b.Truncated {
+		r.fail("the second read gives status %q, complete=%t, reason %q (%s), and the first read gives status %q, complete=%t, reason %q",
+			b.Status, b.Complete, b.Reason, b.Error, a.Status, a.Complete, a.Reason)
+	}
+	if len(first.items) != len(second.items) {
+		r.fail("the second read gives %d items, the first read gives %d", len(second.items), len(first.items))
+		return
+	}
+	for index, item := range second.items {
+		old := first.items[index]
+		if item.Kind != old.Kind || item.Summary != old.Summary || item.Severity != old.Severity {
+			r.fail("item %d of the second read is %s %q, the first read gives %s %q", index, item.Kind, item.Summary, old.Kind, old.Summary)
+		}
+		// A read that also sends a request can have a newer collection time.
+		if len(second.requests) == 0 && !item.ObservedAt.Equal(old.ObservedAt) {
+			r.fail("item %d of a cached response moves observed_at from %s to %s", index, old.ObservedAt, item.ObservedAt)
+		}
+		if item.RetrievedAt.Before(second.started) {
+			r.fail("item %d of a cached response has retrieved_at %s, before the current read at %s", index, item.RetrievedAt, second.started.UTC())
+		}
 	}
 }
 

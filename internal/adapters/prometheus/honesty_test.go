@@ -53,9 +53,9 @@ func TestWindowRetentionUsesTheAgeOfTheWindow(t *testing.T) {
 	}
 }
 
-// TestSnapshotFromTheSourceCacheKeepsItsReadTime detects a cache hit that
-// looks like a new read.
-func TestSnapshotFromTheSourceCacheKeepsItsReadTime(t *testing.T) {
+// TestSourceCacheHitKeepsTheCollectionTime detects a cache hit that moves the
+// time of a rule state. The time of the current read is retrieved_at.
+func TestSourceCacheHitKeepsTheCollectionTime(t *testing.T) {
 	now := testNow
 	clock := func() time.Time { return now }
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -83,8 +83,11 @@ func TestSnapshotFromTheSourceCacheKeepsItsReadTime(t *testing.T) {
 			t.Fatalf("items %+v", res.Items)
 		}
 		for _, item := range res.Items {
-			if !item.RetrievedAt.Equal(testNow) {
-				t.Errorf("%s: retrieved_at %s, want the time of the upstream read", item.SourceID, item.RetrievedAt)
+			if !item.RetrievedAt.Equal(now) {
+				t.Errorf("%s: retrieved_at %s, want the time of the current read %s", item.SourceID, item.RetrievedAt, now)
+			}
+			if item.SourceID == "rules" && !item.ObservedAt.Equal(testNow) {
+				t.Errorf("rule: observed_at %s, want the time of the upstream read", item.ObservedAt)
 			}
 		}
 		now = now.Add(30 * time.Second)

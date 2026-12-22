@@ -86,9 +86,11 @@ func (c *exampleClient) read(ctx context.Context, serviceID, target string) ([]e
 	if state.Value == "" {
 		return nil, fmt.Errorf("example decode: the response has no value")
 	}
+	retrieved := time.Now().UTC()
 	observed, err := time.Parse(time.RFC3339, state.Time)
 	if err != nil {
-		observed = httpx.CollectionTime(resp, time.Now())
+		// A cache hit keeps the time of the upstream read.
+		observed = httpx.CollectionTime(resp, retrieved)
 	}
 	summary, redactions, truncated := redaction.ApplyAndTruncate(c.redact, strings.TrimSpace(state.Value), 256)
 	return []evidence.Item{{
@@ -98,7 +100,7 @@ func (c *exampleClient) read(ctx context.Context, serviceID, target string) ([]e
 		SourceID:    target,
 		Kind:        evidence.KindMetricSample,
 		ObservedAt:  observed.UTC(),
-		RetrievedAt: httpx.CollectionTime(resp, time.Now()).UTC(),
+		RetrievedAt: retrieved,
 		Severity:    evidence.SeverityInfo,
 		Summary:     summary,
 		Freshness:   evidence.FreshnessLive,

@@ -87,7 +87,7 @@ The sources set `observed_at` as follows:
 - **Prometheus**: `observed_at` contains the evaluation time of a query result,
   or the alert active time. The scraped sample can be older than the evaluation
   time, so its freshness is `unknown`. A rule has no source time, so
-  `observed_at` contains the read time and the freshness is `unknown`.
+  `observed_at` contains the collection time and the freshness is `unknown`.
 
 When the source response cache supplies a current snapshot, `observed_at`
 keeps its initial time. `retrieved_at` contains the time the source response
