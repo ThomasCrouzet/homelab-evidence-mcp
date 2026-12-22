@@ -1098,10 +1098,16 @@ v0.11.0. The adapter has this behavior:
   `complete: false` with `partial_fetch`. A summary HTTP 500 or `success:
   false` is an error whose message holds no response body. Scrutiny has no
   authentication, so bind it to loopback or an authenticating read-only proxy.
-- One binding reads a snapshot for `service_status`. The evidence kind is
-  `resource_state`. The kind is not part of `incident_context`. The
-  temperature history route and device detail route are out of scope. The
-  `failed_crons` API is not offered.
+- One binding reads a snapshot for `service_status` and for
+  `incident_context`. The evidence kind is `resource_state`.
+  `incident_context` serves a window that ends in the present from the current
+  summary. It keeps the disks whose collector date is in the window. An item
+  without a collector date uses the read time. A window that ends in the past
+  is `unsupported_history` and sends no request, so the current state never
+  appears as past evidence. A sample inside the window stays `stale` when it is
+  older than `stale_after`. A host or dependency-group timeline includes the
+  disk items of each member. The temperature history route and device detail
+  route are out of scope. The `failed_crons` API is not offered.
 
 ## Gotify
 

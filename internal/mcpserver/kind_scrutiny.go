@@ -14,9 +14,9 @@ import (
 func scrutinyKind() registry.Kind {
 	return registry.Kind{
 		Name:              scrutiny.Kind,
-		Tools:             []registry.Tool{registry.ToolServiceStatus},
+		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityWarning, evidence.SeverityUnknown},
-		Capabilities:      []string{"service_status", "resource_state", "drive_health", "smart", "snapshot_only"},
+		Capabilities:      []string{"service_status", "incident_context", "resource_state", "drive_health", "smart", "snapshot_only"},
 		CompatibilityNote: "Scrutiny uses GET /api/summary and GET /api/health. The adapter reads the allowlisted disk records only. " +
 			"Scrutiny has no authentication, so bind it to loopback or an authenticating read-only proxy. " +
 			"The adapter changes no disk, setting, or cron.",
@@ -37,6 +37,13 @@ func scrutinyKind() registry.Kind {
 					return bindingMismatch(scrutiny.Kind)
 				}
 				return collectScrutinySnapshot(ctx, host, serviceID, ref)
+			},
+			Window: func(ctx context.Context, host registry.Host, serviceID string, binding config.Binding, window registry.Window) (evidence.SourceOutcome, []evidence.Item) {
+				ref, ok := binding.(config.ScrutinyRef)
+				if !ok {
+					return bindingMismatch(scrutiny.Kind)
+				}
+				return collectScrutinyWindow(ctx, host, serviceID, ref, window)
 			},
 		},
 	}
@@ -61,6 +68,21 @@ func collectScrutinySnapshot(ctx context.Context, host registry.Host, serviceID 
 		return result.Items, err
 	})
 	applyScrutinyResult(&outcome, result)
+	markEmpty(&outcome)
+	return outcome, items
+}
+
+// collectScrutinyWindow serves a current window from the disk summary. Scrutiny
+// keeps no history, so a window that ends in the past reports
+// unsupported_history and sends no request.
+func collectScrutinyWindow(ctx context.Context, host registry.Host, serviceID string, ref config.ScrutinyRef, window registry.Window) (evidence.SourceOutcome, []evidence.Item) {
+	if window.End.IsZero() || windowIsHistorical(window.End) {
+		return unsupportedHistory(ref.Source, scrutiny.Kind), nil
+	}
+	outcome, items := collectScrutinySnapshot(ctx, host, serviceID, ref)
+	items = filterCurrentSnapshots(items, window.Start, window.End)
+	outcome.ItemCount = len(items)
+	markSnapshotHistory(&outcome, window.Start, window.End)
 	markEmpty(&outcome)
 	return outcome, items
 }

@@ -176,6 +176,8 @@ OpenSearch is not part of `search_logs`. Its fixed search gives `log_line` items
 in `incident_context`.
 The AdGuard Home query log is opt-in in the binding and appears as `log_line`
 items in `incident_context`. The kind is not part of `search_logs`.
+Scrutiny gives the current disk state in `incident_context` and reports
+`unsupported_history` for a window that ends in the past.
 `search_logs` accepts optional `text`, `regex`, and `limit` arguments.
 Every evidence result keeps `complete` equal to `source_complete`.
 `delivery_complete` and the omission fields describe local output loss only.
