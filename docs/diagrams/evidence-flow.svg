@@ -1,11 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="620" viewBox="0 0 1120 620" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="660" viewBox="0 0 1120 660" role="img" aria-labelledby="title desc">
   <title id="title">Homelab evidence collection flow by source category</title>
-  <desc id="desc">An MCP client sends a stdio tool request with a service ID. The configured service registry maps it to eight source categories: uptime and heartbeat checks, container and cluster state, metric and log stores, alert and notification state, host and disk health, virtualization and backup, network and DNS and device control, and automation and dashboards. GET-only collection, fixed destinations, limits, redaction, and timestamp handling produce one bounded evidence timeline. Correlation presents evidence and does not identify a root cause.</desc>
+  <desc id="desc">An MCP client sends a stdio tool request with a service ID. The configured service registry maps it to eight source categories: uptime and heartbeat checks, container and cluster state, metric and log stores, alert and notification state, host and disk health, virtualization and backup, network, DNS, and devices, and automation and dashboards. GET-only collection, fixed destinations, limits, redaction, and timestamp handling produce one bounded evidence timeline. Correlation presents evidence and does not identify a root cause.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#247d76"/></marker>
     <style>text{font-family:Arial,Helvetica,sans-serif;fill:#193d3b}.title{font-size:30px;font-weight:700}.label{font-size:20px;font-weight:700}.body{font-size:16px}.small{font-size:14px;fill:#516d69}.eyebrow{font-size:13px;font-weight:700;letter-spacing:2px;fill:#247d76}.box{fill:#fff;stroke:#c7ded9;stroke-width:1.5}.line{fill:none;stroke:#247d76;stroke-width:2;marker-end:url(#arrow)}</style>
   </defs>
-  <rect width="1120" height="620" rx="24" fill="#f2f8f6"/>
+  <rect width="1120" height="660" rx="24" fill="#f2f8f6"/>
   <text x="40" y="39" class="eyebrow">HOMELAB EVIDENCE / DATA FLOW</text>
   <text x="40" y="79" class="title">Many source kinds. One service timeline.</text>
   <path d="M40 106H1080" stroke="#c7ded9"/>
