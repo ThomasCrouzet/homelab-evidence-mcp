@@ -606,6 +606,8 @@ Kubernetes v1.36.8. It has this behavior:
   Without a selector, each event of the allowlisted namespaces is evidence.
 - The rule for a service with a label selector:
 
+<!-- markdownlint-disable MD013 -->
+
   | involvedObject of the event | Data the adapter read | Result |
   | --- | --- | --- |
   | A selected pod | The pod list with the selector | Evidence |
@@ -619,6 +621,9 @@ Kubernetes v1.36.8. It has this behavior:
 
   The adapter reads at most 8 ReplicaSets for one read. These reads have a
   separate bound, so they cannot stop a page walk.
+
+<!-- markdownlint-enable MD013 -->
+
 - Each list follows `metadata.continue` with a `limit` from the binding. The
   adapter sends at most 10 pages for one list and 40 list requests for one read.
   It stops with `pagination_unverified: true` and reports a partial read when a
