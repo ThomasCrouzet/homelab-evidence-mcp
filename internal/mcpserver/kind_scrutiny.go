@@ -17,6 +17,7 @@ func scrutinyKind() registry.Kind {
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityWarning, evidence.SeverityUnknown},
 		Capabilities:      []string{"service_status", "incident_context", "resource_state", "drive_health", "smart", "snapshot_only"},
+		Feature:           "scrutiny",
 		CompatibilityNote: "Scrutiny uses GET /api/summary and GET /api/health. The adapter reads the allowlisted disk records only. " +
 			"Scrutiny has no authentication, so bind it to loopback or an authenticating read-only proxy. " +
 			"The adapter changes no disk, setting, or cron.",

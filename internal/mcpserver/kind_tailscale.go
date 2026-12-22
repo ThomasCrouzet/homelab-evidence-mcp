@@ -16,6 +16,7 @@ func tailscaleKind() registry.Kind {
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityWarning, evidence.SeverityError},
 		Capabilities:      []string{"service_status", "incident_context", "device_state", "key_expiry", "snapshot_only"},
+		Feature:           "tailscale",
 		CompatibilityNote: "Tailscale uses GET /api/v2/tailnet/{tailnet}/devices with the default fields. " +
 			"The adapter reads one tailnet device list, filters it locally, and changes no device, route, or key. " +
 			"The local API is out of scope.",

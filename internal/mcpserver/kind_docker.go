@@ -17,6 +17,7 @@ func dockerKind() registry.Kind {
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityWarning},
 		Capabilities:      []string{"service_status", "incident_context", "current_snapshot"},
+		Feature:           "docker",
 		CompatibilityNote: "Docker uses GET /containers/json?all=true. It gives filtered fields and does not include Config.Env. observed_at is the initial collection time.",
 		Binding:           config.BindingCodecFor("docker"),
 		NewAdapter: func(env registry.AdapterEnv) (any, error) {

@@ -1,6 +1,7 @@
 package registry
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -109,5 +110,43 @@ func TestCatalogValidateRejectsDuplicateKind(t *testing.T) {
 	err := NewCatalog(Kind{Name: "synth"}, Kind{Name: "synth"}).Validate()
 	if err == nil || !strings.Contains(err.Error(), `kind "synth" is registered twice`) {
 		t.Fatalf("error %v", err)
+	}
+}
+
+// completeKind gives a descriptor with every required field. Only the feature
+// word stays open, so that its test sees no other problem.
+func completeKind(name, feature string) Kind {
+	return Kind{
+		Name:              evidence.SourceKind(name),
+		Tools:             []Tool{ToolServiceStatus},
+		SummarySeverities: []evidence.Severity{evidence.SeverityError},
+		Capabilities:      []string{"state"},
+		Feature:           feature,
+		Binding: config.BindingCodec{
+			Kind:           name,
+			Rank:           70,
+			NewFileBinding: func() any { return new(struct{}) },
+			Validate: func(any, string, map[string]config.Source) (config.Binding, config.ValidationErrors) {
+				return nil, nil
+			},
+		},
+		NewAdapter: func(AdapterEnv) (any, error) { return nil, nil },
+		Collector: Collector{Snapshot: func(context.Context, Host, string, config.Binding, Window) (evidence.SourceOutcome, []evidence.Item) {
+			return evidence.SourceOutcome{}, nil
+		}},
+	}
+}
+
+// TestCatalogValidateRequiresFeatureWord proves that a kind without a feature
+// word fails the descriptor check. Another tool would not report the kind, and
+// a client that reads evidence_capabilities.features would conclude that the
+// kind is absent.
+func TestCatalogValidateRequiresFeatureWord(t *testing.T) {
+	err := NewCatalog(completeKind("synth", "")).Validate()
+	if err == nil || !strings.Contains(err.Error(), `kind "synth" has no feature word`) {
+		t.Fatalf("error %v", err)
+	}
+	if err := NewCatalog(completeKind("synth", "synth")).Validate(); err != nil {
+		t.Fatalf("a kind with a feature word fails: %v", err)
 	}
 }

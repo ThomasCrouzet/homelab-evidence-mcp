@@ -24,6 +24,7 @@ func lokiKind() registry.Kind {
 		Tools:             []registry.Tool{registry.ToolSearchLogs, registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityCritical},
 		Capabilities:      []string{"search_logs", "incident_context", "historical_results"},
+		Feature:           "loki",
 		CompatibilityNote: "Loki uses GET /loki/api/v1/query_range. The configuration supplies the selector.",
 		Binding:           config.BindingCodecFor("loki"),
 		NewAdapter: func(env registry.AdapterEnv) (any, error) {

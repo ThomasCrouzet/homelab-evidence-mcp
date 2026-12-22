@@ -18,6 +18,7 @@ func gatusKind() registry.Kind {
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityCritical},
 		Capabilities:      []string{"service_status", "incident_context", "historical_results"},
+		Feature:           "gatus",
 		CompatibilityNote: "Gatus uses GET /api/v1/endpoints/statuses. It selects the result with the maximum timestamp, not by slice order.",
 		Binding:           config.BindingCodecFor("gatus"),
 		NewAdapter: func(env registry.AdapterEnv) (any, error) {

@@ -15,6 +15,7 @@ func unifiKind() registry.Kind {
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityWarning, evidence.SeverityError},
 		Capabilities:      []string{"service_status", "incident_context", "device_state", "client_counts", "snapshot_only"},
+		Feature:           "unifi",
 		CompatibilityNote: "UniFi Network uses GET /v1/info, /v1/sites, /v1/sites/{siteId}/devices, /v1/sites/{siteId}/devices/{deviceId}/statistics/latest, and /v1/sites/{siteId}/clients with limit 0. " +
 			"The adapter reads one local console and changes no device, client, or setting.",
 		Binding: config.BindingCodecFor("unifi"),
