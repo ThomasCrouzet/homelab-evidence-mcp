@@ -217,3 +217,17 @@ func TestReadTimesAndPodBodyStorage(t *testing.T) {
 		t.Errorf("pod requests=%d, want 2 without the source cache", pods)
 	}
 }
+
+// TestReadStopsAtTheRequestBudget detects a read that sends a request for each
+// page of each namespace.
+func TestReadStopsAtTheRequestBudget(t *testing.T) {
+	f := serve(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(eventList("more"))) })
+	res, err := f.client.Window(context.Background(), "svc",
+		Binding{Namespaces: []string{"a", "b", "c"}, LabelSelector: "app=media"}, readTime.Add(-time.Minute), readTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(f.requests()); got != requestsMaxPerRead || !res.Partial || !res.PaginationUnverified {
+		t.Fatalf("requests=%d partial=%t unverified=%t, want %d and a partial read", got, res.Partial, res.PaginationUnverified, requestsMaxPerRead)
+	}
+}

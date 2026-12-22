@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/evidence"
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/httpx"
 )
 
 var (
@@ -183,5 +184,31 @@ func TestGuestRunStates(t *testing.T) {
 		if got := state + ":" + string(severity); got != want {
 			t.Errorf("%s: %s, want %s", status, got, want)
 		}
+	}
+}
+
+// TestSpentRequestBudgetKeepsTheClusterState detects a second route that drops
+// the state that the first route gave.
+func TestSpentRequestBudgetKeepsTheClusterState(t *testing.T) {
+	cli, rec := setup(t, map[string]string{"/cluster/resources": fixture(t, "cluster-resources-9.x.json")})
+	if err := cli.HTTP.SetSourceLimits("pve", httpx.SourceLimits{MaxRequestsPerMinute: 1}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := cli.Snapshot(context.Background(), "cluster", baseOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 5 || !res.Partial || len(rec.requests) != 1 {
+		t.Fatalf("items=%d partial=%t requests=%v", len(res.Items), res.Partial, rec.requests)
+	}
+}
+
+// TestErrorsHideANodeNameOfTheSource detects a node name that the binding does
+// not hold in an error.
+func TestErrorsHideANodeNameOfTheSource(t *testing.T) {
+	cli, _ := setup(t, map[string]string{"/nodes": `{"data":[{"node":"private-node"}]}`})
+	_, err := cli.Tasks(context.Background(), "cluster", Options{}, taskStart, taskEnd)
+	if err == nil || strings.Contains(err.Error(), "private-node") || !strings.Contains(err.Error(), "HTTP 404") {
+		t.Fatalf("error %v, want the status without the node name", err)
 	}
 }

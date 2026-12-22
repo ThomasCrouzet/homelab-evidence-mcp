@@ -674,17 +674,16 @@ func TestSnapshotOfflineMaintenanceIsNotAnError(t *testing.T) {
 	}
 }
 
-func TestDecodeErrorsNeverShowCredentials(t *testing.T) {
-	server := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-		_, _ = w.Write([]byte("body " + fakeCredential))
-	})
-	_, err := server.client.Snapshot(context.Background(), "backups", "store-a")
-	if err == nil {
-		t.Fatal("want an error")
-	}
-	if strings.Contains(err.Error(), fakeCredential) {
-		t.Fatalf("error shows credential: %v", err)
+func TestErrorsNeverShowTheResponseBody(t *testing.T) {
+	for _, code := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusInternalServerError} {
+		server := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(code)
+			_, _ = w.Write([]byte("body " + fakeCredential))
+		})
+		_, err := server.client.Snapshot(context.Background(), "backups", "store-a")
+		if err == nil || strings.Contains(err.Error(), fakeCredential) || !strings.Contains(err.Error(), fmt.Sprint(code)) {
+			t.Errorf("HTTP %d: error %v, want the status without the body", code, err)
+		}
 	}
 }
 

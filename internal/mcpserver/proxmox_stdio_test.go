@@ -83,6 +83,12 @@ services:
         nodes: [example-a]
         guests: [101, 102]
         storages: [local, coldstore]
+  - id: absent
+    sources:
+      proxmox:
+        source: pve
+        nodes: [example-a]
+        guests: [999]
 `
 	if err := os.WriteFile(configPath, []byte(configText), 0o600); err != nil {
 		t.Fatal(err)
@@ -145,6 +151,21 @@ services:
 	}
 	if strings.Contains(string(mustJSON(t, result.StructuredContent)), token) {
 		t.Fatal("service_status shows the token")
+	}
+
+	// A named guest that the source does not list makes the read incomplete.
+	absent, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name: "service_status", Arguments: map[string]any{"service_id": "absent"},
+	})
+	if err != nil || absent.IsError {
+		t.Fatalf("service_status failed: %v\n%s", err, stderr.String())
+	}
+	var absentBody executableE2EResponse
+	executableE2EDecode(t, mustJSON(t, absent.StructuredContent), &absentBody)
+	for _, source := range absentBody.Sources {
+		if source.Kind == "proxmox" && (source.Complete || source.Reason != "unmatched_binding") {
+			t.Fatalf("an absent guest must make the read incomplete: %+v", source)
+		}
 	}
 
 	incident, err := session.CallTool(ctx, &mcp.CallToolParams{

@@ -252,6 +252,18 @@ services:
 	}
 	manyTasks.Store(false)
 
+	// A row without a size does not prove an available datastore.
+	usageBody = `{"data":[{"store":"store-a","mount-status":"nonremovable","backend-type":"filesystem"}]}`
+	unknownRaw := executableE2ECall(t, ctx, session, "service_status", map[string]any{"service_id": "backups"})
+	var unknown executableE2EResponse
+	executableE2EDecode(t, unknownRaw, &unknown)
+	executableE2EAssertContains(t, unknownRaw, "proxmox_backup datastore state unknown")
+	for _, source := range unknown.Sources {
+		if source.Kind == "proxmox_backup" && (source.Complete || source.Reason != "partial_fetch") {
+			t.Fatalf("a datastore without a size must make the read partial: %+v", source)
+		}
+	}
+
 	// A failed route is a source error, and the route body never leaks its text.
 	failUsage.Store(true)
 	failedRaw := executableE2ECall(t, ctx, session, "service_status", map[string]any{"service_id": "backups"})
