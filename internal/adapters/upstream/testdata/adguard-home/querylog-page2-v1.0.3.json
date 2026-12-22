@@ -2,11 +2,11 @@
   "oldest": "2026-12-20T07:00:00Z",
   "data": [
     {
-      "time": "2026-12-20T07:00:00+00:00",
+      "time": "2026-12-20T07:00:00Z",
       "question": {"name": "missing.example.invalid", "type": "AAAA", "class": "IN"},
       "cached": false,
       "status": "NXDOMAIN",
-      "elapsedMs": "not-a-number",
+      "elapsedMs": "0.034",
       "client": "192.0.2.12",
       "client_proto": "dot",
       "reason": "NotFilteredError"

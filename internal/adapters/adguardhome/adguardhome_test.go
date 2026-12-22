@@ -119,7 +119,7 @@ func TestSnapshotFromFixtures(t *testing.T) {
 			t.Fatalf("status evidence shows %q: %s", hidden, raw)
 		}
 	}
-	for _, want := range []string{`"running":true`, `"num_dns_queries":42`, `"statistics_bucket_count":3`, `"top_clients_count":1`} {
+	for _, want := range []string{`"running":true`, `"num_dns_queries":42`, `"statistics_bucket_count":3`, `"top_clients_count":1`, `"web_started_at":"2026-09-21T14:13:20Z"`} {
 		if !strings.Contains(raw, want) {
 			t.Fatalf("status evidence lacks %s: %s", want, raw)
 		}
@@ -134,7 +134,7 @@ func TestSnapshotPausedAndDisabled(t *testing.T) {
 		protection string
 	}{
 		{"paused", `{"protection_enabled":false,"protection_disabled_duration":900000,"running":true,"dhcp_available":false}`, "warning", "paused"},
-		{"disabled", `{"protection_enabled":false,"protection_disabled_duration":0,"running":true,"dhcp_available":false}`, "info", "disabled"},
+		{"disabled", `{"protection_enabled":false,"protection_disabled_duration":0,"running":true,"dhcp_available":false}`, "warning", "disabled"},
 		{"not running", `{"protection_enabled":true,"protection_disabled_duration":0,"running":false,"dhcp_available":false}`, "error", "enabled"},
 	}
 	for _, tc := range cases {
@@ -225,7 +225,7 @@ func TestWindowRedactionAndDroppedFields(t *testing.T) {
 	server := newTestServer(t, fixtureHandler(t))
 	start := time.Date(2026, 12, 20, 6, 30, 0, 0, time.UTC)
 	end := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
-	result, err := server.client.Window(context.Background(), "dns", start, end, 100, Options{QueryLog: true, QueryLogLimit: 2, QueryLogRetention: 720 * time.Hour})
+	result, err := server.client.Window(context.Background(), "dns", start, end, 100, Options{QueryLog: true, QueryLogLimit: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,11 +256,11 @@ func TestWindowRedactionAndDroppedFields(t *testing.T) {
 	if result.Items[0].Attributes["domain_key"] == result.Items[1].Attributes["domain_key"] {
 		t.Fatal("two domains share one key")
 	}
-	if result.Items[2].Attributes["elapsed_ms_unknown"] != true {
-		t.Fatal("the bad elapsedMs value must be explicit")
+	if result.Items[2].Attributes["elapsed_ms"] != 0.034 {
+		t.Fatalf("elapsed_ms=%v, want 0.034", result.Items[2].Attributes["elapsed_ms"])
 	}
 	// The same source value gets one key within one process.
-	again, err := server.client.Window(context.Background(), "dns", start, time.Date(2026, 12, 20, 9, 30, 0, 0, time.UTC), 100, Options{QueryLog: true, QueryLogLimit: 1, QueryLogRetention: 720 * time.Hour})
+	again, err := server.client.Window(context.Background(), "dns", start, time.Date(2026, 12, 20, 9, 30, 0, 0, time.UTC), 100, Options{QueryLog: true, QueryLogLimit: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,16 +319,13 @@ func TestWindowRecordBoundAndOneAbove(t *testing.T) {
 	}
 }
 
-func TestWindowDisabledIsUnsupported(t *testing.T) {
+func TestWindowDisabledSendsNoRequest(t *testing.T) {
 	server := newTestServer(t, func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "unexpected request", http.StatusInternalServerError)
 	})
-	result, err := server.client.Window(context.Background(), "dns", readTime.Add(-time.Hour), readTime, 100, Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !result.Unsupported || len(result.Items) != 0 || len(server.uris) != 0 {
-		t.Fatalf("a disabled query log must make no request: %+v %v", result, server.uris)
+	_, err := server.client.Window(context.Background(), "dns", readTime.Add(-time.Hour), readTime, 100, Options{})
+	if err == nil || len(server.uris) != 0 {
+		t.Fatalf("a disabled query log must make no request: err=%v %v", err, server.uris)
 	}
 }
 
@@ -343,5 +340,92 @@ func TestWindowDecodeFailureIsAnError(t *testing.T) {
 	var coded interface{ Reason() string }
 	if errors.As(err, &coded) {
 		t.Fatalf("decode error has a coded reason %q", coded.Reason())
+	}
+}
+
+// logEntry gives one query-log record as the server writes it.
+func logEntry(at, elapsed string) string {
+	return `{"time":"` + at + `","question":{"name":"a.example.invalid"},"status":"NOERROR","elapsedMs":"` + elapsed + `","client":"192.0.2.10","client_proto":"","reason":"NotFilteredNotFound"}`
+}
+
+// The log goes from new to old, so the page that reaches the window start also
+// holds older records. These records are valid and they complete the window.
+func TestWindowStopsAtTheWindowStart(t *testing.T) {
+	server := newTestServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"oldest":"2026-12-21T07:00:00Z","data":[` + logEntry("2026-12-21T10:00:00Z", "1") + `,` + logEntry("2026-12-21T07:00:00Z", "1") + `]}`))
+	})
+	start := time.Date(2026, 12, 21, 8, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 21, 11, 0, 0, 0, time.UTC)
+	for _, limit := range []int{100, 1} {
+		before := len(server.uris)
+		result, err := server.client.Window(context.Background(), "dns", start, end, limit, Options{QueryLog: true, QueryLogLimit: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Items) != 1 || result.Discarded != 0 || result.Truncated || result.Partial {
+			t.Fatalf("limit=%d: a record before the window is not invalid and not a cut: %+v", limit, result)
+		}
+		if sent := len(server.uris) - before; sent != 1 {
+			t.Fatalf("limit=%d: %d requests, want 1 because the first page reaches the window start", limit, sent)
+		}
+	}
+}
+
+func TestWindowRejectsAnAbsentRecordList(t *testing.T) {
+	for _, body := range []string{`null`, `{}`, `{"oldest":"","data":null}`} {
+		server := newTestServer(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) })
+		if _, err := server.client.Window(context.Background(), "dns", readTime.Add(-time.Hour), readTime, 100, Options{QueryLog: true}); err == nil {
+			t.Fatalf("body %s must not be an empty query log", body)
+		}
+	}
+}
+
+// ParseFloat accepts inf, and JSON cannot hold it.
+func TestWindowInfiniteElapsedStaysEncodable(t *testing.T) {
+	server := newTestServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"oldest":"","data":[` + logEntry("2026-12-22T11:30:00Z", "inf") + `]}`))
+	})
+	result, err := server.client.Window(context.Background(), "dns", readTime.Add(-time.Hour), readTime, 100, Options{QueryLog: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw := encode(t, result.Items); !strings.Contains(raw, `"elapsed_ms_unknown":true`) {
+		t.Fatalf("an infinite duration must be unknown: %s", raw)
+	}
+}
+
+func TestSnapshotIncompleteStatusIsPartial(t *testing.T) {
+	for _, body := range []string{`null`, `{}`, `{"running":true}`} {
+		server := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == statusPath {
+				_, _ = w.Write([]byte(body))
+				return
+			}
+			_, _ = w.Write(fixture(t, "stats-v1.0.3.json"))
+		})
+		result, err := server.client.Snapshot(context.Background(), "dns", Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !result.Partial || result.Items[0].Severity != "unknown" {
+			t.Fatalf("body %s must give a partial read with unknown severity: %+v", body, result)
+		}
+	}
+}
+
+func TestSnapshotNeverReportsAStartTimeOf1970(t *testing.T) {
+	server := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == statusPath {
+			_, _ = w.Write([]byte(`{"protection_enabled":true,"running":true,"start_time":0}`))
+			return
+		}
+		_, _ = w.Write(fixture(t, "stats-v1.0.3.json"))
+	})
+	result, err := server.client.Snapshot(context.Background(), "dns", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value, ok := result.Items[0].Attributes["web_started_at"]; ok {
+		t.Fatalf("web_started_at=%v for a zero start time", value)
 	}
 }

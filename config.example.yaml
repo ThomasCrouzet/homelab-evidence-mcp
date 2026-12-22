@@ -295,7 +295,6 @@ services:
         query_log: false
         query_log_limit: 100
         query_log_window: 24h
-        query_log_retention: 2160h
       home_assistant:
         source: home-assistant
         # Each read uses GET /api/states/{entity_id} for these ids only.

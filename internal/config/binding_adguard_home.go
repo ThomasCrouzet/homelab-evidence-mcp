@@ -14,9 +14,6 @@ type AdGuardHomeRef struct {
 	QueryLogLimit int
 	// QueryLogWindow caps the time span of one query-log read.
 	QueryLogWindow time.Duration
-	// QueryLogRetention is the operator-confirmed log retention. The adapter
-	// reports every query-log read as retention_limited regardless.
-	QueryLogRetention time.Duration
 	// QueryLogReason is the fixed filtering reason that the request sends. A
 	// tool argument never changes it.
 	QueryLogReason string
@@ -30,12 +27,11 @@ func (r AdGuardHomeRef) SourceName() string { return r.Source }
 
 // fileAdGuardHomeRef holds the YAML keys of one adguard_home binding.
 type fileAdGuardHomeRef struct {
-	Source            string `yaml:"source"`
-	QueryLog          bool   `yaml:"query_log"`
-	QueryLogLimit     *int   `yaml:"query_log_limit"`
-	QueryLogWindow    string `yaml:"query_log_window"`
-	QueryLogRetention string `yaml:"query_log_retention"`
-	QueryLogReason    string `yaml:"query_log_reason"`
+	Source         string `yaml:"source"`
+	QueryLog       bool   `yaml:"query_log"`
+	QueryLogLimit  *int   `yaml:"query_log_limit"`
+	QueryLogWindow string `yaml:"query_log_window"`
+	QueryLogReason string `yaml:"query_log_reason"`
 }
 
 const (
@@ -44,9 +40,6 @@ const (
 	adGuardHomeDefaultQueryLogSpan  = 24 * time.Hour
 	adGuardHomeMinQueryLogSpan      = time.Minute
 	adGuardHomeMaxQueryLogSpan      = 168 * time.Hour
-	adGuardHomeDefaultRetention     = 2160 * time.Hour
-	adGuardHomeMinRetention         = time.Hour
-	adGuardHomeMaxRetention         = 2160 * time.Hour
 )
 
 var adGuardHomeReasons = map[string]bool{
@@ -98,13 +91,6 @@ func validateAdGuardHomeBinding(file any, path string, sources map[string]Source
 		}
 	}
 
-	retention := adGuardHomeDefaultRetention
-	if strings.TrimSpace(ref.QueryLogRetention) != "" {
-		if message := parseBoundedDuration(ref.QueryLogRetention, &retention, adGuardHomeMinRetention, adGuardHomeMaxRetention); message != "" {
-			errs = append(errs, ValidationError{path + ".query_log_retention", message})
-		}
-	}
-
 	reason := strings.TrimSpace(ref.QueryLogReason)
 	if reason != "" && !adGuardHomeReasons[reason] {
 		errs = append(errs, ValidationError{path + ".query_log_reason", "must name one upstream filtering reason"})
@@ -114,11 +100,10 @@ func validateAdGuardHomeBinding(file any, path string, sources map[string]Source
 		return nil, errs
 	}
 	return AdGuardHomeRef{
-		Source:            ref.Source,
-		QueryLog:          ref.QueryLog,
-		QueryLogLimit:     limit,
-		QueryLogWindow:    window,
-		QueryLogRetention: retention,
-		QueryLogReason:    reason,
+		Source:         ref.Source,
+		QueryLog:       ref.QueryLog,
+		QueryLogLimit:  limit,
+		QueryLogWindow: window,
+		QueryLogReason: reason,
 	}, nil
 }

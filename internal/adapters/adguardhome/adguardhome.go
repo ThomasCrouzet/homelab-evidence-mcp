@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -38,24 +39,22 @@ const (
 	defaultMaxItems = 200
 	summaryMax      = 256
 	maxPages        = 2
-	maxEpochSeconds = 253402300799
-	minEpochSeconds = 0
+	maxEpochMillis  = 253402300799000
 )
 
 // Options holds the query-log settings of one binding.
 type Options struct {
-	QueryLog          bool
-	QueryLogLimit     int
-	QueryLogWindow    time.Duration
-	QueryLogRetention time.Duration
-	QueryLogReason    string
+	QueryLog       bool
+	QueryLogLimit  int
+	QueryLogWindow time.Duration
+	QueryLogReason string
 }
 
 // Result is one read with its coverage counters.
 type Result struct {
 	Items []evidence.Item
-	// Partial reports that one record or one route failed while other data
-	// answered.
+	// Partial reports that one route failed or lacks a state field while other
+	// data answered.
 	Partial bool
 	// Discarded counts query-log records without a usable time.
 	Discarded int
@@ -68,8 +67,6 @@ type Result struct {
 	WindowClamped bool
 	// Empty reports an empty statistics bucket set.
 	Empty bool
-	// Unsupported reports a window read with the query log disabled.
-	Unsupported bool
 }
 
 // Client reads one configured AdGuard Home source.
@@ -99,9 +96,10 @@ func (e reasonError) Reason() string { return e.reason }
 type statusBody struct {
 	ProtectionEnabled          *bool  `json:"protection_enabled"`
 	ProtectionDisabledDuration *int64 `json:"protection_disabled_duration"`
-	StartTime                  *int64 `json:"start_time"`
-	Running                    *bool  `json:"running"`
-	DHCPAvailable              *bool  `json:"dhcp_available"`
+	// StartTime is a number of milliseconds with a decimal part.
+	StartTime     *float64 `json:"start_time"`
+	Running       *bool    `json:"running"`
+	DHCPAvailable *bool    `json:"dhcp_available"`
 }
 
 // statsBody holds the statistics counters that the adapter reads. The top_*
@@ -191,7 +189,7 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, opts Options) (
 	}
 	haveStatus := statusErr == nil
 	haveStats := statsErr == nil
-	if !haveStatus || !haveStats {
+	if !haveStatus || !haveStats || statusBodyValue.Running == nil || statusBodyValue.ProtectionEnabled == nil {
 		result.Partial = true
 	}
 	if haveStats && empty {
@@ -222,7 +220,7 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, opts Options) (
 		severity = evidence.SeverityUnknown
 	case !running:
 		severity = evidence.SeverityError
-	case protection == "paused":
+	case protection == "paused", protection == "disabled":
 		severity = evidence.SeverityWarning
 	case result.Empty:
 		severity = evidence.SeverityUnknown
@@ -258,8 +256,8 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, opts Options) (
 	if haveStatus && statusBodyValue.DHCPAvailable != nil {
 		attrs["dhcp_available"] = *statusBodyValue.DHCPAvailable
 	}
-	if haveStatus && statusBodyValue.StartTime != nil && *statusBodyValue.StartTime >= minEpochSeconds && *statusBodyValue.StartTime <= maxEpochSeconds*1000 {
-		started := time.UnixMilli(*statusBodyValue.StartTime).UTC()
+	if haveStatus && statusBodyValue.StartTime != nil && *statusBodyValue.StartTime > 0 && *statusBodyValue.StartTime <= maxEpochMillis {
+		started := time.UnixMilli(int64(*statusBodyValue.StartTime)).UTC()
 		attrs["web_started_at"] = started.Format(time.RFC3339)
 	}
 	if haveStats {
@@ -337,7 +335,7 @@ func (c *Client) readStats(ctx context.Context) (statsBody, time.Time, error, bo
 // retention_limited.
 func (c *Client) Window(ctx context.Context, serviceID string, start, end time.Time, max int, opts Options) (Result, error) {
 	if !opts.QueryLog {
-		return Result{Unsupported: true}, nil
+		return Result{}, errors.New("adguard_home query log is not enabled")
 	}
 	start, end = start.UTC(), end.UTC()
 	if !end.After(start) {
@@ -350,9 +348,6 @@ func (c *Client) Window(ctx context.Context, serviceID string, start, end time.T
 	if opts.QueryLogWindow > 0 && end.Sub(start) > opts.QueryLogWindow {
 		start = end.Add(-opts.QueryLogWindow)
 		result.WindowClamped = true
-	}
-	if opts.QueryLogRetention > 0 && start.Before(c.now().Add(-opts.QueryLogRetention)) {
-		result.RetentionLimited = true
 	}
 	totalBound := c.limit(max)
 	perPage := opts.QueryLogLimit
@@ -386,7 +381,11 @@ func (c *Client) Window(ctx context.Context, serviceID string, start, end time.T
 			break
 		}
 		var resp queryLogBody
-		if err := json.Unmarshal(body, &resp); err != nil {
+		err = json.Unmarshal(body, &resp)
+		if err == nil && resp.Data == nil {
+			err = errors.New("the response has no record list")
+		}
+		if err != nil {
 			if page == 0 {
 				return Result{}, fmt.Errorf("adguard_home query log decode: %w", err)
 			}
@@ -394,35 +393,40 @@ func (c *Client) Window(ctx context.Context, serviceID string, start, end time.T
 			break
 		}
 		for _, entry := range resp.Data {
-			if len(items) >= totalBound {
-				// The total bound is full. The rest of this page stays out.
-				result.Truncated = true
-				break
-			}
-			item, ok := c.queryItem(serviceID, entry, start, end, len(items))
-			if !ok {
+			at, err := time.Parse(time.RFC3339Nano, entry.Time)
+			if err != nil {
 				result.Discarded++
 				continue
 			}
-			items = append(items, item)
-		}
-		if len(items) >= totalBound && len(resp.Data) > 0 {
-			// The total bound is full. A next page may hold more records.
-			if resp.Oldest != "" && len(resp.Data) >= perPage {
-				result.Truncated = true
+			at = at.UTC()
+			if at.Before(start) || at.After(end) {
+				// The record is valid. It does not belong to the window.
+				continue
 			}
+			if len(items) >= totalBound {
+				result.Truncated = true
+				break
+			}
+			items = append(items, c.queryItem(serviceID, entry, at, len(items)))
+		}
+		// A short page is the end of the log. The records go from new to old,
+		// so a page that reaches the window start completes the window.
+		if result.Truncated || resp.Oldest == "" || len(resp.Data) < perPage {
 			break
 		}
-		if resp.Oldest == "" || len(resp.Data) < perPage {
+		oldest, err := time.Parse(time.RFC3339Nano, resp.Oldest)
+		if err != nil {
+			result.Partial = true
 			break
 		}
-		if _, err := time.Parse(time.RFC3339Nano, resp.Oldest); err != nil {
+		if oldest.Before(start) {
+			break
+		}
+		if len(items) >= totalBound || page == maxPages-1 {
+			result.Truncated = true
 			break
 		}
 		olderThan = resp.Oldest
-		if page == maxPages-1 {
-			result.Truncated = true
-		}
 	}
 	after := c.now()
 	for index := range items {
@@ -436,15 +440,7 @@ func (c *Client) Window(ctx context.Context, serviceID string, start, end time.T
 	return result, nil
 }
 
-func (c *Client) queryItem(serviceID string, entry queryLogEntry, start, end time.Time, index int) (evidence.Item, bool) {
-	at, err := time.Parse(time.RFC3339Nano, entry.Time)
-	if err != nil {
-		return evidence.Item{}, false
-	}
-	at = at.UTC()
-	if at.Before(start) || at.After(end) {
-		return evidence.Item{}, false
-	}
+func (c *Client) queryItem(serviceID string, entry queryLogEntry, at time.Time, index int) evidence.Item {
 	status := "unknown"
 	if entry.Status != "" {
 		if dnsStatuses[entry.Status] {
@@ -488,7 +484,7 @@ func (c *Client) queryItem(serviceID string, entry queryLogEntry, start, end tim
 		attrs["client_proto"] = entry.ClientProto
 	}
 	if entry.ElapsedMs != "" {
-		if elapsed, err := strconv.ParseFloat(entry.ElapsedMs, 64); err == nil && elapsed >= 0 {
+		if elapsed, err := strconv.ParseFloat(entry.ElapsedMs, 64); err == nil && elapsed >= 0 && !math.IsInf(elapsed, 0) {
 			attrs["elapsed_ms"] = elapsed
 		} else {
 			attrs["elapsed_ms_unknown"] = true
@@ -524,7 +520,7 @@ func (c *Client) queryItem(serviceID string, entry queryLogEntry, start, end tim
 		Untrusted:         true,
 		Order:             index,
 	}
-	return item, true
+	return item
 }
 
 // get reads one fixed route without storing the response in the source cache.

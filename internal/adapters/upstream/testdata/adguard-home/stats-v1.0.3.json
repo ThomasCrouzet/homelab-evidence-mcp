@@ -14,6 +14,5 @@
   "dns_queries": [10, 12, 20],
   "blocked_filtering": [1, 2, 4],
   "replaced_safebrowsing": [0, 0, 1],
-  "replaced_safesearch": [1, 1, 0],
   "replaced_parental": [0, 0, 0]
 }

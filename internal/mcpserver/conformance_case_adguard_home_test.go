@@ -9,8 +9,8 @@ import (
 )
 
 const (
-	conformanceAdGuardStatusBody = `{"version":"v1.0.3","language":"en","dns_addresses":["192.0.2.53"],"dns_port":53,"http_port":3000,"protection_enabled":true,"protection_disabled_duration":0,"start_time":1790000000000,"dhcp_available":false,"running":true}`
-	conformanceAdGuardStatsBody  = `{"time_units":"hours","num_dns_queries":42,"num_blocked_filtering":7,"num_replaced_safebrowsing":1,"num_replaced_safesearch":2,"num_replaced_parental":0,"avg_processing_time":0.0125,"top_queried_domains":[{"example.invalid":12}],"top_clients":[{"192.0.2.10":20}],"top_blocked_domains":[{"ads.example.invalid":5}],"top_upstreams_responses":[{"tcp://192.0.2.54":30}],"top_upstreams_avg_time":[{"tcp://192.0.2.54":0.02}],"dns_queries":[10,12,20],"blocked_filtering":[1,2,4],"replaced_safebrowsing":[0,0,1],"replaced_safesearch":[1,1,0],"replaced_parental":[0,0,0]}`
+	conformanceAdGuardStatusBody = `{"version":"v1.0.3","language":"en","dns_addresses":["192.0.2.53"],"dns_port":53,"http_port":3000,"protection_enabled":true,"protection_disabled_duration":0,"start_time":1790000000000.1235,"dhcp_available":false,"running":true}`
+	conformanceAdGuardStatsBody  = `{"time_units":"hours","num_dns_queries":42,"num_blocked_filtering":7,"num_replaced_safebrowsing":1,"num_replaced_safesearch":2,"num_replaced_parental":0,"avg_processing_time":0.0125,"top_queried_domains":[{"example.invalid":12}],"top_clients":[{"192.0.2.10":20}],"top_blocked_domains":[{"ads.example.invalid":5}],"top_upstreams_responses":[{"tcp://192.0.2.54":30}],"top_upstreams_avg_time":[{"tcp://192.0.2.54":0.02}],"dns_queries":[10,12,20],"blocked_filtering":[1,2,4],"replaced_safebrowsing":[0,0,1],"replaced_parental":[0,0,0]}`
 )
 
 func init() {
@@ -18,11 +18,10 @@ func init() {
 		Kind: evidence.SourceKind("adguard_home"),
 		Binding: func(source string) config.Binding {
 			return config.AdGuardHomeRef{
-				Source:            source,
-				QueryLog:          true,
-				QueryLogLimit:     1,
-				QueryLogWindow:    24 * time.Hour,
-				QueryLogRetention: 720 * time.Hour,
+				Source:         source,
+				QueryLog:       true,
+				QueryLogLimit:  1,
+				QueryLogWindow: 24 * time.Hour,
 			}
 		},
 		Reads: map[conformanceRead]func(*conformanceCase){

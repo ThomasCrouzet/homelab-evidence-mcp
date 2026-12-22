@@ -182,6 +182,9 @@ Verification levels:
 - `adguard-home/status-v1.0.3.json`: AdGuard Home v1.0.3 `GET /control/status`
   route. Level: documented-replay. Field names and types follow
   `internal/home/control.go:100-119` at tag `v1.0.3`, read on 2026-12-22.
+  `start_time` is a number of milliseconds with a decimal part, as
+  `JSONTime.MarshalJSON` in `internal/aghhttp/json.go` writes it. The values are
+  synthetic.
 - `adguard-home/stats-v1.0.3.json`: AdGuard Home v1.0.3 `GET /control/stats`
   route. Level: documented-replay. Field names, types, and units follow
   `internal/stats/http.go:33-55` at tag `v1.0.3`, read on 2026-12-22. The values

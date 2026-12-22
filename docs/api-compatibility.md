@@ -514,16 +514,24 @@ from AdGuard Home v1.0.3. It has this behavior:
 
 - `service_status` sends `GET /control/status` and `GET /control/stats`. It
   gives one `resource_state` item with the collection time.
-- The item contains counters only. It never contains a domain, a client, or an
-  upstream name from the statistics.
+- The item contains the DNS state, the protection state, and counters. It never
+  contains a domain, a client, or an upstream name from the statistics.
+- A DNS server that does not run has severity `error`. Protection that is
+  paused or disabled has severity `warning`. A status without one of these two
+  fields has severity `unknown` and makes the read partial.
 - The query log is off by default, because it is a browsing history. With
   `query_log: true`, `incident_context` sends `GET /control/querylog` for two
   pages at most. The binding fixes the page size and the reason filter.
 - A query-log item contains the DNS status, the filtering reason, and keyed
   identifiers of the domain and the client. The key changes at each start of
   the server. The domain, the client address, and the answer stay out.
-- Each query-log read reports `retention_limited` and stays incomplete.
-- With the query log off, a past window reports `unsupported_history`.
+- Each query-log read sets `retention_limited: true` and stays incomplete. A
+  window above `query_log_window` also reports `truncated`.
+- With the query log off, a current window gives the snapshot. A past window
+  reports `unsupported_history` and sends no request.
+- The credential can also change the configuration, because AdGuard Home has no
+  read-only role. The adapter sends `GET` only. A reverse proxy that permits
+  only the three `GET` routes gives a narrower limit.
 - The response bodies stay out of the source response cache.
 - `search_logs` does not use this kind.
 

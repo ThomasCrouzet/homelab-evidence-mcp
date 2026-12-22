@@ -52,9 +52,9 @@ func TestStdioAdGuardHomeEvidence(t *testing.T) {
 		}
 		switch r.URL.Path {
 		case "/control/status":
-			_, _ = w.Write([]byte(`{"version":"v1.0.3","language":"en","dns_addresses":["192.0.2.53"],"dns_port":53,"http_port":3000,"protection_enabled":true,"protection_disabled_duration":0,"start_time":1790000000000,"dhcp_available":false,"running":true}`))
+			_, _ = w.Write([]byte(`{"version":"v1.0.3","language":"en","dns_addresses":["192.0.2.53"],"dns_port":53,"http_port":3000,"protection_enabled":true,"protection_disabled_duration":0,"start_time":1790000000000.1235,"dhcp_available":false,"running":true}`))
 		case "/control/stats":
-			_, _ = w.Write([]byte(`{"time_units":"hours","num_dns_queries":42,"num_blocked_filtering":7,"num_replaced_safebrowsing":1,"num_replaced_safesearch":2,"num_replaced_parental":0,"avg_processing_time":0.0125,"top_queried_domains":[{"laptop.example.invalid":12}],"top_clients":[{"192.0.2.10":20}],"top_blocked_domains":[{"ads.example.invalid":5}],"top_upstreams_responses":[{"tcp://192.0.2.54":30}],"top_upstreams_avg_time":[{"tcp://192.0.2.54":0.02}],"dns_queries":[10,12,20],"blocked_filtering":[1,2,4],"replaced_safebrowsing":[0,0,1],"replaced_safesearch":[1,1,0],"replaced_parental":[0,0,0]}`))
+			_, _ = w.Write([]byte(`{"time_units":"hours","num_dns_queries":42,"num_blocked_filtering":7,"num_replaced_safebrowsing":1,"num_replaced_safesearch":2,"num_replaced_parental":0,"avg_processing_time":0.0125,"top_queried_domains":[{"laptop.example.invalid":12}],"top_clients":[{"192.0.2.10":20}],"top_blocked_domains":[{"ads.example.invalid":5}],"top_upstreams_responses":[{"tcp://192.0.2.54":30}],"top_upstreams_avg_time":[{"tcp://192.0.2.54":0.02}],"dns_queries":[10,12,20],"blocked_filtering":[1,2,4],"replaced_safebrowsing":[0,0,1],"replaced_parental":[0,0,0]}`))
 		case "/control/querylog":
 			if r.URL.Query().Get("limit") != "2" {
 				http.Error(w, "bad limit", http.StatusBadRequest)
@@ -94,7 +94,10 @@ services:
         query_log: true
         query_log_limit: 2
         query_log_window: 1h
-        query_log_retention: 24h
+  - id: dns-no-log
+    sources:
+      adguard_home:
+        source: agh
 `, upstream.URL, passwordPath)
 	if err := os.WriteFile(configPath, []byte(configText), 0o600); err != nil {
 		t.Fatal(err)
@@ -149,6 +152,41 @@ services:
 		if strings.Contains(string(incidentRaw), hidden) {
 			t.Fatalf("the query-log evidence shows %q: %s", hidden, incidentRaw)
 		}
+	}
+
+	// The binding caps the span at one hour, so a longer window is not complete.
+	clampedRaw := executableE2ECall(t, ctx, session, "incident_context", map[string]any{
+		"service_id": "dns",
+		"start":      base.Add(-2 * time.Hour).Format(time.RFC3339),
+		"end":        base.Add(5 * time.Minute).Format(time.RFC3339),
+	})
+	var clamped executableE2EResponse
+	executableE2EDecode(t, clampedRaw, &clamped)
+	for _, source := range clamped.Sources {
+		if source.Kind == "adguard_home" && (source.Complete || !source.Truncated || !source.RetentionLimited) {
+			t.Fatalf("a clamped window must be truncated: %+v", source)
+		}
+	}
+
+	// Without the query log, a current window has the DNS state and a past
+	// window has no evidence.
+	current := executableE2ECall(t, ctx, session, "incident_context", map[string]any{"service_id": "dns-no-log", "duration": "15m"})
+	executableE2EAssertContains(t, current, "adguard_home dns server running, protection enabled")
+	pastRaw := executableE2ECall(t, ctx, session, "incident_context", map[string]any{
+		"service_id": "dns-no-log",
+		"start":      base.Add(-2 * time.Hour).Format(time.RFC3339),
+		"end":        base.Add(-time.Hour).Format(time.RFC3339),
+	})
+	var past executableE2EResponse
+	executableE2EDecode(t, pastRaw, &past)
+	executableE2EAssertSourceStatus(t, past.Sources, "adguard_home", "ok")
+	for _, source := range past.Sources {
+		if source.Kind == "adguard_home" && (source.Complete || source.Reason != "unsupported_history") {
+			t.Fatalf("a past window without the query log must be unsupported_history: %+v", source)
+		}
+	}
+	if len(past.Items) != 0 {
+		t.Fatalf("a past window without the query log gives items: %s", pastRaw)
 	}
 
 	unauthorized.Store(true)

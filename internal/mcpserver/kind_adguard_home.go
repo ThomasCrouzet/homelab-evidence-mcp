@@ -52,11 +52,10 @@ func adguardHomeKind() registry.Kind {
 
 func adGuardHomeOptions(ref config.AdGuardHomeRef) adguardhome.Options {
 	return adguardhome.Options{
-		QueryLog:          ref.QueryLog,
-		QueryLogLimit:     ref.QueryLogLimit,
-		QueryLogWindow:    ref.QueryLogWindow,
-		QueryLogRetention: ref.QueryLogRetention,
-		QueryLogReason:    ref.QueryLogReason,
+		QueryLog:       ref.QueryLog,
+		QueryLogLimit:  ref.QueryLogLimit,
+		QueryLogWindow: ref.QueryLogWindow,
+		QueryLogReason: ref.QueryLogReason,
 	}
 }
 
@@ -80,6 +79,19 @@ func collectAdGuardHomeSnapshot(ctx context.Context, host registry.Host, service
 }
 
 func collectAdGuardHomeWindow(ctx context.Context, host registry.Host, serviceID string, ref config.AdGuardHomeRef, window registry.Window) (evidence.SourceOutcome, []evidence.Item) {
+	if !ref.QueryLog {
+		// Without the query log, the source gives its current state only.
+		if windowIsHistorical(window.End) {
+			outcome := unsupportedHistory(ref.Source, adguardhome.Kind)
+			outcome.ServiceID = serviceID
+			return outcome, nil
+		}
+		outcome, items := collectAdGuardHomeSnapshot(ctx, host, serviceID, ref)
+		items = filterCurrentSnapshots(items, window.Start, window.End)
+		outcome.ItemCount = len(items)
+		markSnapshotHistory(&outcome, window.Start, window.End)
+		return outcome, items
+	}
 	var result adguardhome.Result
 	outcome, items := host.RunSource(ctx, ref.Source, adguardhome.Kind, func(ctx context.Context) ([]evidence.Item, error) {
 		client, err := adapterOf[adguardhome.Client](host, adguardhome.Kind, ref.Source)
@@ -91,17 +103,9 @@ func collectAdGuardHomeWindow(ctx context.Context, host registry.Host, serviceID
 			return nil, err
 		}
 		result = read
-		if result.Unsupported {
-			return nil, nil
-		}
 		return read.Items, nil
 	})
 	outcome.ServiceID = serviceID
-	if result.Unsupported && outcome.Status == "ok" {
-		outcome.Status = "skipped"
-		outcome.Complete = false
-		outcome.Reason = "unsupported_history"
-	}
 	applyAdGuardHomeResult(&outcome, result)
 	return outcome, items
 }
@@ -113,17 +117,11 @@ func applyAdGuardHomeResult(outcome *evidence.SourceOutcome, result adguardhome.
 	}
 	if outcome.Status == "ok" {
 		markDiscarded(outcome, result.Discarded)
-		markTruncated(outcome, false, result.Truncated)
+		markTruncated(outcome, false, result.Truncated || result.WindowClamped)
 		if result.Partial {
 			outcome.Complete = false
 			if outcome.Reason == "" {
 				outcome.Reason = "partial_fetch"
-			}
-		}
-		if result.Discarded > 0 {
-			outcome.Complete = false
-			if outcome.Reason == "" {
-				outcome.Reason = "partial_invalid_records"
 			}
 		}
 		if result.RetentionLimited {

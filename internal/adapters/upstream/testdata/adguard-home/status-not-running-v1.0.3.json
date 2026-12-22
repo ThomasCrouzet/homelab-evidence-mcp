@@ -6,7 +6,7 @@
   "http_port": 3000,
   "protection_enabled": false,
   "protection_disabled_duration": 0,
-  "start_time": 1790000000000,
+  "start_time": 1790000000000.1235,
   "dhcp_available": false,
   "running": false
 }

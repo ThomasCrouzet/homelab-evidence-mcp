@@ -624,11 +624,6 @@
                     "pattern": "^[0-9]+(ns|us|ms|s|m|h)$",
                     "description": "Cap the time span of one query-log read. Use 1m through 168h. The default is 24h."
                   },
-                  "query_log_retention": {
-                    "type": "string",
-                    "pattern": "^[0-9]+(ns|us|ms|s|m|h)$",
-                    "description": "Operator-confirmed query-log retention. Use 1h through 2160h. The default is 2160h."
-                  },
                   "query_log_reason": {
                     "type": "string",
                     "enum": ["NotFilteredNotFound", "NotFilteredWhiteList", "NotFilteredError", "FilteredBlackList", "FilteredSafeBrowsing", "FilteredParental", "FilteredInvalid", "FilteredSafeSearch", "FilteredBlockedService", "Rewrite", "RewriteEtcHosts", "RewriteRule"],
