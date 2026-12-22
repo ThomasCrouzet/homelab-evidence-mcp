@@ -225,3 +225,12 @@ func TestWindowKeepsAFractionalStep(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestErrorEnvelopeWithDataIsAnError detects an error response that counts as a
+// read. The API permits data next to an error.
+func TestErrorEnvelopeWithDataIsAnError(t *testing.T) {
+	body := `{"status":"error","errorType":"execution","error":"x","data":{"resultType":"vector","result":[]}}`
+	if _, err := snapshotClient(t, body, emptyRules(), emptyAlerts()).Snapshot(context.Background(), testServiceID, testRef()); err == nil {
+		t.Fatal("an error response is a successful read")
+	}
+}
