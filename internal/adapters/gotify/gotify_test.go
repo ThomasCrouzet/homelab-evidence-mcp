@@ -766,3 +766,18 @@ func TestWindowRetrievedAtFollowsTheResponse(t *testing.T) {
 		t.Fatalf("items %+v", result.Items)
 	}
 }
+
+func TestWindowRepeatedIDReportsOverlap(t *testing.T) {
+	date := testNow.Add(-time.Minute).Format(time.RFC3339Nano)
+	ts := newTestServer(t, func(w http.ResponseWriter, _ *http.Request, _ int) {
+		_, _ = w.Write([]byte(pageJSON(0, "", 200, msgJSON(1, 7, "T", "M", "1", date, ""), msgJSON(1, 7, "T", "M", "1", date, ""))))
+	})
+	client, binding := newTestClient(t, ts, 200)
+	result, err := client.Window(context.Background(), "app", binding, testNow.Add(-time.Hour), testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 1 || !result.Overlap {
+		t.Fatalf("result %+v", result)
+	}
+}

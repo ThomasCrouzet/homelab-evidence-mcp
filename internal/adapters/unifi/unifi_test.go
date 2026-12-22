@@ -133,6 +133,7 @@ func TestUnifiSnapshotUsesHeartbeatAndDropsIdentifiers(t *testing.T) {
 
 func TestUnifiStatesHeartbeatStaleAndUnknown(t *testing.T) {
 	states := fixture(t, "devices-states-11.1.61.json")
+	onlineStats := fixture(t, "stats-11.1.61.json")
 	client, _, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == InfoPath:
@@ -146,7 +147,7 @@ func TestUnifiStatesHeartbeatStaleAndUnknown(t *testing.T) {
 				_, _ = w.Write([]byte(`{"interfaces":{"radios":[]},"lastHeartbeatAt":"2026-12-20T09:00:00.000Z","nextHeartbeatAt":"2026-12-20T09:05:00.000Z"}`))
 				return
 			}
-			_, _ = w.Write([]byte(fixture(t, "stats-11.1.61.json")))
+			_, _ = w.Write([]byte(onlineStats))
 		default:
 			http.NotFound(w, r)
 		}
@@ -181,6 +182,19 @@ func TestUnifiStatesHeartbeatStaleAndUnknown(t *testing.T) {
 	}
 	if result.Items[0].Severity != "info" {
 		t.Fatalf("fresh online severity %q", result.Items[0].Severity)
+	}
+	for name, stats := range map[string]string{
+		"stale":   `{"interfaces":{},"lastHeartbeatAt":"2026-12-20T09:00:00.000Z","nextHeartbeatAt":"2026-12-20T09:05:00.000Z"}`,
+		"unknown": `{"interfaces":{}}`,
+	} {
+		onlineStats = stats
+		online, err := client.Snapshot(context.Background(), "edge", Binding{Site: "example.internal", Devices: devices[:1]}, 200)
+		if err != nil || len(online.Items) != 1 {
+			t.Fatalf("online result %+v, error %v", online, err)
+		}
+		if online.Items[0].Severity != "unknown" || online.Items[0].Attributes["heartbeat_status"] != name {
+			t.Fatalf("online device with a %s heartbeat looks healthy: %+v", name, online.Items[0])
+		}
 	}
 	if result.Items[1].Severity != "error" {
 		t.Fatalf("offline severity %q", result.Items[1].Severity)
@@ -419,6 +433,32 @@ func TestUnifiForbiddenRouteKeepsTheOtherEvidence(t *testing.T) {
 		}
 		if !result.Partial || offline != 2 {
 			t.Errorf("%s: partial=%v, offline devices=%d, want true and 2", route, result.Partial, offline)
+		}
+	}
+}
+
+// A device that an incomplete or partly invalid list does not hold is unknown,
+// not missing.
+func TestUnifiIncompleteListGivesNoMissingItem(t *testing.T) {
+	for name, page := range map[string]string{
+		"invalid record":     `{"count":2,"data":[` + deviceJSON(testDev1, "one.example.invalid", "ONLINE") + `,{"id":"x"}],"limit":200,"offset":0,"totalCount":2}`,
+		"inconsistent count": `{"count":5,"data":[` + deviceJSON(testDev1, "one.example.invalid", "ONLINE") + `],"limit":200,"offset":0,"totalCount":1}`,
+	} {
+		client, _, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == DevicesPath(testSiteID) {
+				_, _ = w.Write([]byte(page))
+				return
+			}
+			if !writeFixtureRoutes(w, r, t) {
+				http.NotFound(w, r)
+			}
+		})
+		result, err := client.Snapshot(context.Background(), "edge", Binding{Site: "example.internal", Devices: []string{"absent.example.invalid"}}, 200)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.MissingExpected || len(result.Items) != 0 || !result.Partial {
+			t.Errorf("%s: result %+v", name, result)
 		}
 	}
 }

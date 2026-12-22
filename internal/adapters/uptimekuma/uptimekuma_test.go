@@ -192,7 +192,8 @@ func TestHeartbeatRouteFailureKeepsStatusPageItemsPartial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !result.Partial || len(result.Items) != 1 || result.Items[0].Severity != evidence.SeverityUnknown {
+	if !result.Partial || len(result.Items) != 1 || result.Items[0].Severity != evidence.SeverityUnknown ||
+		result.Items[0].Attributes["route_failed"] != true {
 		t.Fatalf("result %+v", result)
 	}
 }
@@ -277,5 +278,18 @@ func TestMonitorIdentityStaysCorrect(t *testing.T) {
 	}
 	if result.MissingExpected || !result.Partial || len(result.Items) != 1 || result.Items[0].Attributes["state"] != "ambiguous" {
 		t.Errorf("ambiguous name: %+v", result)
+	}
+}
+
+func TestWindowBoundKeepsTheNewestHeartbeats(t *testing.T) {
+	client, _ := fixtureServer(t, fixture(t, "status-page-2.5.13.json"), fixture(t, "heartbeat-2.5.13.json"))
+	start := time.Date(2026, 10, 20, 8, 5, 0, 0, time.UTC)
+	end := time.Date(2026, 10, 20, 11, 5, 0, 0, time.UTC)
+	result, err := client.Window(context.Background(), "app", Binding{Slug: "public-status", Monitors: []string{"api"}}, start, end, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 1 || !result.Truncated || !result.Items[0].ObservedAt.Equal(time.Date(2026, 10, 20, 10, 5, 0, 0, time.UTC)) {
+		t.Fatalf("result %+v", result)
 	}
 }
