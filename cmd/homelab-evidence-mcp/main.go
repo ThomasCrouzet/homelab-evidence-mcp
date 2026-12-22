@@ -42,6 +42,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	redactTest := fs.Bool("redact-test", false, "evaluate redaction rules against sanitized cases then exit")
 	redactCases := fs.String("redact-cases", "-", "redaction test cases file, or - for standard input")
 	redactRules := fs.String("redact-rules", "", "redaction test rules file (JSON)")
+	listTemplates := fs.Bool("list-templates", false, "list the embedded stack templates and exit")
+	initName := fs.String("init", "", "write the named stack template to --output and exit")
+	outputPath := fs.String("output", "", "output file for --init")
+	force := fs.Bool("force", false, "replace an existing output file with --init")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -52,6 +56,21 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if *showVersion {
 		_, _ = fmt.Fprintln(stdout, version.Version)
 		return 0
+	}
+	if *listTemplates || *initName != "" || *outputPath != "" || *force {
+		return runInit(initArgs{
+			list:        *listTemplates,
+			name:        *initName,
+			output:      *outputPath,
+			force:       *force,
+			validate:    *validateOnly,
+			doctor:      *doctor,
+			jsonOutput:  *jsonOutput,
+			redactTest:  *redactTest,
+			configPath:  *configPath,
+			redactCases: *redactCases,
+			redactRules: *redactRules,
+		}, stdout, stderr)
 	}
 	if *redactTest {
 		if *validateOnly || *doctor || *jsonOutput {
