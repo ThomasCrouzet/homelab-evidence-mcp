@@ -69,7 +69,7 @@ var kubernetesNamespaceRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9
 
 // kubernetesNameRe matches a DNS subdomain, which is the name of a workload
 // object. A Deployment name can hold dots and up to 253 characters.
-var kubernetesNameRe = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`)
+var kubernetesNameRe = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?([.][a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`)
 
 // kubernetesWorkloadKinds are the kinds that can hold a pod of the service.
 var kubernetesWorkloadKinds = map[string]string{

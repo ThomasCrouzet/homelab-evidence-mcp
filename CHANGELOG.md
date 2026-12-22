@@ -11,9 +11,9 @@ This file records project changes. Its format uses
 - Add `--init <template> --output <path>` and `--list-templates`. They write a
   validated starting configuration for a container, metrics, or Proxmox stack,
   with no network request. An existing file stays unchanged without `--force`,
-  and an interrupted write leaves no partial file at the output path. On Windows,
-  the new file gives access to the current user only. See
-  `docs/configuration-templates.md`.
+  and an interrupted write leaves no partial file at the output path on a file
+  system with hard links. On Windows, the new file gives access to the current
+  user only. See `docs/configuration-templates.md`.
 - Refuse a credential that is a template placeholder: `REPLACE_ME`,
   `REPLACE-ME`, or the name of a template credential variable, with or without
   angle brackets. The error does not print the value.

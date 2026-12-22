@@ -163,6 +163,8 @@ func TestKubernetesBindingRefusesBadWorkloadNames(t *testing.T) {
 		"pod kind":     `{source: cluster, namespaces: [media], workloads: ['Pod/media-api-1']}`,
 		"bad name":     `{source: cluster, namespaces: [media], workloads: ['Deployment/Media.API']}`,
 		"empty name":   `{source: cluster, namespaces: [media], workloads: ['Deployment/']}`,
+		"empty label":  `{source: cluster, namespaces: [media], workloads: ['Deployment/app..api']}`,
+		"bad label":    `{source: cluster, namespaces: [media], workloads: ['Deployment/app.-x']}`,
 		"too many":     `{source: cluster, namespaces: [media], workloads: [` + strings.Join(many, ", ") + `]}`,
 		"duplicate":    `{source: cluster, namespaces: [media], workloads: ['Deployment/media', 'Deployment/media']}`,
 		"control":      "{source: cluster, namespaces: [media], workloads: ['Deployment/me\\tdia']}",

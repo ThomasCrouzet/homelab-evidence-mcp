@@ -507,7 +507,7 @@
                     "type": "array",
                     "maxItems": 16,
                     "uniqueItems": true,
-                    "items": { "type": "string", "maxLength": 262, "pattern": "^(Deployment|ReplicaSet|StatefulSet|DaemonSet|Job|CronJob)/[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" },
+                    "items": { "type": "string", "maxLength": 265, "pattern": "^(Deployment|ReplicaSet|StatefulSet|DaemonSet|Job|CronJob)/[a-z0-9]([-a-z0-9]*[a-z0-9])?([.][a-z0-9]([-a-z0-9]*[a-z0-9])?)*$" },
                     "description": "Names the workload objects of the service as Kind/name. The name is a DNS subdomain. An event of a named object is evidence without the get permission on ReplicaSets. An event of another top workload of a known kind does not make the read incomplete."
                   },
                   "page_limit": { "type": "integer", "minimum": 1, "maximum": 500 },

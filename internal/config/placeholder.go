@@ -45,10 +45,10 @@ func isTemplatePlaceholder(value string) bool {
 }
 
 // stripAuthSchemePrefix removes one leading Bearer or Basic scheme and the
-// space after it.
+// space or tab after it.
 func stripAuthSchemePrefix(value string) string {
 	for _, prefix := range authSchemePrefixes {
-		if len(value) > len(prefix) && strings.EqualFold(value[:len(prefix)], prefix) && value[len(prefix)] == ' ' {
+		if len(value) > len(prefix) && strings.EqualFold(value[:len(prefix)], prefix) && (value[len(prefix)] == ' ' || value[len(prefix)] == '\t') {
 			return strings.TrimSpace(value[len(prefix)+1:])
 		}
 	}

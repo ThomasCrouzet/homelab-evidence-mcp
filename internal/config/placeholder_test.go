@@ -16,7 +16,7 @@ func TestSourceAuth_RejectsTemplatePlaceholder(t *testing.T) {
 	placeholders := []string{
 		"REPLACE_ME", "replace-me", "Replace-Me", "REPLACE-ME",
 		"LOKI_TOKEN", "<LOKI_TOKEN>", "Bearer LOKI_TOKEN", "Bearer <LOKI_TOKEN>",
-		"basic PROXMOX_TOKEN_SECRET",
+		"basic PROXMOX_TOKEN_SECRET", "Bearer\tLOKI_TOKEN",
 	}
 	tests := []struct {
 		name, block, field string

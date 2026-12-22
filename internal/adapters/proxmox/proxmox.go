@@ -803,7 +803,7 @@ func (c *Client) Tasks(ctx context.Context, serviceID string, opts Options, star
 				row:         row,
 				observed:    observed,
 				retrievedAt: retrievedAt,
-				beforeStart: observed.Before(windowStart),
+				beforeStart: observed.Before(start),
 			})
 		}
 	}

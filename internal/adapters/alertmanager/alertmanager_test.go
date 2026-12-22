@@ -701,3 +701,49 @@ func TestPendingSilenceAfterTheWindowStaysOut(t *testing.T) {
 		t.Fatalf("items = %d, want no item for a silence that starts after the window", len(res.Items))
 	}
 }
+
+// TestSelectionKeepsTheFiringAlertOverALaterPastEndsAtAlert proves the class
+// order of the alerts. The alert whose endsAt has passed is
+// newer, so a cut that uses only the source time keeps the wrong one.
+func TestSelectionKeepsTheFiringAlertOverALaterPastEndsAtAlert(t *testing.T) {
+	alerts := `[` +
+		`{"labels":{"alertname":"Firing"},"startsAt":"2026-12-22T06:00:00Z","endsAt":"0001-01-01T00:00:00Z","fingerprint":"0d00000000000001"},` +
+		`{"labels":{"alertname":"PastEnds"},"startsAt":"2026-12-22T09:00:00Z","endsAt":"2026-12-22T09:30:00Z","fingerprint":"0d00000000000002"}]`
+	cli := setup(t, routes(statusBody, alerts, `[]`))
+	res, err := cli.Snapshot(context.Background(), "svc", Filters{}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 1 {
+		t.Fatalf("items = %d, want 1", len(res.Items))
+	}
+	if got := res.Items[0].Attributes["alertname"]; got != "Firing" {
+		t.Fatalf("kept %v, want the alert that still fires", got)
+	}
+}
+
+// TestTimelineStaysOldestFirstAtTheCut proves the timeline order after
+// the cut. The active alert is newer than the active silence, so a
+// selection that is not re-sorted returns newest first.
+func TestTimelineStaysOldestFirstAtTheCut(t *testing.T) {
+	alerts := `[{"labels":{"alertname":"Firing"},"startsAt":"2026-12-22T10:00:00Z",` +
+		`"endsAt":"0001-01-01T00:00:00Z","fingerprint":"0e00000000000001"}]`
+	silences := `[{"id":"88888888-8888-4888-8888-888888888888","status":{"state":"active"},` +
+		`"startsAt":"2026-12-22T07:00:00Z","endsAt":"2026-12-22T15:00:00Z",` +
+		`"matchers":[{"name":"alertname","value":"SilenceInWindow"}]}]`
+	cli := setup(t, routes(statusBody, alerts, silences))
+	res, err := cli.Snapshot(context.Background(), "svc", Filters{}, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 2 {
+		t.Fatalf("items = %d, want 2", len(res.Items))
+	}
+	if !res.Items[0].ObservedAt.Before(res.Items[1].ObservedAt) {
+		t.Fatalf("timeline order is %s then %s, want oldest first",
+			res.Items[0].ObservedAt, res.Items[1].ObservedAt)
+	}
+	if got := res.Items[0].Attributes["alertname"]; got != "SilenceInWindow" {
+		t.Fatalf("the oldest item is %v, want the silence", got)
+	}
+}

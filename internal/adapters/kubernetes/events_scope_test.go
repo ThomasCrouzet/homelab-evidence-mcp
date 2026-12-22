@@ -376,3 +376,48 @@ func TestWindowKeepsAWorkloadUncertainWhenTheBoundStopsTheReads(t *testing.T) {
 			len(res.Items), res.Unattributed, res.OtherObjects)
 	}
 }
+
+// TestWindowAfterAForbiddenReplicaSetGet detects a complete read when the
+// workload list misses the Deployment of a selected pod, and a partial read
+// when the list names each one.
+func TestWindowAfterAForbiddenReplicaSetGet(t *testing.T) {
+	cases := map[string]struct {
+		workloads           []string
+		replicaSets         []string
+		unattributed, other int
+	}{
+		"the list names the owner":            {[]string{"Deployment/media-api"}, []string{"media-api-6b4d9c2f7"}, 0, 1},
+		"the list misses the owner":           {[]string{"Deployment/media-web"}, []string{"media-api-6b4d9c2f7"}, 1, 0},
+		"the list misses a second owner":      {[]string{"Deployment/media-api"}, []string{"media-api-6b4d9c2f7", "media-job-5c8f7b9d4"}, 1, 0},
+		"a longer name is not the owner":      {[]string{"Deployment/media-api"}, []string{"media-api-worker-5c8f7b9d4"}, 1, 0},
+		"the kind of the named object counts": {[]string{"StatefulSet/media-api"}, []string{"media-api-6b4d9c2f7"}, 1, 0},
+	}
+	for name, test := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := serve(t, func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/pods"):
+					var pods []string
+					for _, set := range test.replicaSets {
+						pods = append(pods, podOwnedBy(set+"-t8v3k", "ReplicaSet", set))
+					}
+					_, _ = w.Write([]byte(podList("", pods...)))
+				case strings.HasSuffix(r.URL.Path, "/events"):
+					_, _ = w.Write([]byte(eventList("", eventFor("other", "Deployment", "media-other"))))
+				default:
+					status(w, http.StatusForbidden)
+				}
+			})
+			binding := scopeBinding()
+			binding.Workloads = test.workloads
+			res, err := f.client.Window(context.Background(), "svc", binding, readTime.Add(-time.Hour), readTime)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Unattributed != test.unattributed || res.OtherObjects != test.other || res.ReplicaSetForbidden != 1 {
+				t.Fatalf("unattributed = %d other = %d forbidden = %d, want %d, %d, and 1",
+					res.Unattributed, res.OtherObjects, res.ReplicaSetForbidden, test.unattributed, test.other)
+			}
+		})
+	}
+}

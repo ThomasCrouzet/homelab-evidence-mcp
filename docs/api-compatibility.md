@@ -607,8 +607,11 @@ logbook entries from Home Assistant Core 2026.12.3. It has this behavior:
 - One history request carries at most 8 entities in `filter_entity_id`, so a
   full binding of 64 entities with history and logbook on sends 8 history
   requests and 64 logbook requests, 72 in total. The default source limit is
-  100 requests each minute, so the read fits it. `--validate` has no warning
-  mechanism, so this size is documented here and not reported at validation.
+  100 requests each minute, so the read fits it when no history group is above
+  the byte limit. Groups that split need more requests: a full binding stops at
+  the limit when more than 28 extra history requests are necessary. The read is
+  then partial, or it fails when no entity gave a result. Use a shorter window,
+  fewer entities, or a higher `max_requests_per_minute` for this source.
 - The response bodies stay out of the source response cache.
 - `unavailable` and `unknown` are plain state strings. They give severity
   `error` and `unknown` with the normal item shape.
@@ -668,16 +671,20 @@ Kubernetes v1.36.8. It has this behavior:
   | A workload object that the binding names in `workloads` | The binding | Evidence. Needs no extra permission |
   | A pod outside the selector | The pod list | Not evidence. `identity_unverified`, and the read is incomplete |
   | A ReplicaSet or a Job outside the scope | The pod list and the ReplicaSet read | Not evidence. `identity_unverified`, because it can be a child of a workload of the service with no pod now. The adapter does not read the owner of an unknown ReplicaSet or Job |
-  | A Deployment, StatefulSet, DaemonSet, or CronJob outside the scope, with `workloads` set, and every ReplicaSet read complete | The pod list, the ReplicaSet read, and `workloads` | Not evidence. Another workload, and the read stays complete |
-  | The same kinds without `workloads`, or after a ReplicaSet read that failed with a code other than 403 or a stop at the bound of 8 | The pod list and the ReplicaSet read | Not evidence. `identity_unverified`, because the scope can miss a workload of the service |
+  | A Deployment, StatefulSet, DaemonSet, or CronJob outside the scope, with `workloads` set, and the owner of each ReplicaSet of the pods known | The pod list, the ReplicaSet read, and `workloads` | Not evidence. Another workload, and the read stays complete |
+  | The same kinds without `workloads`, or with `workloads` and a ReplicaSet of the pods with an unknown owner | The pod list and the ReplicaSet read | Not evidence. `identity_unverified`, because the scope can miss a workload of the service |
   | A kind outside the known workload set, for example a Service, a HorizontalPodAutoscaler, a PersistentVolumeClaim, a PodDisruptionBudget, or a custom controller | The event record | Not evidence. `identity_unverified`, because such an object can concern the service |
   | A Node | The event record | Not evidence. A node holds no pod of the service, and the read stays complete |
-  | A Deployment whose ReplicaSet read returned HTTP 403 | HTTP 403 | Keeps the scope of the pods. `identity_unverified` and a sentence that names the missing permission |
+  | A Deployment that `workloads` does not name, after a ReplicaSet read with HTTP 403, when `workloads` is absent or does not name the owner of a ReplicaSet of the pods | HTTP 403 | Keeps the scope of the pods. `identity_unverified` and a sentence that names the missing permission |
 
   The adapter reads at most 8 ReplicaSets for one read. These reads have a
   separate bound, so they cannot stop a page walk. A read that stops at this
   bound or that fails with a code other than 403 keeps a workload event
-  unverified, because the scope can miss a workload of the service.
+  unverified, because the scope can miss a workload of the service. After HTTP
+  403, `workloads` names the owner of a ReplicaSet when it holds
+  `Deployment/<name>` and the ReplicaSet is `<name>-<hash>`, which is the name
+  that the Deployment controller gives. A list that misses the Deployment of a
+  selected pod therefore gives `identity_unverified`, not a complete read.
 
 <!-- markdownlint-enable MD013 -->
 

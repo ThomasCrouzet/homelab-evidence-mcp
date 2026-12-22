@@ -208,3 +208,56 @@ func TestWriteLimitHelperProcess(t *testing.T) {
 		t.Fatalf("error %q does not name the write", err)
 	}
 }
+
+// TestWriteExclusiveFallbackRemovesAPartialFile proves that a failed write of
+// the exclusive create leaves no file. The link function sets the file size
+// limit in the child, so the temporary file is complete and the fallback fails.
+func TestWriteExclusiveFallbackRemovesAPartialFile(t *testing.T) {
+	const variable = "HEM_FALLBACK_LIMIT_PATH"
+	template, ok := Lookup("containers")
+	if !ok {
+		t.Fatal("containers template is absent")
+	}
+	if path := os.Getenv(variable); path != "" {
+		limited := func(old, new string) error {
+			if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: 512, Max: 512}); err != nil {
+				t.Fatal(err)
+			}
+			return &os.LinkError{Op: "link", Old: old, New: new, Err: syscall.EPERM}
+		}
+		err := writeExclusiveWith(template, path, limited, os.Remove)
+		if err == nil || !strings.Contains(err.Error(), "write output file") {
+			t.Fatalf("error=%v, want a failed write", err)
+		}
+		return
+	}
+	dir := t.TempDir()
+	command := exec.Command(os.Args[0], "-test.run=^TestWriteExclusiveFallbackRemovesAPartialFile$", "-test.count=1")
+	command.Env = append(os.Environ(), variable+"="+filepath.Join(dir, "config.yaml"))
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("child: %v\n%s", err, output)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatalf("the failed fallback left entries %v, error=%v", entries, err)
+	}
+}
+
+// TestWriteExclusiveReportsAnotherLinkError proves that only a file system
+// without hard links gets the fallback.
+func TestWriteExclusiveReportsAnotherLinkError(t *testing.T) {
+	template, ok := Lookup("containers")
+	if !ok {
+		t.Fatal("containers template is absent")
+	}
+	dir := t.TempDir()
+	denied := func(old, new string) error {
+		return &os.LinkError{Op: "link", Old: old, New: new, Err: syscall.EACCES}
+	}
+	err := writeExclusiveWith(template, filepath.Join(dir, "config.yaml"), denied, os.Remove)
+	if err == nil || !strings.Contains(err.Error(), "publish output file") {
+		t.Fatalf("error=%v, want a failed publish", err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatalf("the failed publish left entries %v, error=%v", entries, err)
+	}
+}

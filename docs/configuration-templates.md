@@ -57,7 +57,8 @@ directory and syncs it, then makes a hard link from the temporary file to the
 output path. The link fails if the output path exists, so a target that
 appears during the write is not replaced. An interrupted write leaves no
 partial file at the output path. The command removes the temporary file after
-a failure and after a success.
+a failure and after a success. On a file system without hard links, an
+interrupted write can leave a partial file at the output path.
 If the removal fails after a success, the command still succeeds, because the
 output file is complete. The leftover file keeps mode `0600` and the name
 `.homelab-evidence-mcp-*.tmp`. On a file system without hard links, the

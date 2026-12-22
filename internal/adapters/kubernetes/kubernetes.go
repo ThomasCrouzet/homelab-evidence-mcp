@@ -726,8 +726,8 @@ type eventScope struct {
 	// statedWorkloads reports that the binding names the workload objects of
 	// the service.
 	statedWorkloads bool
-	// resolutionIncomplete reports that the adapter did not read every
-	// ReplicaSet of a selected pod. The scope can then miss a workload.
+	// resolutionIncomplete reports that the owner of a ReplicaSet of a selected
+	// pod is unknown. The scope can then miss a workload.
 	resolutionIncomplete bool
 }
 
@@ -750,6 +750,15 @@ func (s *eventScope) classify(kind, name string) eventVerdict {
 		return eventUncertain
 	}
 	return eventOfOtherObject
+}
+
+// namesOwnerOf reports that the scope holds the Deployment of a ReplicaSet. The
+// Deployment controller names a ReplicaSet with the name of the Deployment, a
+// hyphen, and a hash without a hyphen. A name that the controller had to cut
+// gives no match, so its owner stays unknown.
+func (s *eventScope) namesOwnerOf(replicaSet string) bool {
+	cut := strings.LastIndex(replicaSet, "-")
+	return cut > 0 && cut < len(replicaSet)-1 && s.objects[objectKey{"deployment", replicaSet[:cut]}]
 }
 
 // parseWorkload reads one "Kind/name" entry of the binding.
@@ -812,7 +821,8 @@ func (c *Client) selectedObjects(ctx context.Context, namespace string, binding 
 // replicaSetOwners reads each ReplicaSet that directly owns a selected pod, by
 // name, and adds its owners. The count of these reads has a fixed bound. HTTP
 // 403 stops the resolution and keeps the scope of the pods. The second value
-// counts the ReplicaSets that the adapter did not read.
+// counts the ReplicaSets with an unknown owner. After HTTP 403, a ReplicaSet of
+// a Deployment that the binding names does not count.
 func (c *Client) replicaSetOwners(ctx context.Context, namespace string, names []string, budget *requestBudget, scope *eventScope) (forbidden, unread int) {
 	sort.Strings(names)
 	unique := names[:0]
@@ -834,6 +844,11 @@ func (c *Client) replicaSetOwners(ctx context.Context, namespace string, names [
 		if err != nil {
 			var se *httpStatusError
 			if errors.As(err, &se) && se.code == http.StatusForbidden {
+				for _, rest := range unique[index:] {
+					if !scope.namesOwnerOf(rest) {
+						unread++
+					}
+				}
 				return 1, unread
 			}
 			unread++

@@ -584,3 +584,30 @@ func TestTaskEndBeforeStartKeepsTheFinalState(t *testing.T) {
 		t.Fatal("an ended task is marked current")
 	}
 }
+
+// TestTaskRetentionDoesNotMoveTheWindowStart detects a task of the requested
+// window with the attribute of an earlier task. The retention is shorter than
+// the window, and the task runs across the retention cutoff.
+func TestTaskRetentionDoesNotMoveTheWindowStart(t *testing.T) {
+	end := readTime
+	start := end.Add(-10 * time.Hour)
+	body := `{"data":[` +
+		taskRowAt("UPID:example-a:01:01:01:vzdump:101:root@pam:", start.Add(-time.Hour), time.Time{}, "RUNNING") + `,` +
+		taskRowAt("UPID:example-a:02:02:02:vzdump:101:root@pam:", start.Add(time.Hour), time.Time{}, "RUNNING") +
+		`]}`
+	cli, _ := setup(t, map[string]string{"/nodes/example-a/tasks": body})
+	opts := baseOptions()
+	opts.TaskRetention = 5 * time.Hour
+	res, err := cli.Tasks(context.Background(), "cluster", opts, start, end)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 2 {
+		t.Fatalf("items = %d, want 2", len(res.Items))
+	}
+	for index, want := range []bool{true, false} {
+		if _, got := res.Items[index].Attributes["started_before_window"]; got != want {
+			t.Fatalf("item %d: started_before_window present = %t, want %t", index, got, want)
+		}
+	}
+}
