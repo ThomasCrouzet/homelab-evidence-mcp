@@ -231,6 +231,10 @@ func (c *Client) item(sample rawSample, serviceID string, retrievedAt time.Time)
 		// complete tool response unencodable, so the text carries it.
 		attributes["value"] = sample.Value
 	}
+	if sample.DroppedLabels > 0 {
+		// Two series can look equal without the dropped labels.
+		attributes["labels_dropped"] = sample.DroppedLabels
+	}
 	return evidence.Item{
 		ID:                evidence.NewOpaqueID("ev"),
 		ServiceID:         serviceID,

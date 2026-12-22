@@ -53,15 +53,17 @@ type labelPair struct {
 
 // rawSample is one sample line of an accepted family, before redaction.
 type rawSample struct {
-	Name      string
-	Family    string
-	Type      string
-	Labels    []labelPair
-	Value     float64
-	ValueText string
-	Time      time.Time
-	HasTime   bool
-	Line      int
+	Name   string
+	Family string
+	Type   string
+	Labels []labelPair
+	// DroppedLabels counts the labels that the allowlist removed.
+	DroppedLabels int
+	Value         float64
+	ValueText     string
+	Time          time.Time
+	HasTime       bool
+	Line          int
 }
 
 // parseStats states what one body gave and what it lost.
@@ -95,6 +97,7 @@ func parseBody(body []byte, opts parseOptions) (parseStats, error) {
 		if opts.Format == FormatOpenMetrics100 && !opts.BodyTruncated {
 			return stats, errors.New("the OpenMetrics body has no # EOF line")
 		}
+		stats.Truncated = opts.BodyTruncated
 		return stats, nil
 	}
 	if !opts.BodyTruncated && body[len(body)-1] != '\n' {
@@ -197,7 +200,8 @@ func parseBody(body []byte, opts parseOptions) (parseStats, error) {
 			continue
 		}
 		series[key] = struct{}{}
-		sample.Labels = filterLabels(sample.Labels, opts.Labels)
+		kept := filterLabels(sample.Labels, opts.Labels)
+		sample.Labels, sample.DroppedLabels = kept, len(sample.Labels)-len(kept)
 		stats.Selected++
 		if opts.Limit > 0 && len(stats.Samples) >= opts.Limit {
 			stats.Omitted++
@@ -400,7 +404,8 @@ func parseTimestamp(text, format string) (time.Time, error) {
 		if whole < -62135596800 || whole > 253402300799 {
 			return time.Time{}, fmt.Errorf("the timestamp %q is out of range", text)
 		}
-		observed = time.Unix(int64(whole), int64(fraction*1e9)).UTC()
+		// A float holds a current epoch time to less than one microsecond.
+		observed = time.Unix(int64(whole), int64(math.Round(fraction*1e6))*1000).UTC()
 	} else {
 		millis, err := strconv.ParseInt(text, 10, 64)
 		if err != nil {

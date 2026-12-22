@@ -120,3 +120,39 @@ func TestParseRejectsHostileLabelSets(t *testing.T) {
 		}
 	}
 }
+
+// TestReadCountsDroppedLabels detects two series that look like one series with
+// two values, because the allowlist removed the label that separates them.
+func TestReadCountsDroppedLabels(t *testing.T) {
+	http, engine := serve(t, "text/plain; version=0.0.4", "# TYPE api gauge\napi{job=\"a\",user=\"x\"} 1\napi{job=\"a\",user=\"y\"} 2\n")
+	result, err := newClient(http, engine).Read(context.Background(), Request{ServiceID: "app", Families: []string{"api"}, Labels: []string{"job"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 2 {
+		t.Fatalf("items %+v", result.Items)
+	}
+	for _, item := range result.Items {
+		if item.Attributes["labels_dropped"] != 1 {
+			t.Errorf("attributes %+v do not state the dropped label", item.Attributes)
+		}
+	}
+}
+
+// TestParseCutBodyWithoutBytesIsTruncated detects a body above the limit that
+// looks like an empty scrape. A gzip body above the limit gives no bytes.
+func TestParseCutBodyWithoutBytesIsTruncated(t *testing.T) {
+	stats, err := parseBody(nil, parseOptions{Format: FormatText004, BodyTruncated: true})
+	if err != nil || !stats.Truncated {
+		t.Fatalf("truncated=%t err=%v", stats.Truncated, err)
+	}
+}
+
+// TestParseOpenMetricsTimestampKeepsItsDecimals detects a source time that the
+// float conversion moves.
+func TestParseOpenMetricsTimestampKeepsItsDecimals(t *testing.T) {
+	at, err := parseTimestamp("1700000000.123", FormatOpenMetrics100)
+	if err != nil || at.Nanosecond() != 123000000 {
+		t.Fatalf("time %s err %v", at.Format(time.RFC3339Nano), err)
+	}
+}

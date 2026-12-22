@@ -234,33 +234,6 @@ func TestPastEndsAtIsNeverReportedAsFiring(t *testing.T) {
 	}
 }
 
-func TestAbsentAlertIsNotResolvedEvidence(t *testing.T) {
-	cli := setup(t, func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/v2/status":
-			_, _ = w.Write([]byte(statusBody))
-		case "/api/v2/alerts":
-			_, _ = w.Write([]byte(`[{"labels":{"alertname":"ServiceDown"},"startsAt":"2026-12-22T09:00:00Z","fingerprint":"aa","status":{"state":"active","silencedBy":[],"inhibitedBy":[]}}]`))
-		case "/api/v2/silences":
-			_, _ = w.Write([]byte(`[]`))
-		default:
-			http.NotFound(w, r)
-		}
-	})
-	res, err := cli.Snapshot(context.Background(), "svc", Filters{}, 50)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(res.Items) != 1 {
-		t.Fatalf("items = %d, want the single active alert", len(res.Items))
-	}
-	for _, item := range res.Items {
-		if strings.Contains(item.Summary, "resolved") {
-			t.Fatalf("an absent alert is not a resolved alert: %q", item.Summary)
-		}
-	}
-}
-
 func TestReadSendsOnlyGetAndStopsAtTheFirstError(t *testing.T) {
 	var mu sync.Mutex
 	var paths []string

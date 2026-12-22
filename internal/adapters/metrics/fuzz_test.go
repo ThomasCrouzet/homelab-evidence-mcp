@@ -3,6 +3,7 @@ package metrics
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // fuzzAllowlist gives the families and the labels of the fuzz reads.
@@ -81,9 +82,15 @@ func checkParsed(t *testing.T, body, format string) {
 		if sample.Name == "" {
 			t.Fatal("a sample has no name")
 		}
+		if year := sample.Time.Year(); year < 1 || year > 9999 {
+			t.Fatalf("the sample time %s is not encodable", sample.Time)
+		}
 		for _, pair := range sample.Labels {
 			if pair.Name != "code" {
 				t.Fatalf("label %q is outside the allowlist", pair.Name)
+			}
+			if !utf8.ValidString(pair.Value) {
+				t.Fatalf("label value %q is not valid UTF-8", pair.Value)
 			}
 		}
 	}
