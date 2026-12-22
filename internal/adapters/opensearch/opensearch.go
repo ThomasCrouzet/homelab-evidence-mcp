@@ -480,7 +480,8 @@ func (c *Client) Window(ctx context.Context, opts Options) (Result, error) {
 			result.Discarded++
 			continue
 		}
-		if at.Before(start) || at.After(end) {
+		// The index compares milliseconds, and _source can hold a finer time.
+		if indexed := at.Truncate(time.Millisecond); indexed.Before(start) || indexed.After(end) {
 			// The server applies the same window, so this time is misread. An
 			// epoch in seconds is one example.
 			result.Partial = true

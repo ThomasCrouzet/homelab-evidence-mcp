@@ -454,3 +454,18 @@ func TestHealthRequestTimeoutGivesNoState(t *testing.T) {
 		t.Fatalf("result %+v, error %v", result, err)
 	}
 }
+
+// A date field has a millisecond resolution, but _source keeps the text of the
+// client. A record in the last millisecond of the window stays.
+func TestSearchKeepsARecordOfTheLastMillisecond(t *testing.T) {
+	server := &testServer{bodies: map[string]string{"/app-logs/_search": searchFixture(`{"_source":{"t":"2026-12-21T11:00:00.000456Z","m":"disk failed"}}`, 1)}}
+	end := time.Date(2026, 12, 21, 11, 0, 0, 0, time.UTC)
+	binding := Binding{Indices: []string{"app-logs"}, Query: "a", TimeField: "t", MessageField: "m", Fields: []string{"t", "m"}}
+	result, err := newTestClient(t, server).Window(context.Background(), Options{Binding: binding, Start: end.Add(-time.Hour), End: end})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 1 || result.Partial {
+		t.Fatalf("the record of the last millisecond is lost: %+v", result)
+	}
+}
