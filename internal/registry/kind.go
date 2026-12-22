@@ -47,6 +47,9 @@ type Window struct {
 	LogLimit int
 	Text     string
 	Regex    string
+	// FailedOnly asks for failed jobs only. The failed_crons tool sets it for
+	// one service.
+	FailedOnly bool
 }
 
 // Host gives a kind the runtime that it needs. The MCP server implements it.

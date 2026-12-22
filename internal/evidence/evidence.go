@@ -18,6 +18,10 @@ const (
 	KindNotification  Kind = "notification"
 	// KindAlertState is the state of an alert or a silence.
 	KindAlertState Kind = "alert_state"
+	// KindEvent is one dated record of an occurrence, such as a task or a change.
+	KindEvent Kind = "event"
+	// KindResourceState is the current state of one infrastructure object.
+	KindResourceState Kind = "resource_state"
 )
 
 // Severity is a closed vocabulary without causal interpretation.

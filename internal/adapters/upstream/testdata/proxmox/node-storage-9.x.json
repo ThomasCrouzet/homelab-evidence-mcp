@@ -1,0 +1,28 @@
+{
+  "data": [
+    {
+      "storage": "local",
+      "type": "dir",
+      "active": 1,
+      "enabled": 1,
+      "shared": 0,
+      "content": "iso,vztmpl,backup",
+      "used": 10737418240,
+      "total": 107374182400,
+      "avail": 96636764160,
+      "used_fraction": 0.1
+    },
+    {
+      "storage": "coldstore",
+      "type": "nfs",
+      "active": 0,
+      "enabled": 1,
+      "shared": 1,
+      "content": "backup",
+      "used": 53687091200,
+      "total": 536870912000,
+      "avail": 483183820800,
+      "used_fraction": 0.1
+    }
+  ]
+}

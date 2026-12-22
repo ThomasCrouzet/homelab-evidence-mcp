@@ -125,7 +125,9 @@ func (c *Client) Read(ctx context.Context, req Request) (Result, error) {
 		return result, err
 	}
 	result.Format = format
-	retrievedAt := httpx.CollectionTime(resp, c.now())
+	// A cache hit keeps the collection time. The read time is now.
+	retrievedAt := c.now()
+	collectedAt := httpx.CollectionTime(resp, retrievedAt)
 	limit := req.Limit
 	if c.MaxSamples > 0 && (limit <= 0 || c.MaxSamples < limit) {
 		limit = c.MaxSamples
@@ -155,7 +157,7 @@ func (c *Client) Read(ctx context.Context, req Request) (Result, error) {
 	result.Truncated = stats.Truncated
 	items := make([]evidence.Item, 0, len(stats.Samples))
 	for _, sample := range stats.Samples {
-		items = append(items, c.item(sample, req.ServiceID, retrievedAt))
+		items = append(items, c.item(sample, req.ServiceID, collectedAt, retrievedAt))
 	}
 	result.Items = items
 	return result, nil
@@ -190,7 +192,7 @@ func contentFormat(header string) (string, error) {
 }
 
 // item builds one evidence item from one sample.
-func (c *Client) item(sample rawSample, serviceID string, retrievedAt time.Time) evidence.Item {
+func (c *Client) item(sample rawSample, serviceID string, collectedAt, retrievedAt time.Time) evidence.Item {
 	valueText := formatValue(sample.Value)
 	cleanLabels := make(map[string]string, len(sample.Labels))
 	pairs := make([]string, 0, len(sample.Labels))
@@ -213,7 +215,7 @@ func (c *Client) item(sample rawSample, serviceID string, retrievedAt time.Time)
 	sourceID, count, cut := redaction.ApplyAndTruncate(c.Redact, selector, maxSourceIDRunes)
 	redactions += count
 	truncated = truncated || cut
-	observed := retrievedAt
+	observed := collectedAt
 	if sample.HasTime {
 		observed = sample.Time
 	}

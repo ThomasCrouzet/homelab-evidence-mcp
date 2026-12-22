@@ -8,7 +8,8 @@ This example has this topology:
 
 - The MCP client host runs `homelab-evidence-mcp` as a stdio process.
 - The monitoring host gives access to Gatus, Loki, Healthchecks, Beszel, ntfy,
-  Prometheus, Alertmanager, and the metrics endpoints.
+  Prometheus, Alertmanager, the metrics endpoints, the Kubernetes API, Proxmox
+  VE, and Proxmox Backup Server.
 - Each Docker host gives access through a read-limited socket proxy.
 
 ## Pilot services
@@ -70,6 +71,23 @@ sources:
   alertmanager:
     kind: alertmanager
     base_url: https://alertmanager.example.internal
+  kubernetes:
+    kind: kubernetes
+    base_url: https://kubernetes.example.internal:6443
+  proxmox:
+    kind: proxmox
+    base_url: https://pve.example.internal:8006/api2/json
+    auth:
+      scheme: pve_api_token
+      token_id: monitoring@pve!readonly
+      secret_env: PROXMOX_TOKEN_SECRET
+  proxmox-backup:
+    kind: proxmox_backup
+    base_url: https://pbs.example.internal:8007/api2/json
+    auth:
+      scheme: pbs_api_token
+      token_id: backup-reader@pbs!evidence
+      secret_env: PBS_API_TOKEN_SECRET
 services:
   - id: media
     display_name: Media
@@ -84,6 +102,20 @@ services:
         source: alertmanager
         alert_filter: ['alertname="ServiceDown"']
         silence_filter: ['alertname="ServiceDown"']
+      kubernetes:
+        source: kubernetes
+        namespaces: [media]
+        label_selector: app=media
+        page_limit: 200
+        restart_warning: 5
+        include_message: false
+        event_retention: 1h
+      proxmox:
+        source: proxmox
+        nodes: [example-a]
+        guests: [101]
+        storages: [local]
+      proxmox_backup: { source: proxmox-backup, datastore: store-a }
 ```
 
 On Unix, store the configuration file in a directory that is not in the

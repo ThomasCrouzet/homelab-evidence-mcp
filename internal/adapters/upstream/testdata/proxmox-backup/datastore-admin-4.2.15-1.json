@@ -1,0 +1,17 @@
+{
+  "data": [
+    {
+      "store": "store-a",
+      "comment": "fixture comment",
+      "mount-status": "nonremovable",
+      "backend-type": "filesystem"
+    },
+    {
+      "store": "store-other",
+      "comment": null,
+      "mount-status": "nonremovable",
+      "maintenance": "type=read-only,message=fixture maintenance text",
+      "backend-type": "s3"
+    }
+  ]
+}

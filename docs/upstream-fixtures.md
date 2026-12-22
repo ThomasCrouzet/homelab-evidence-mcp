@@ -100,6 +100,36 @@ release that the live check used.
   Access path: `GET /metrics` on one fixed URL for each source, with an optional
   token
   Gap: no live exporter check and no token-scope check
+- **Kubernetes**:
+  Compatibility: unverified
+  Upstream version: Kubernetes v1.36.8 (core v1)
+  Evidence: documented replay of the pod and event lists under
+  `internal/adapters/upstream/testdata/kubernetes/`, with synthetic coverage of
+  an absent deleted pod, a series count, and hostile text
+  Access path: `GET /api/v1/namespaces/{namespace}/pods` and
+  `GET /api/v1/namespaces/{namespace}/events` for each allowlisted namespace
+  Gap: no live RBAC scope check. A deleted pod is absent from a list and the
+  corpus does not prove its deletion
+- **Proxmox**:
+  Compatibility: unverified
+  Upstream version: Proxmox VE 9.x (API viewer)
+  Evidence: documented replay of the four files under
+  `internal/adapters/upstream/testdata/proxmox/`
+  Access path: `GET /cluster/resources`, `GET /nodes/{node}/status`,
+  `GET /nodes/{node}/storage`, and `GET /nodes/{node}/tasks`
+  Gap: no live node, token ACL, or task retention check. The API document does
+  not state its own exact version string
+- **ProxmoxBackup**:
+  Compatibility: unverified
+  Upstream version: Proxmox Backup Server 4.2.15-1
+  Evidence: documented replay of the six route and task fixture files under
+  `internal/adapters/upstream/testdata/proxmox-backup/`, with synthetic coverage
+  of an empty task list and a stale backup task
+  Access path: `GET /status/datastore-usage`, `GET /admin/datastore`, and
+  `GET /nodes/{node}/tasks` with `pbs_api_token`
+  Gap: no live check. `GET /version` is documented but the adapter does not call
+  it. The task ACL needs `Sys.Audit` on `/system/tasks` to see tasks of other
+  users. The adapter never calls `stop_task`.
 
 ## Read-only scopes
 
@@ -124,6 +154,19 @@ the upstream scope:
 - Alertmanager: use a basic authentication user. Alertmanager has no roles, so
   this user can also create a silence. The narrowest scope is a proxy rule that
   permits `GET` on the three routes of the adapter.
+- Kubernetes: use a ServiceAccount with a Role and RoleBinding in each
+  allowlisted namespace. Grant `list` on `pods` and `events` only. Do not grant
+  `pods/log`, `pods/exec`, `secrets`, or a cluster-wide list. See the Role and
+  RoleBinding example in [api-compatibility.md](api-compatibility.md).
+- Proxmox VE: use a `PVEAPIToken` with the `PVEAuditor` role on `/`. The API
+  filters every list by the token ACL and returns no marker for a hidden row.
+  The narrowest scope is a per-path ACL with `Sys.Audit` on `/nodes`, `VM.Audit`
+  on `/vms`, and `Datastore.Audit` on `/storage`.
+- Proxmox Backup Server: use an API token with `DatastoreAudit` on the
+  configured datastore and `Sys.Audit` on `/system/tasks` for task history of
+  other users. Token permissions cannot exceed the user permissions. The
+  narrowest scope is a proxy rule that permits `GET` on `/status/datastore-usage`,
+  `/admin/datastore`, and `/nodes/{node}/tasks`.
 
 The server does not refresh, rotate, or create credentials. Provision and rotate
 them outside the server. A restart reads the new value from `token_env` or

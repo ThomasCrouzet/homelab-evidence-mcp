@@ -381,6 +381,79 @@ The Alertmanager adapter has this behavior:
 - The snapshot read keeps every record that the routes return. Only the local
   item and body bounds truncate it, and both stay visible.
 
+## Proxmox Backup Server
+
+The Proxmox Backup Server adapter has this behavior:
+
+- The source `base_url` ends with `/api2/json`.
+- The adapter sends `GET /status/datastore-usage` and `GET /admin/datastore`
+  for `service_status`, and `GET /nodes/{node}/tasks` for `incident_context`
+  and `failed_crons`. The client rejects a redirect and cannot change the
+  method. The adapter never calls `stop_task` or a write route.
+- The binding fixes one datastore and one node. The task route sends the fixed
+  `store` filter and node path. A tool argument cannot select another datastore
+  or node.
+- Only the configured datastore row enters the evidence. A datastore absent
+  from the ACL-filtered usage list gives `unmatched_binding` and is not an empty
+  result.
+- A `200` usage row with an `error` string or `avail: -1` is a failed datastore.
+  The adapter keeps the `resource_state` item with severity `error`,
+  `attributes.datastore_error: true`, `complete: false`, and
+  `reason: partial_fetch`. The `-1` sentinel is not a byte count. The source
+  error text stays out of the evidence.
+- A removable datastore that is not mounted has severity `warning`. A row
+  without a size and without an error has an unknown state, severity `unknown`,
+  and `complete: false`. The server sends this row when the token has no audit
+  right on the datastore.
+- A maintenance entry maps to `read-only`, `offline`, `delete`, `unmount`, or
+  `s3-refresh` and sets severity `warning`. The upstream set is open, so an
+  unknown value becomes `other` and never raw text. A mode that blocks the usage
+  read gives an error row. The severity then stays `warning`, and the read is
+  partial. The datastore list body
+  contains settings, so it stays out of the source cache through
+  `httpx.WithoutStore`. The `comment` field stays out of the evidence.
+- `estimated-full-date` becomes `attributes.estimated_full_at` when it is a
+  usable epoch. It is an estimate, not a deadline. An epoch before the read sets
+  `attributes.estimated_full_past: true` and means flat or falling usage. The
+  value `0` has no date. An
+  out-of-range value sets `attributes.estimated_full_invalid: true` and is not
+  written as a date.
+- The task reads cover the backup, verification, and prune worker types. Other
+  worker types stay out. The task bound is the smaller of the configured
+  `task_limit`, the item limit, and the request limit. The request sends the
+  bound plus one as a page hint, reads one page, and never sends `limit=0`. The
+  newest tasks are kept, a cut sets `local_truncated`, and `Order` stays stable.
+- A task `starttime` becomes `observed_at` with `source_time_known: true` and
+  `source_zone_known: true`. The window selects a task by its `starttime`, so a
+  task that starts before the window and fails in it is not in the result.
+- The task list has one `status` field and no `exitstatus` field. A running task
+  has no `status`. `OK` is `ok`, `WARNINGS: <count>` is `warning`, and `unknown`
+  is `unknown`. Each other text is the raw error message and gives `error`. The
+  text, the `upid`, the user, and the worker id stay out. The source id is a
+  keyed opaque id. The server answers `localhost` in the `node` field of each
+  task, so the adapter does not compare it with the configured node.
+- A backup, verification, or prune task is an `event` item. A failed task is a
+  `cron_check` item. A malformed task row is counted in `discarded` and gives
+  `partial_invalid_records`. An empty or absent task array stays explicit and
+  never proves complete coverage.
+- The task log rotates and the API does not expose its retention. Every task
+  read reports `complete: false` with `retention_limited`. The configured
+  `task_window` caps the span of one read and sets `attributes.window_clamped`
+  when it shortens the requested window.
+- There is no upstream field for the last good backup. When a successful backup
+  task is in the returned window, the adapter reports
+  `attributes.last_successful_backup: observed`, its time, and its age against
+  the read time. Otherwise it reports `missing_in_read_window`. A truncated read
+  or a read with a discarded record reports `unknown_incomplete_read` instead,
+  because it cannot deny a backup. The value covers the full datastore, not one
+  guest. A failed-cron
+  read sends `errors=1`, so it reports `not_read_for_failed_crons` and does not
+  claim that no backup succeeded. Every task item states the effective window.
+  The adapter never reports a backup task as healthy.
+- Minimum ACLs are `DatastoreAudit` on the configured datastore for the usage
+  and datastore list routes, and `Sys.Audit` on `/system/tasks` to see tasks of
+  other users. Token permissions cannot exceed the user permissions.
+
 ## Metrics
 
 The metrics adapter has this behavior:
@@ -433,3 +506,170 @@ The metrics adapter has this behavior:
 - When `limits.max_body_bytes` cuts the response body, the adapter keeps the
   complete lines before the cut, sets `local_truncated: true`, and reports the
   partial result. It does not report a complete body.
+
+## Kubernetes
+
+The Kubernetes adapter reads pod state and core v1 events from the API server of
+Kubernetes v1.36.8. It has this behavior:
+
+- The binding gives one allowlist of namespaces. The adapter sends one
+  `GET /api/v1/namespaces/{namespace}/pods` list and one
+  `GET /api/v1/namespaces/{namespace}/events` list for each allowlisted
+  namespace. It never sends a cluster-wide list, and no tool argument can change
+  the namespace, label selector, or path.
+- The binding label selector is optional. The adapter sends it as the
+  `labelSelector` query parameter of the pod list and does not read a pod
+  outside that selector.
+- An event does not have the labels of its pod, so the event list has no
+  selector. With a selector, the adapter first lists the selected pods of the
+  namespace. An event is evidence when `involvedObject` names one of these pods
+  or a direct owner of the pod, such as a ReplicaSet. A Deployment is not a
+  direct owner. The other events of the window are not reported, and the read
+  is incomplete with `identity_unverified`, because one of them can name a
+  deleted pod of the service. Without a selector, each event of the allowlisted
+  namespaces is evidence.
+- Each list follows `metadata.continue` with a `limit` from the binding. The
+  adapter sends at most 10 pages for one list and 40 list requests for one read.
+  It stops with `pagination_unverified: true` and reports a partial read when a
+  token remains at either bound.
+- HTTP 401 stops the read with `authentication_failed`. HTTP 403 on the first
+  page of a namespace makes that namespace forbidden and keeps the other
+  namespaces; the read reports `partial_fetch`. HTTP 410 on a page with a
+  continue token restarts that list once from page one, then reports a partial
+  read if the second walk also expires. A failure of a later page keeps the
+  pages that the adapter already read and reports `partial_fetch`.
+- A pod list gives `resource_state` items. The state attribute is `pending`,
+  `running`, `succeeded`, `failed`, or `unknown` from `status.phase`. The adapter
+  reports readiness, the summed container restart count, a restarting flag, the
+  container count, the terminating flag, and dropped label and annotation
+  counts. It does not show pod names, labels, annotations, container names, or
+  container messages. The pod body can hold environment values, so it stays out
+  of the source cache through `httpx.WithoutStore`.
+- The attributes `exit_code`, `restart_reason`, and `waiting_reason` come from
+  one container. A container with a nonzero exit code comes first, and then a
+  waiting container. `init_container: true` marks an init container.
+- A failed pod has severity `error`. A pending pod, a not-ready pod, and a
+  running pod at or above `restart_warning` have severity `warning`. Other known
+  pod states have severity `info`. The restart count is a current counter, not
+  a history.
+- A pod has no source time. Its `observed_at` is the collection time of the
+  response, with `collection_derived` time quality.
+- A missing pod is not proof that the operator deleted it. A deleted pod cannot
+  appear in a list; its absence is a fact about the list only.
+- An event list gives `event` items with `observed_at` from the first valid
+  field of `series.lastObservedTime`, `eventTime`, `lastTimestamp`,
+  `firstTimestamp`, and `creationTimestamp`. `attributes.observed_at_field` names
+  the field. When the last observation of a repeated event is after the window,
+  the adapter uses the first observation if it is in the window. When the two
+  observations are on each side of the window, the read is partial. A `Warning`
+  event has severity `warning`, a `Normal` event has `info`, and an unknown type
+  has `unknown`. The adapter reports the event type, the reason, the involved
+  object class, the series or event count, and `stored_at` from
+  `metadata.creationTimestamp`.
+- An event without a valid time is counted in `unknown_time_records` and makes
+  the read partial. An event outside the requested window is not evidence. An
+  event record without an identity is discarded, and a discarded record makes
+  the read incomplete with `partial_invalid_records`.
+- The event reason is text of the source. It is redacted and bounded to 128
+  characters. A container waiting reason or termination reason outside the known
+  list becomes `unknown`. The event message enters the
+  evidence only when `include_message` is true. It is redacted, bounded to 512
+  characters, and marks the item `truncated` when cut.
+- The API server keeps events for about one hour. `event_retention` accepts a
+  value from 1h to 168h and defaults to 1h. A window that starts before the
+  configured retention makes the read incomplete with `retention_limited`. The
+  adapter sends an event item only when the API returns it.
+- The adapter never sends a request to a secret, log, or exec route. Grant a
+  read-only Role and RoleBinding in each allowlisted namespace for pods and
+  events only. For example, in namespace `media`:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: homelab-evidence-reader
+  namespace: media
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "events"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-evidence-reader
+  namespace: media
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: homelab-evidence-reader
+subjects:
+  - kind: ServiceAccount
+    name: homelab-evidence
+    namespace: observability
+```
+
+Use one Role and RoleBinding for each allowlisted namespace. Do not grant
+`pods/log`, `pods/exec`, `secrets`, or a cluster-wide list.
+
+## Proxmox VE
+
+The Proxmox VE adapter has this behavior:
+
+- The source `base_url` ends with `/api2/json`.
+- One binding names one cluster endpoint. The node, guest, and storage
+  allowlists stay in the configuration. A guest or a storage that the binding
+  does not name is never evidence, so a binding without a `guests` or `storages`
+  key reads none. Only the node allowlist is optional: without it, the adapter
+  reads each node of the cluster, and an opaque identifier replaces the name.
+- The source id of a storage is `storage/<node>/<name>`, because one storage
+  name has one state on each node. With a node allowlist, a storage on another
+  node is not read.
+- The adapter sends `GET /cluster/resources` for each state read. It sends
+  `GET /nodes/{node}/status` for each configured online node and
+  `GET /nodes/{node}/storage` for each online node with a selected storage.
+  The client rejects a redirect and cannot change the method.
+- The token ACL filters each list on the server. An empty list means that the
+  token sees no object; it never proves that the cluster has no object. Every
+  item carries `attributes.acl_filtered: true`.
+- A configured node, guest, or storage that the list does not hold is an
+  explicit missing item with `attributes.found: false`, severity `unknown`, and
+  `freshness: missing`. The read reports `complete: false` with
+  `unmatched_binding`.
+- A state item maps its state to a closed word: a node is `online`, `offline`,
+  or `unknown`. A guest is `running`, `stopped`, `paused`, `suspended`,
+  `io-error`, `internal-error`, `guest-panicked`, or `unknown`. A storage is
+  `active`, `inactive`, `disabled`, `available`, or `unknown`. A stopped or
+  paused guest is `info`. An offline node, an inactive storage, and a guest error
+  state are `warning`. A second route that fails marks the read partial and
+  keeps the other items.
+- Current state is computed at read time. The adapter sets `observed_at` to the
+  collection time of the response and `attributes.source_time_known: false`.
+  The evidence kind is `resource_state`.
+- The adapter sends `GET /nodes/{node}/tasks` for the task window with fixed
+  `since`, `until`, `limit`, and `source=all` query values. A tool argument
+  cannot add a query value. A task maps to `event` with `observed_at` equal to
+  its `starttime`. The window selects a task by this time, so a task that starts
+  before the window and fails in it is not in the result.
+- A task with an empty `id` is a task of the node. Another task is evidence only
+  when its `id` names a guest or a storage of the binding. The other tasks are
+  not reported. They use the page limit, so a full page always reports
+  `truncated`.
+- A node whose task route fails makes the read partial and keeps the tasks of
+  the other nodes. The read fails when no node answers.
+- The task evidence holds the task type text, the state, and
+  `attributes.current`. It never holds the UPID, the user, the
+  node free text, or the status message. A task identifier becomes a keyed
+  opaque identifier. The type text is redacted and bounded.
+- A task with status `RUNNING` is `running`, `OK` is `ok`, and
+  `WARNINGS: <count>` is `warning`. No status and `unexpected status` are
+  `unknown`. Any other status is `failed`. The states `warning` and `failed` have
+  severity `warning`; the adapter does not claim a cause. A record without a
+  usable `starttime` is counted in `unknown_time_records`.
+- The task list has a server retention limit that the API does not publish.
+  The binding sets `task_retention`, and a window that starts before it reports
+  `retention_limited`. Every task window reports `complete: false` with
+  `retention_limited`. Task history is not a backup history.
+- The adapter bounds the nodes of one read, the guests, the storages, the
+  tasks, the task type text, and the total items. Each cut is visible in
+  `omitted` or `truncated`. A null or absent data list is an error.

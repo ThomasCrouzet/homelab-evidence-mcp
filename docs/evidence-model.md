@@ -7,10 +7,11 @@ Each evidence item has these fields:
 - `id` is an opaque, process-local identifier.
 - `service_id` is the canonical service identifier.
 - `source` is `gatus`, `docker`, `loki`, `healthchecks`, `beszel`, `ntfy`,
-  `prometheus`, `alertmanager`, or `metrics`.
+  `prometheus`, `alertmanager`, `metrics`, `kubernetes`, `proxmox`, or
+  `proxmox_backup`.
 - `source_id` is the source-specific identity.
 - `kind` is `endpoint_check`, `container_state`, `log_line`, `cron_check`,
-  `metric_sample`, `notification`, or `alert_state`.
+  `metric_sample`, `notification`, `alert_state`, `event`, or `resource_state`.
 - `observed_at` is the observation time at the source.
 - `retrieved_at` is the time when the server made the response.
 - `window_start` and `window_end` give the requested window when applicable.
@@ -87,11 +88,18 @@ The sources set `observed_at` as follows:
 - **Prometheus**: `observed_at` contains the evaluation time of a query result,
   or the alert active time. The scraped sample can be older than the evaluation
   time, so its freshness is `unknown`. A rule has no source time, so
-  `observed_at` contains the read time and the freshness is `unknown`.
+  `observed_at` contains the collection time and the freshness is `unknown`.
+- **Kubernetes**: `observed_at` contains the collection time of a pod and the last
+  observation of an event.
+- **Proxmox VE**: `observed_at` contains the collection time of a node, a guest,
+  or a storage, and the start time of a task.
+- **Proxmox Backup Server**: `observed_at` contains the collection time of a
+  datastore and the start time of a task.
 
 When the source response cache supplies a current snapshot, `observed_at`
-keeps its initial time. `retrieved_at` contains the time the source response
-was obtained and decoded, not the time the request started. Thus, a slow
+keeps its initial time, and `retrieved_at` contains the time of the current
+read. `retrieved_at` is the time when the server got and decoded the source
+response, not the time the request started. Thus, a slow
 response cannot report `retrieved_at` before `observed_at`. A later
 `get_evidence` call keeps the original `retrieved_at`, sets `freshness` to
 `cached`, and records the current read in `cache_read_at`. The original source

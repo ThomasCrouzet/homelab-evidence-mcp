@@ -1,0 +1,154 @@
+package config
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+// kubernetesDocument puts service entries below a kubernetes source and a
+// source of another kind. The first service line is line 10 of the document.
+func kubernetesDocument(services string) []byte {
+	return []byte(`version: 1
+sources:
+  cluster: {kind: kubernetes, base_url: "https://127.0.0.1:9"}
+  gatus: {kind: gatus, base_url: "http://127.0.0.1:9"}
+services:
+` + services)
+}
+
+// parseKubernetesBinding binds one kubernetes binding in the first service of
+// the test document.
+func parseKubernetesBinding(binding string) (*Config, error) {
+	return Parse(kubernetesDocument(`  - id: media
+    display_name: Media
+    sources:
+      kubernetes: ` + binding + "\n"))
+}
+
+func TestKubernetesBindingTakesItsScopeFromTheConfig(t *testing.T) {
+	cfg, err := parseKubernetesBinding(`{source: cluster, namespaces: [media, edge], label_selector: 'app=media', page_limit: 50, restart_warning: 3, include_message: true, event_retention: 2h}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := cfg.Services[0].Sources.Binding("kubernetes")
+	want := KubernetesRef{
+		Source:         "cluster",
+		Namespaces:     []string{"media", "edge"},
+		LabelSelector:  "app=media",
+		PageLimit:      50,
+		RestartWarning: 3,
+		IncludeMessage: true,
+		EventRetention: 2 * time.Hour,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("binding = %#v, want %#v", got, want)
+	}
+	if got.Kind() != "kubernetes" {
+		t.Fatalf("kind = %q", got.Kind())
+	}
+	if got.SourceName() != "cluster" {
+		t.Fatalf("source name = %q", got.SourceName())
+	}
+}
+
+func TestKubernetesBindingNeedsOneNamespace(t *testing.T) {
+	if _, err := parseKubernetesBinding(`{source: cluster}`); err == nil {
+		t.Fatal("expected an error for a binding without a namespace")
+	}
+	if _, err := parseKubernetesBinding(`{source: cluster, namespaces: []}`); err == nil {
+		t.Fatal("expected a namespace list that is refused")
+	}
+}
+
+func TestKubernetesBindingKeepsTheOptionalKeysEmpty(t *testing.T) {
+	cfg, err := parseKubernetesBinding(`{source: cluster, namespaces: [media]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := cfg.Services[0].Sources.Binding("kubernetes").(KubernetesRef)
+	if got.PageLimit != 0 || got.RestartWarning != 0 || got.IncludeMessage {
+		t.Fatalf("optional keys = %#v, want the zero value", got)
+	}
+	if got.EventRetention != 0 {
+		t.Fatalf("event retention = %s, want no configured retention", got.EventRetention)
+	}
+}
+
+func TestKubernetesBindingRefusesBadReferences(t *testing.T) {
+	tests := map[string]struct{ binding, want string }{
+		"missing": {"{namespaces: [media]}",
+			"services[0].sources.kubernetes.source: invalid source reference"},
+		"unknown source": {"{source: nope, namespaces: [media]}",
+			"services[0].sources.kubernetes.source: unknown source nope"},
+		"other kind": {"{source: gatus, namespaces: [media]}",
+			"services[0].sources.kubernetes.source: source gatus is kind gatus, want kubernetes"},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, err := parseKubernetesBinding(test.binding)
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			if got := err.Error(); got != test.want {
+				t.Fatalf("error %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+func TestKubernetesBindingRefusesUnsafeValues(t *testing.T) {
+	namespaces := func(n int) string {
+		out := make([]string, 0, n)
+		for index := 0; index < n; index++ {
+			out = append(out, "ns-"+strings.Repeat("a", index%3+1)+string(rune('a'+index%26))+string(rune('a'+index/26)))
+		}
+		return strings.Join(out, ", ")
+	}
+	tests := map[string]string{
+		"upper case namespace": `{source: cluster, namespaces: [Media]}`,
+		"underscore":           `{source: cluster, namespaces: [me_dia]}`,
+		"dot":                  `{source: cluster, namespaces: [media.evil]}`,
+		"slash":                `{source: cluster, namespaces: ["media/../kube-system"]}`,
+		"leading dash":         `{source: cluster, namespaces: [-media]}`,
+		"trailing dash":        `{source: cluster, namespaces: [media-]}`,
+		"too long":             `{source: cluster, namespaces: ["` + strings.Repeat("a", 64) + `"]}`,
+		"too many":             `{source: cluster, namespaces: [` + namespaces(17) + `]}`,
+		"duplicate":            `{source: cluster, namespaces: [media, media]}`,
+		"control in selector":  "{source: cluster, namespaces: [media], label_selector: \"app=a\\tb\"}",
+		"long selector":        `{source: cluster, namespaces: [media], label_selector: "` + strings.Repeat("a", 257) + `"}`,
+		"page limit":           `{source: cluster, namespaces: [media], page_limit: 501}`,
+		"negative page limit":  `{source: cluster, namespaces: [media], page_limit: -1}`,
+		"restart threshold":    `{source: cluster, namespaces: [media], restart_warning: 1001}`,
+		"bad retention":        `{source: cluster, namespaces: [media], event_retention: soon}`,
+		"long retention":       `{source: cluster, namespaces: [media], event_retention: 200h}`,
+	}
+	for name, body := range tests {
+		t.Run(name, func(t *testing.T) {
+			if _, err := parseKubernetesBinding(body); err == nil {
+				t.Fatalf("expected an error for %s", body)
+			}
+		})
+	}
+}
+
+func TestKubernetesBindingRefusesAnUnknownKey(t *testing.T) {
+	if _, err := parseKubernetesBinding(`{source: cluster, namespaces: [media], namespace: [media]}`); err == nil {
+		t.Fatal("expected an error for an unknown key")
+	}
+}
+
+func TestKubernetesBindingTrimsSelectorSpace(t *testing.T) {
+	cfg, err := parseKubernetesBinding(`{source: cluster, namespaces: [ media ], label_selector: "  app=media  "}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := cfg.Services[0].Sources.Binding("kubernetes").(KubernetesRef)
+	if !reflect.DeepEqual(got.Namespaces, []string{"media"}) {
+		t.Fatalf("namespaces = %#v", got.Namespaces)
+	}
+	if got.LabelSelector != "app=media" {
+		t.Fatalf("selector = %q", got.LabelSelector)
+	}
+}

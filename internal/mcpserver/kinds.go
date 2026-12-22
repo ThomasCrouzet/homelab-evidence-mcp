@@ -20,6 +20,9 @@ func builtinKinds() []registry.Kind {
 		prometheusKind(),
 		alertmanagerKind(),
 		metricsKind(),
+		kubernetesKind(),
+		proxmoxKind(),
+		proxmoxBackupKind(),
 	}
 }
 

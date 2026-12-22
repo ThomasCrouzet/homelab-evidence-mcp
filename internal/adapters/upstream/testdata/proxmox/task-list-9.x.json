@@ -1,0 +1,37 @@
+{
+  "data": [
+    {
+      "upid": "UPID:example-a:0000A1B2:0001C2D3:6B27A4C8:vzdump:101:root@pam:",
+      "node": "example-a",
+      "type": "vzdump",
+      "id": "101",
+      "user": "root@pam",
+      "status": "OK",
+      "starttime": 1797760200,
+      "endtime": 1797760260,
+      "pid": 1000,
+      "pstart": 2000
+    },
+    {
+      "upid": "UPID:example-a:0000A1B4:0001C2D5:6B27A658:qmstart:102:root@pam:",
+      "node": "example-a",
+      "type": "qmstart",
+      "id": "102",
+      "user": "root@pam",
+      "status": "command failed: exit code 1",
+      "starttime": 1797760600,
+      "endtime": 1797760630,
+      "pid": 1001,
+      "pstart": 2001
+    },
+    {
+      "upid": "UPID:example-a:0000A1B6:0001C2D6:6B27A720:vzsnapshot:101:root@pam:",
+      "node": "example-a",
+      "type": "vzsnapshot",
+      "id": "101",
+      "user": "root@pam",
+      "status": "RUNNING",
+      "starttime": 1797760800
+    }
+  ]
+}

@@ -78,11 +78,62 @@ Verification levels:
   Level: synthetic-contract. Covers a counter, a gauge, a histogram with three
   buckets and `+Inf`, a summary with two quantiles, build information, and a
   label set. No sample has a timestamp, because a scrape carries no event time.
+- `proxmox-backup/datastore-usage-4.2.15-1.json`: Proxmox Backup Server
+  4.2.15-1 `GET /status/datastore-usage`. Level: documented-replay. Covers the
+  configured datastore, a second datastore under `s3`, and an estimate.
+- `proxmox-backup/datastore-admin-4.2.15-1.json`: Proxmox Backup Server
+  4.2.15-1 `GET /admin/datastore`. Level: documented-replay. Covers a free-text
+  comment that must stay out of evidence and a maintenance property string.
+- `proxmox-backup/tasks-success-4.2.15-1.json`: Proxmox Backup Server
+  4.2.15-1 `GET /nodes/{node}/tasks`. Level: documented-replay. Covers a
+  finished backup task with status `OK`. The fields of each task fixture follow
+  `into_task_list_item` in `src/api2/node/tasks.rs`. The status text follows the
+  `TaskState` display in `proxmox-rest-server/src/worker_task.rs`. Both files
+  were read on the master branch on 2026-12-22, not at the release tag.
+- `proxmox-backup/tasks-failed-4.2.15-1.json`: Proxmox Backup Server
+  4.2.15-1 `GET /nodes/{node}/tasks`. Level: documented-replay. Covers a
+  finished backup task. Its status is the raw error message without a prefix.
+- `proxmox-backup/tasks-warnings-4.2.15-1.json`: Proxmox Backup Server
+  4.2.15-1 `GET /nodes/{node}/tasks`. Level: documented-replay. Covers a
+  finished prune job with status `WARNINGS: 2`.
+- `proxmox-backup/tasks-running-4.2.15-1.json`: Proxmox Backup Server
+  4.2.15-1 `GET /nodes/{node}/tasks`. Level: documented-replay. Covers a
+  running backup task without the `endtime` and `status` fields.
+- `proxmox-backup/tasks-empty-4.2.15-1.json`: Proxmox Backup Server
+  4.2.15-1 `GET /nodes/{node}/tasks`. Level: synthetic-contract. Covers an
+  empty task history inside the window.
+- `proxmox-backup/tasks-stale-4.2.15-1.json`: Proxmox Backup Server
+  4.2.15-1 `GET /nodes/{node}/tasks`. Level: synthetic-contract. Covers a
+  successful backup task that is older than the default task span.
+
 - `metrics/openmetrics-v1.0.0-counter-unit.txt`: OpenMetrics v1.0.0 test vector
   `tests/testdata/parsers/counter_unit/metrics.txt`, byte for byte from the
   release tag, licence Apache License 2.0.
   Level: documented-replay. Covers `# UNIT`, the `_total` and `_created`
   suffix, and the `# EOF` marker.
+- `kubernetes/pods-v1.36.8.json`: Kubernetes v1.36.8 core v1 PodList.
+  Level: documented-replay. Covers running, pending, failed, restarting, and
+  terminating pods. The deleted pod `media-worker-2` is absent from this list,
+  because a list cannot show a deleted object.
+- `kubernetes/events-v1.36.8.json`: Kubernetes v1.36.8 core v1 EventList.
+  Level: documented-replay. Covers Normal and Warning events, a series count,
+  and a `Killing` event for the deleted pod `media-worker-2` that is absent from
+  the pod list.
+- `proxmox/cluster-resources-9.x.json`: Proxmox VE 9.x `/cluster/resources`
+  route. Level: documented-replay. Covers an online, an offline, and an unknown
+  node, a running, a stopped, and an unknown guest, an available, a shared, and
+  an unknown storage, and one pool record.
+- `proxmox/node-status-9.x.json`: Proxmox VE 9.x `/nodes/{node}/status` route.
+  Level: documented-replay. Covers the load average array, which holds strings,
+  and the uptime. The fixture omits `pveversion`.
+- `proxmox/node-storage-9.x.json`: Proxmox VE 9.x `/nodes/{node}/storage` route.
+  Level: documented-replay. Covers an active local directory storage and an
+  inactive shared NFS storage.
+- `proxmox/task-list-9.x.json`: Proxmox VE 9.x `/nodes/{node}/tasks` route.
+  Level: documented-replay. Covers a finished OK task, a finished failed task
+  with free status text, and an active task with status `RUNNING` and without an
+  end time. The status texts follow `PVE/API2/Tasks.pm` and `PVE/UPID.pm` on the
+  master branch, read on 2026-12-22.
 
 ## Upstream references
 
@@ -102,6 +153,10 @@ Verification levels:
   <https://prometheus.io/docs/instrumenting/exposition_formats/>
 - OpenMetrics 1.0.0: <https://github.com/prometheus/OpenMetrics/tree/v1.0.0> and
   <https://raw.githubusercontent.com/prometheus/OpenMetrics/v1.0.0/tests/testdata/parsers/counter_unit/metrics.txt>
+- Kubernetes: <https://github.com/kubernetes/kubernetes/releases/tag/v1.36.8>
+  and the core v1 PodList and EventList API documents
+- Proxmox VE: <https://pve.proxmox.com/wiki/Proxmox_VE_API> and
+  <https://pve.proxmox.com/pve-docs/api-viewer/apidoc.js>
 
 ## Review
 

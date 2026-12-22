@@ -188,13 +188,16 @@ func rulesPath(names []string) string {
 
 // envelope is the response of every Prometheus API route.
 type envelope struct {
-	data        json.RawMessage
-	partial     bool
+	data    json.RawMessage
+	partial bool
+	// collectedAt is the time of the upstream read. A cache hit keeps it.
+	collectedAt time.Time
+	// retrievedAt is the time of the current read.
 	retrievedAt time.Time
 }
 
 func (c *Client) getEnvelope(ctx context.Context, path string) (envelope, error) {
-	raw, retrievedAt, err := c.get(ctx, path)
+	raw, collectedAt, err := c.get(ctx, path)
 	if err != nil {
 		return envelope{}, err
 	}
@@ -211,7 +214,7 @@ func (c *Client) getEnvelope(ctx context.Context, path string) (envelope, error)
 		// The upstream message can echo a secret. Report the failure without it.
 		return envelope{}, errors.New("prometheus: the source reported an error")
 	}
-	return envelope{data: wire.Data, retrievedAt: retrievedAt,
+	return envelope{data: wire.Data, collectedAt: collectedAt, retrievedAt: c.now(),
 		partial: len(wire.Warnings) > 0 || len(wire.Infos) > 0}, nil
 }
 
@@ -570,13 +573,12 @@ type ruleGroup struct {
 
 // ruleItems reports a configured rule whose evaluation state is not ok, and the
 // number of configured rules that the server does not have. A rule state is
-// computed at read time, so it carries the read time and no source time.
+// computed at read time, so it carries the collection time and no source time.
 func (c *Client) ruleItems(ctx context.Context, serviceID string, names []string) ([]evidence.Item, int, bool, error) {
 	env, err := c.getEnvelope(ctx, rulesPath(names))
 	if err != nil {
 		return nil, 0, false, err
 	}
-	now := env.retrievedAt
 	var data struct {
 		Groups *[]ruleGroup `json:"groups"`
 	}
@@ -614,8 +616,8 @@ func (c *Client) ruleItems(ctx context.Context, serviceID string, names []string
 				Source:            Kind,
 				SourceID:          "rules",
 				Kind:              evidence.KindAlertState,
-				ObservedAt:        now,
-				RetrievedAt:       now,
+				ObservedAt:        env.collectedAt,
+				RetrievedAt:       env.retrievedAt,
 				Summary:           "rule evaluation state " + health,
 				Severity:          ruleSeverity(health),
 				Freshness:         evidence.FreshnessUnknown,

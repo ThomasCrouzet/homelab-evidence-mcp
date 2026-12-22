@@ -148,6 +148,36 @@ sources:
     #   scheme: bearer
     #   token_env: METRICS_TOKEN
 
+  kubernetes:
+    kind: kubernetes
+    base_url: https://kubernetes.example.internal:6443
+    # Use a ServiceAccount with a Role and RoleBinding in each allowlisted
+    # namespace. Grant list on pods and events only. Do not grant secret, log,
+    # or exec access.
+    # auth:
+    #   scheme: bearer
+    #   token_file: /run/secrets/kubernetes_reader_token
+
+  proxmox:
+    kind: proxmox
+    base_url: https://pve.example.internal:8006/api2/json
+    # Use a read-only PVEAPIToken with the PVEAuditor role. The API filters
+    # every list by the token ACL and returns no marker for a hidden row.
+    # auth:
+    #   scheme: pve_api_token
+    #   token_id: monitoring@pve!readonly
+    #   secret_env: PROXMOX_TOKEN_SECRET
+
+  proxmox-backup:
+    kind: proxmox_backup
+    base_url: https://pbs.example.internal:8007/api2/json
+    # Use a token with DatastoreAudit on the configured datastore and Sys.Audit
+    # on /system/tasks for task history of other users.
+    auth:
+      scheme: pbs_api_token
+      token_id: backup-reader@pbs!evidence
+      secret_env: PBS_API_TOKEN_SECRET
+
 # The auth block supports five schemes. Each one maps to one request header:
 #   bearer:        Authorization: Bearer TOKEN
 #   basic:         Authorization: Basic BASE64(USER_NAME:PASSWORD)
@@ -214,6 +244,12 @@ services:
         # reaches the evidence.
         families: [node_load1, node_memory_MemAvailable_bytes]
         labels: [instance]
+      proxmox_backup:
+        source: proxmox-backup
+        datastore: store-a
+        # The node defaults to localhost. Task reads use one bounded window.
+        task_limit: 100
+        task_window: 168h
 
   - id: media
     display_name: Media Server
@@ -231,6 +267,17 @@ services:
         source: healthchecks
         check_tags: [media]
         # status_filter: down
+      kubernetes:
+        source: kubernetes
+        namespaces: [media]
+        # The selector applies to the pods. An event is evidence when it names
+        # a selected pod or a direct owner of the pod.
+        label_selector: app=media
+        page_limit: 200
+        restart_warning: 5
+        include_message: false
+        # Set the --event-ttl value of the API server. Its default is 1h.
+        event_retention: 1h
 
   - id: git-forge
     display_name: Git Forge
@@ -260,6 +307,20 @@ services:
       healthchecks:
         source: healthchecks
         check_name: monitoring-heartbeat
+      proxmox:
+        source: proxmox
+        # Name the expected nodes, guests, and storages. A listed object that
+        # the response omits is an explicit missing item, and the read stays
+        # incomplete. Without a guests or storages key, the adapter reads no
+        # guest or no storage. Without a nodes key, it reads each cluster node.
+        # Task history has a retention limit.
+        nodes: [example-a]
+        # guests: [101, 102]
+        # storages: [local, coldstore]
+        # max_guests: 100
+        # max_storages: 32
+        # task_limit: 50
+        # task_retention: 168h
 
 # Optional incident scopes. A host names a fixed set of member services.
 hosts:

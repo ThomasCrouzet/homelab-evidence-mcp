@@ -154,7 +154,9 @@ See [timestamp quality](evidence-model.md#timestamp-quality).
 
 - `search_logs` returns one source. If a service binds two log kinds, the kind
   with the lower rank answers, and the tool does not read the other kind.
-- `failed_crons` reads each cron kind that the service binds.
+- `failed_crons` reads each cron kind that the service binds. With a
+  `service_id`, it calls `Window` with `FailedOnly`. A kind whose window holds
+  other records must then give the failed jobs only.
 - The default token header is `Authorization` with a bearer token.
   `config.AuthHeaders` holds the exception for `healthchecks`.
 
@@ -226,6 +228,11 @@ the case in `Reads`.
   endpoint and sends the declared number of requests.
 - `source-time`: `observed_at` is the source time, and `retrieved_at` is the
   read time. A kind without a source time reports `collection_derived`.
+- `source-cache`: a second read that the source cache answers gives the same
+  evidence. `observed_at` stays the same, and `retrieved_at` is the time of the
+  current read. Use `httpx.CollectionTime` for `observed_at` when the source has
+  no time. A read that uses `httpx.WithoutStore` for each response gives its
+  reason in `NoSourceCacheReason`, and the check then requires new requests.
 - `hostile`: unsafe text, long text, deep nesting, and wrong value types.
   The adapter removes control characters. It keeps markup, because the evidence
   is marked untrusted. It reports a cut text with `truncated`.
@@ -357,9 +364,11 @@ func (c *exampleClient) read(ctx context.Context, serviceID, target string) ([]e
 	if state.Value == "" {
 		return nil, fmt.Errorf("example decode: the response has no value")
 	}
+	retrieved := time.Now().UTC()
 	observed, err := time.Parse(time.RFC3339, state.Time)
 	if err != nil {
-		observed = httpx.CollectionTime(resp, time.Now())
+		// A cache hit keeps the time of the upstream read.
+		observed = httpx.CollectionTime(resp, retrieved)
 	}
 	summary, redactions, truncated := redaction.ApplyAndTruncate(c.redact, strings.TrimSpace(state.Value), 256)
 	return []evidence.Item{{
@@ -369,7 +378,7 @@ func (c *exampleClient) read(ctx context.Context, serviceID, target string) ([]e
 		SourceID:    target,
 		Kind:        evidence.KindMetricSample,
 		ObservedAt:  observed.UTC(),
-		RetrievedAt: httpx.CollectionTime(resp, time.Now()).UTC(),
+		RetrievedAt: retrieved,
 		Severity:    evidence.SeverityInfo,
 		Summary:     summary,
 		Freshness:   evidence.FreshnessLive,

@@ -1,0 +1,16 @@
+{
+  "data": [
+    {
+      "upid": "UPID:node-a:00000009:0000000A:00000004:6AFEE4C0:prunejob:store-a\\x3a\\x3aprune-a:reader@pbs!audit:",
+      "node": "localhost",
+      "pid": 9,
+      "pstart": 10,
+      "starttime": 1795089600,
+      "worker_type": "prunejob",
+      "worker_id": "store-a::prune-a",
+      "user": "reader@pbs!audit",
+      "endtime": 1795089630,
+      "status": "WARNINGS: 2"
+    }
+  ]
+}
