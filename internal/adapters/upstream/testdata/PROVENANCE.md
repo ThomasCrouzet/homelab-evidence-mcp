@@ -179,6 +179,26 @@ Verification levels:
   `src/opnsense/mvc/app/controllers/OPNsense/Core/Api/ServiceController.php`
   lines 44 to 62. The recordset envelope follows `ApiControllerBase.php` lines
   185 to 189. The adapter reads only `id`, `running`, and `locked`.
+- `adguard-home/status-v1.0.3.json`: AdGuard Home v1.0.3 `GET /control/status`
+  route. Level: documented-replay. Field names and types follow
+  `internal/home/control.go:100-119` at tag `v1.0.3`, read on 2026-12-22.
+- `adguard-home/stats-v1.0.3.json`: AdGuard Home v1.0.3 `GET /control/stats`
+  route. Level: documented-replay. Field names, types, and units follow
+  `internal/stats/http.go:33-55` at tag `v1.0.3`, read on 2026-12-22. The values
+  are synthetic.
+- `adguard-home/status-not-running-v1.0.3.json` and
+  `adguard-home/stats-empty-v1.0.3.json`: AdGuard Home v1.0.3 coverage for a
+  stopped DNS server with protection off and for an empty statistics window.
+  Level: synthetic coverage of the same documented fields. The values are
+  synthetic.
+- `adguard-home/querylog-page1-v1.0.3.json` and
+  `adguard-home/querylog-page2-v1.0.3.json`: AdGuard Home v1.0.3
+  `GET /control/querylog` pages. Level: documented-replay. Field names and
+  types follow `internal/querylog/json.go:15-67` at tag `v1.0.3`, read on
+  2026-12-22. The dropped fields (answers, upstream, ECS, rules, client and
+  service names) appear only to prove that the adapter does not report them.
+  Every hostname and address is an example value in the `invalid` domain or
+  the documentation ranges.
 
 ## Upstream references
 
@@ -204,6 +224,8 @@ Verification levels:
   <https://pve.proxmox.com/pve-docs/api-viewer/apidoc.js>
 - OPNsense: <https://github.com/opnsense/core/tree/26.7.11> and
   <https://docs.opnsense.org/development/how-tos/api.html>
+- AdGuard Home: <https://github.com/AdguardTeam/AdGuardHome/releases/tag/v1.0.3>
+  and <https://github.com/AdguardTeam/AdGuardHome/blob/v1.0.3/openapi/openapi.yaml>
 
 ## Review
 

@@ -144,6 +144,19 @@ release that the live check used.
   route, or a route that needs `POST`. The firmware state is as fresh as the
   last manual `firmware check`
 
+- **AdGuardHome**:
+  Compatibility: unverified
+  Upstream version: AdGuard Home v1.0.3
+  Evidence: documented replay of the four files under
+  `internal/adapters/upstream/testdata/adguard-home/` (status, statistics,
+  and two query-log pages), with synthetic coverage of an empty statistics
+  window and an invalid query-log record
+  Access path: `GET /control/status` and `GET /control/stats`, with an
+  optional `GET /control/querylog` read on the fixed binding filter
+  Gap: no live check. The web user database has no roles, so a credential
+  that reads can also change the configuration. Versions `0.107.x` and
+  `0.108.0-b.x` were not read and are not claimed
+
 ## Read-only scopes
 
 An HTTP `GET` alone does not make a credential read-only. The operator must set
@@ -187,6 +200,11 @@ the upstream scope:
   user. The narrowest scope is a proxy rule that permits `GET` on
   `/api/core/firmware/status`, `/api/routes/gateway/status`,
   `/api/interfaces/overview/interfacesInfo`, and `/api/core/service/search`.
+- AdGuard Home: the web user database has no roles. A credential that reads
+  the API can also change the configuration. Accept that risk or put a
+  read-only reverse proxy in front that permits `GET` on `/control/status`,
+  `/control/stats`, and `/control/querylog` only. An instance with no web user
+  answers without a credential and still has that exposure.
 
 The server does not refresh, rotate, or create credentials. Provision and rotate
 them outside the server. A restart reads the new value from `token_env` or

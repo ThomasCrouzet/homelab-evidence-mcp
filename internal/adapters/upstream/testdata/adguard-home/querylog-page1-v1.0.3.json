@@ -1,0 +1,33 @@
+{
+  "oldest": "2026-12-20T08:00:00Z",
+  "data": [
+    {
+      "time": "2026-12-20T09:00:00+00:00",
+      "question": {"name": "laptop.example.invalid", "type": "A", "class": "IN"},
+      "answer": [{"type": "A", "value": "192.0.2.20", "ttl": 60}],
+      "cached": false,
+      "upstream": "tcp://192.0.2.54",
+      "status": "NOERROR",
+      "elapsedMs": "12.5",
+      "client": "192.0.2.10",
+      "client_id": "cli-example",
+      "client_info": {"name": "laptop", "whois": {"city": "Example City"}},
+      "client_proto": "",
+      "ecs": "192.0.2.0/24",
+      "rules": [{"filter_list_id": 1, "text": "example rule"}],
+      "reason": "NotFilteredNotFound",
+      "service_name": "",
+      "answer_dnssec": false
+    },
+    {
+      "time": "2026-12-20T08:30:00+00:00",
+      "question": {"name": "ads.example.invalid", "type": "A", "class": "IN"},
+      "cached": true,
+      "status": "NOERROR",
+      "elapsedMs": "0.5",
+      "client": "192.0.2.11",
+      "client_proto": "doh",
+      "reason": "FilteredBlackList"
+    }
+  ]
+}

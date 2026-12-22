@@ -189,6 +189,16 @@ sources:
     #   username: evidence-reader-key
     #   password_env: OPNSENSE_API_SECRET
 
+  adguard-home:
+    kind: adguard_home
+    base_url: http://adguard.example.internal:3000
+    # AdGuard Home has no roles. A web user that reads can change the
+    # configuration. Use a read-only proxy or accept that risk.
+    # auth:
+    #   scheme: basic
+    #   username: evidence-reader
+    #   password_file: /run/secrets/adguard_password
+
 # The auth block supports five schemes. Each one maps to one request header:
 #   bearer:        Authorization: Bearer TOKEN
 #   basic:         Authorization: Basic BASE64(USER_NAME:PASSWORD)
@@ -261,6 +271,14 @@ services:
         # The node defaults to localhost. Task reads use one bounded window.
         task_limit: 100
         task_window: 168h
+      adguard_home:
+        source: adguard-home
+        # The query log is off by default. When enabled it is bounded to two
+        # pages and always reports retention_limited. The filter is fixed here.
+        query_log: false
+        query_log_limit: 100
+        query_log_window: 24h
+        query_log_retention: 2160h
 
   - id: media
     display_name: Media Server

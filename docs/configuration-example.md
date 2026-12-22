@@ -9,7 +9,7 @@ This example has this topology:
 - The MCP client host runs `homelab-evidence-mcp` as a stdio process.
 - The monitoring host gives access to Gatus, Loki, Healthchecks, Beszel, ntfy,
   Prometheus, Alertmanager, the metrics endpoints, the Kubernetes API, Proxmox
-  VE, and Proxmox Backup Server.
+  VE, Proxmox Backup Server, and AdGuard Home.
 - Each Docker host gives access through a read-limited socket proxy.
 
 ## Pilot services
@@ -95,6 +95,13 @@ sources:
       scheme: basic
       username: evidence-reader-key
       password_env: OPNSENSE_API_SECRET
+  adguard-home:
+    kind: adguard_home
+    base_url: http://adguard.example.internal:3000
+    # auth:
+    #   scheme: basic
+    #   username: evidence-reader
+    #   password_file: /run/secrets/adguard_password
 services:
   - id: media
     display_name: Media
@@ -128,6 +135,7 @@ services:
         gateways: [WAN_GW]
         interfaces: [wan]
         services: [openssh, unbound]
+      adguard_home: { source: adguard-home, query_log: false }
 ```
 
 On Unix, store the configuration file in a directory that is not in the

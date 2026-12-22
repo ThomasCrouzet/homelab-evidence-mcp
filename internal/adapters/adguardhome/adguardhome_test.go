@@ -1,0 +1,347 @@
+package adguardhome
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/evidence"
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/httpx"
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/redaction"
+)
+
+var readTime = time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+
+type testServer struct {
+	client *Client
+	mu     sync.Mutex
+	uris   []string
+	method []string
+}
+
+func newTestServer(t *testing.T, handler http.HandlerFunc) *testServer {
+	t.Helper()
+	server := &testServer{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		server.mu.Lock()
+		server.uris = append(server.uris, r.URL.RequestURI())
+		server.method = append(server.method, r.Method)
+		server.mu.Unlock()
+		handler(w, r)
+	}))
+	t.Cleanup(ts.Close)
+	hc := httpx.NewLockedClient(httpx.Options{Timeout: 2 * time.Second, Now: func() time.Time { return readTime }})
+	if err := hc.RegisterDestination("agh", ts.URL); err != nil {
+		t.Fatal(err)
+	}
+	engine, err := redaction.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.client = &Client{
+		HTTP:     hc,
+		DestName: "agh",
+		Redact:   engine,
+		Now:      func() time.Time { return readTime },
+		MaxItems: 200,
+	}
+	return server
+}
+
+func fixture(t *testing.T, name string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "upstream", "testdata", "adguard-home", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func fixtureHandler(t *testing.T) http.HandlerFunc {
+	status := fixture(t, "status-v1.0.3.json")
+	stats := fixture(t, "stats-v1.0.3.json")
+	page1 := fixture(t, "querylog-page1-v1.0.3.json")
+	page2 := fixture(t, "querylog-page2-v1.0.3.json")
+	return func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case statusPath:
+			_, _ = w.Write(status)
+		case statsPath:
+			_, _ = w.Write(stats)
+		case queryLogPath:
+			if r.URL.Query().Get("older_than") == "2026-12-20T05:00:00Z" {
+				return
+			}
+			if strings.Contains(r.URL.RequestURI(), "older_than=2026-12-20T08") {
+				_, _ = w.Write(page2)
+				return
+			}
+			_, _ = w.Write(page1)
+		default:
+			http.NotFound(w, r)
+		}
+	}
+}
+
+func encode(t *testing.T, item any) string {
+	t.Helper()
+	raw, err := json.Marshal(item)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func TestSnapshotFromFixtures(t *testing.T) {
+	server := newTestServer(t, fixtureHandler(t))
+	result, err := server.client.Snapshot(context.Background(), "dns", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Partial || result.Truncated || result.Empty || len(result.Items) != 1 {
+		t.Fatalf("unexpected result %+v with %d items", result, len(result.Items))
+	}
+	item := result.Items[0]
+	if item.Kind != "resource_state" || item.SourceID != "dns_status" || item.Severity != "info" {
+		t.Fatalf("unexpected item %+v", item)
+	}
+	raw := encode(t, item)
+	for _, hidden := range []string{"v1.0.3", "192.0.2.53", "example.invalid", "192.0.2.54", "192.0.2.10"} {
+		if strings.Contains(raw, hidden) {
+			t.Fatalf("status evidence shows %q: %s", hidden, raw)
+		}
+	}
+	for _, want := range []string{`"running":true`, `"num_dns_queries":42`, `"statistics_bucket_count":3`, `"top_clients_count":1`} {
+		if !strings.Contains(raw, want) {
+			t.Fatalf("status evidence lacks %s: %s", want, raw)
+		}
+	}
+}
+
+func TestSnapshotPausedAndDisabled(t *testing.T) {
+	cases := []struct {
+		name       string
+		body       string
+		severity   string
+		protection string
+	}{
+		{"paused", `{"protection_enabled":false,"protection_disabled_duration":900000,"running":true,"dhcp_available":false}`, "warning", "paused"},
+		{"disabled", `{"protection_enabled":false,"protection_disabled_duration":0,"running":true,"dhcp_available":false}`, "info", "disabled"},
+		{"not running", `{"protection_enabled":true,"protection_disabled_duration":0,"running":false,"dhcp_available":false}`, "error", "enabled"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case statusPath:
+					_, _ = w.Write([]byte(tc.body))
+				case statsPath:
+					_, _ = w.Write([]byte(`{"time_units":"hours","dns_queries":[1],"blocked_filtering":[0]}`))
+				default:
+					http.NotFound(w, r)
+				}
+			})
+			result, err := server.client.Snapshot(context.Background(), "dns", Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			item := result.Items[0]
+			if item.Severity != evidence.Severity(tc.severity) {
+				t.Fatalf("severity=%s, want %s", item.Severity, tc.severity)
+			}
+			if item.Attributes["protection"] != tc.protection {
+				t.Fatalf("protection=%v, want %s", item.Attributes["protection"], tc.protection)
+			}
+		})
+	}
+}
+
+func TestSnapshotEmptyStatsIsExplicit(t *testing.T) {
+	status := fixture(t, "status-v1.0.3.json")
+	stats := fixture(t, "stats-empty-v1.0.3.json")
+	server := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case statusPath:
+			_, _ = w.Write(status)
+		case statsPath:
+			_, _ = w.Write(stats)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	result, err := server.client.Snapshot(context.Background(), "dns", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Empty || result.Items[0].Attributes["statistics_empty"] != true || result.Items[0].Severity != "unknown" {
+		t.Fatalf("empty statistics must be explicit and unknown: %+v %+v", result, result.Items[0])
+	}
+}
+
+func TestSnapshotNotRunningFixture(t *testing.T) {
+	status := fixture(t, "status-not-running-v1.0.3.json")
+	stats := fixture(t, "stats-v1.0.3.json")
+	server := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case statusPath:
+			_, _ = w.Write(status)
+		case statsPath:
+			_, _ = w.Write(stats)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	result, err := server.client.Snapshot(context.Background(), "dns", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Items[0].Severity != "error" || result.Items[0].Attributes["protection"] != "disabled" {
+		t.Fatalf("stopped server: %+v", result.Items[0])
+	}
+}
+
+func TestSnapshotUnauthorizedDoesNotRetry(t *testing.T) {
+	server := newTestServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+	_, err := server.client.Snapshot(context.Background(), "dns", Options{})
+	if err == nil || reasonOf(err) != "authentication_failed" {
+		t.Fatalf("err=%v, want authentication_failed", err)
+	}
+	if len(server.uris) != 1 {
+		t.Fatalf("HTTP 401 made %d requests, want 1: %v", len(server.uris), server.uris)
+	}
+}
+
+func TestWindowRedactionAndDroppedFields(t *testing.T) {
+	server := newTestServer(t, fixtureHandler(t))
+	start := time.Date(2026, 12, 20, 6, 30, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	result, err := server.client.Window(context.Background(), "dns", start, end, 100, Options{QueryLog: true, QueryLogLimit: 2, QueryLogRetention: 720 * time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.RetentionLimited || result.Discarded != 0 {
+		t.Fatalf("unexpected coverage %+v", result)
+	}
+	if len(result.Items) != 3 {
+		t.Fatalf("items=%d, want 3", len(result.Items))
+	}
+	raw := encode(t, result.Items)
+	for _, hidden := range []string{
+		"laptop.example.invalid", "ads.example.invalid", "missing.example.invalid",
+		"192.0.2.10", "192.0.2.11", "192.0.2.12", "192.0.2.20", "192.0.2.54",
+		"laptop", "Example City", "example rule", "192.0.2.0/24", "cli-example",
+	} {
+		if strings.Contains(raw, hidden) {
+			t.Fatalf("query evidence shows %q: %s", hidden, raw)
+		}
+	}
+	for _, item := range result.Items {
+		if item.Kind != "log_line" {
+			t.Fatalf("kind=%s, want log_line", item.Kind)
+		}
+		if item.Attributes["domain_key"] == nil || item.Attributes["client_key"] == nil {
+			t.Fatalf("missing keyed ids: %+v", item.Attributes)
+		}
+	}
+	if result.Items[0].Attributes["domain_key"] == result.Items[1].Attributes["domain_key"] {
+		t.Fatal("two domains share one key")
+	}
+	if result.Items[2].Attributes["elapsed_ms_unknown"] != true {
+		t.Fatal("the bad elapsedMs value must be explicit")
+	}
+	// The same source value gets one key within one process.
+	again, err := server.client.Window(context.Background(), "dns", start, time.Date(2026, 12, 20, 9, 30, 0, 0, time.UTC), 100, Options{QueryLog: true, QueryLogLimit: 1, QueryLogRetention: 720 * time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Items[0].Attributes["domain_key"] != result.Items[0].Attributes["domain_key"] {
+		t.Fatal("one domain got two keys in one process")
+	}
+}
+
+func TestWindowReadsAtMostTwoPages(t *testing.T) {
+	body := `{"oldest":"2026-12-21T09:00:00Z","data":[{"time":"2026-12-21T10:00:00+00:00","question":{"name":"a.example.invalid"},"status":"NOERROR","client":"192.0.2.10","reason":"NotFilteredNotFound"}]}`
+	server := newTestServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(body))
+	})
+	start := time.Date(2026, 12, 21, 8, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 21, 11, 0, 0, 0, time.UTC)
+	result, err := server.client.Window(context.Background(), "dns", start, end, 100, Options{QueryLog: true, QueryLogLimit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(server.uris) != 2 {
+		t.Fatalf("page requests=%d, want 2: %v", len(server.uris), server.uris)
+	}
+	if !result.Truncated || len(result.Items) != 2 {
+		t.Fatalf("unexpected bound result %+v with %d items", result, len(result.Items))
+	}
+}
+
+func TestWindowRecordBoundAndOneAbove(t *testing.T) {
+	entries := `{"time":"2026-12-21T10:00:00+00:00","question":{"name":"a.example.invalid"},"status":"NOERROR","client":"192.0.2.10","reason":"NotFilteredNotFound"}`
+	start := time.Date(2026, 12, 21, 8, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 21, 11, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		records   int
+		limit     int
+		wantItems int
+		truncated bool
+	}{
+		{2, 2, 2, false},
+		{3, 2, 2, true},
+	} {
+		parts := make([]string, tc.records)
+		for index := range parts {
+			parts[index] = entries
+		}
+		body := `{"oldest":"","data":[` + strings.Join(parts, ",") + `]}`
+		server := newTestServer(t, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(body))
+		})
+		result, err := server.client.Window(context.Background(), "dns", start, end, tc.limit, Options{QueryLog: true, QueryLogLimit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Items) != tc.wantItems || result.Truncated != tc.truncated {
+			t.Fatalf("records=%d limit=%d gives %d items truncated=%t, want %d truncated=%t", tc.records, tc.limit, len(result.Items), result.Truncated, tc.wantItems, tc.truncated)
+		}
+	}
+}
+
+func TestWindowDisabledIsUnsupported(t *testing.T) {
+	server := newTestServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "unexpected request", http.StatusInternalServerError)
+	})
+	result, err := server.client.Window(context.Background(), "dns", readTime.Add(-time.Hour), readTime, 100, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Unsupported || len(result.Items) != 0 || len(server.uris) != 0 {
+		t.Fatalf("a disabled query log must make no request: %+v %v", result, server.uris)
+	}
+}
+
+func TestWindowDecodeFailureIsAnError(t *testing.T) {
+	server := newTestServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"oldest":"","data":[{"time":"2026-12-21T10:00:00+00:00","cached":"yes"}]}`))
+	})
+	_, err := server.client.Window(context.Background(), "dns", readTime.Add(-3*time.Hour), readTime, 100, Options{QueryLog: true, QueryLogLimit: 10})
+	if err == nil {
+		t.Fatal("a wrong type must fail the read")
+	}
+	var coded interface{ Reason() string }
+	if errors.As(err, &coded) {
+		t.Fatalf("decode error has a coded reason %q", coded.Reason())
+	}
+}
