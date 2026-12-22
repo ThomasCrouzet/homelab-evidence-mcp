@@ -1,0 +1,23 @@
+# HELP node_cpu_seconds_total Seconds that each CPU spent in each mode.
+# TYPE node_cpu_seconds_total counter
+node_cpu_seconds_total{cpu="0",mode="idle"} 12345.67
+node_cpu_seconds_total{cpu="0",mode="user"} 812.5
+# HELP node_load1 One minute load average.
+# TYPE node_load1 gauge
+node_load1 1.42
+# HELP http_request_duration_seconds Request latency in seconds.
+# TYPE http_request_duration_seconds histogram
+http_request_duration_seconds_bucket{le="0.1"} 24054
+http_request_duration_seconds_bucket{le="0.5"} 133988
+http_request_duration_seconds_bucket{le="+Inf"} 144320
+http_request_duration_seconds_sum 53423.5
+http_request_duration_seconds_count 144320
+# HELP app_build_info Build information of the exporter.
+# TYPE app_build_info gauge
+app_build_info{build="2.4.1",job="node"} 1
+# HELP rpc_duration_seconds RPC latency in seconds.
+# TYPE rpc_duration_seconds summary
+rpc_duration_seconds{quantile="0.5"} 0.012
+rpc_duration_seconds{quantile="0.99"} 0.21
+rpc_duration_seconds_sum 3.4
+rpc_duration_seconds_count 120

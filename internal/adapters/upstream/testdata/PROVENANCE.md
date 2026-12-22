@@ -72,6 +72,16 @@ Verification levels:
 - `alertmanager/alerts-malformed-v0.35.1.json`: Alertmanager v0.28.1 OpenAPI
   v0.35.1 alerts route. Level: synthetic-contract. Covers one valid record, one
   record with a wrong label type, and one record without a fingerprint.
+- `metrics/prometheus-text-v0.0.4-synthetic.txt`: Prometheus text exposition
+  format 0.0.4, as the Prometheus document states it.
+  Level: synthetic-contract. Covers a counter, a gauge, a histogram with three
+  buckets and `+Inf`, a summary with two quantiles, build information, and a
+  label set. No sample has a timestamp, because a scrape carries no event time.
+- `metrics/openmetrics-v1.0.0-counter-unit.txt`: OpenMetrics v1.0.0 test vector
+  `tests/testdata/parsers/counter_unit/metrics.txt`, byte for byte from the
+  release tag, licence Apache License 2.0.
+  Level: documented-replay. Covers `# UNIT`, the `_total` and `_created`
+  suffix, and the `# EOF` marker.
 
 ## Upstream references
 
@@ -87,6 +97,10 @@ Verification levels:
   and <https://github.com/prometheus/prometheus/releases/tag/v3.17.0>
 - Alertmanager: <https://github.com/prometheus/alertmanager/releases/tag/v0.28.1>
   and <https://github.com/prometheus/alertmanager/blob/v0.28.1/api/v2/openapi.yaml>
+- Prometheus text format:
+  <https://prometheus.io/docs/instrumenting/exposition_formats/>
+- OpenMetrics 1.0.0: <https://github.com/prometheus/OpenMetrics/tree/v1.0.0> and
+  <https://raw.githubusercontent.com/prometheus/OpenMetrics/v1.0.0/tests/testdata/parsers/counter_unit/metrics.txt>
 
 ## Review
 

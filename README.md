@@ -59,6 +59,7 @@ All routes below use `GET`.
 | ntfy | `/{topic}/json?poll=1&since=<unix>` | Notifications |
 | Prometheus | `/api/v1/query` and others | Metric samples, alerts |
 | Alertmanager | `/api/v2/alerts` and `/api/v2/silences` | Alert and silence |
+| Metrics | `/metrics` | Numeric samples |
 
 Gatus selects the latest status by the greatest valid timestamp. An undated
 record or a record without a success field makes the snapshot coverage

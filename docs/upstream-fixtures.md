@@ -91,6 +91,15 @@ release that the live check used.
   Access path: `GET /api/v2/status`, `GET /api/v2/alerts`, `GET /api/v2/silences`
   Gap: no live check. The API does not return a resolved alert, so no replay can
   watch a recovery
+- **Metrics**:
+  Compatibility: unverified
+  Upstream version: Prometheus text format 0.0.4 and OpenMetrics v1.0.0
+  Evidence: documented replay of
+  `internal/adapters/upstream/testdata/metrics/openmetrics-v1.0.0-counter-unit.txt`,
+  with synthetic coverage of a Prometheus text 0.0.4 scrape in the same directory
+  Access path: `GET /metrics` on one fixed URL for each source, with an optional
+  token
+  Gap: no live exporter check and no token-scope check
 
 ## Read-only scopes
 
@@ -107,6 +116,7 @@ the upstream scope:
 - ntfy: use a token that can read the configured topic.
 - Prometheus: use a token that can read the query API. The queries are
   read-only PromQL expressions that the operator names in the configuration.
+- Metrics: use a token that can read the metrics route of the exporter.
 - Gatus: the status route is read-only. If the deployment uses a token, give it
   read access only.
 - Alertmanager: the v2 routes are read-only. If the deployment uses a token or

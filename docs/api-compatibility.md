@@ -2,6 +2,7 @@
 
 Project support covers the data structures in local `httptest` fixtures.
 The executable E2E suite connects the real stdio binary to all seven adapters.
+The executable E2E suite connects the real stdio binary to every adapter.
 It uses local fixtures and does not contact live upstream services.
 Other versions can be compatible without project support.
 
@@ -364,3 +365,49 @@ The Alertmanager adapter has this behavior:
   and counted in `unknown_time_records`.
 - The snapshot read keeps every record that the routes return. Only the local
   item and body bounds truncate it, and both stay visible.
+
+## Metrics
+
+The metrics adapter has this behavior:
+
+- The adapter sends one `GET /metrics` request to the one configured URL for
+  each source. The operator sets the host and any path prefix in `base_url`.
+- The request states `Accept` for Prometheus text 0.0.4 and OpenMetrics 1.0.
+  The adapter reads the media type and the version of the response.
+- The adapter refuses `application/vnd.google.protobuf` and
+  `application/openmetrics-protobuf` with an explicit error. It also refuses a
+  missing media type, a JSON body, and any version other than `0.0.4` or
+  `1.0.0`.
+- The family allowlist is mandatory. The source configuration must name at
+  least one family. The label allowlist is mandatory too, and an empty list
+  keeps no label.
+- The adapter reads only the configured families and keeps only the configured
+  labels. A sample of a family outside the allowlist never reaches the
+  evidence, a warning, or an error. A label outside the allowlist is dropped
+  and is not counted as a discarded record.
+- The adapter reads `# HELP`, `# TYPE`, and `# UNIT` lines as descriptors. An
+  OpenMetrics exemplar line is not evidence. An OpenMetrics body must end with
+  `# EOF`.
+- A sample line holds one metric name, an optional label set, one value, and an
+  optional timestamp. The value is a decimal number, `+Inf`, `-Inf`, or `NaN`.
+  A line that breaks this shape is counted in `discarded` and the source reports
+  `partial_invalid_records`.
+- A sample timestamp follows its format: milliseconds since the Unix epoch in
+  Prometheus text 0.0.4, and seconds in OpenMetrics 1.0. The adapter sets
+  `observed_at` to the sample time and `attributes.source_time_known` to `true`.
+  A sample without a timestamp uses the read time, and
+  `attributes.source_time_known` is `false`.
+- The evidence item `kind` is `metric_sample`. The attributes hold `family`,
+  `type`, `value`, `value_text`, and the allowed `labels`.
+- The adapter bounds the families of one body, the labels of one sample, the
+  length of a sample line, the label values, the summary, and the source id. A
+  cut value marks the item `truncated`.
+- A repeated type declaration for one family is a discarded record, and the
+  adapter does not keep two types for one family. A duplicate sample line with
+  the same name and the same label set is a discarded record.
+- An exposition states the current value of each sample and no history. The
+  adapter reads one snapshot, so `incident_context` reports
+  `unsupported_history` for a window that ends in the past, before any request.
+- When `limits.max_body_bytes` cuts the response body, the adapter keeps the
+  complete lines before the cut, sets `local_truncated: true`, and reports the
+  partial result. It does not report a complete body.
