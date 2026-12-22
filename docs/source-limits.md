@@ -13,7 +13,8 @@ budget for all its requests, whatever headers they carry.
 
 These limits apply to every source kind: gatus, healthchecks, docker, loki,
 beszel, ntfy, prometheus, alertmanager, metrics, kubernetes, proxmox,
-proxmox_backup, opnsense, adguard_home, home_assistant, and tailscale.
+proxmox_backup, opnsense, adguard_home, home_assistant, tailscale, unifi,
+opensearch, uptime_kuma, scrutiny, grafana, and gotify.
 
 ## Request rate
 

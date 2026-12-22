@@ -27,6 +27,12 @@ func builtinKinds() []registry.Kind {
 		adguardHomeKind(),
 		homeAssistantKind(),
 		tailscaleKind(),
+		unifiKind(),
+		opensearchKind(),
+		uptimeKumaKind(),
+		scrutinyKind(),
+		grafanaKind(),
+		gotifyKind(),
 	}
 }
 

@@ -241,9 +241,149 @@ Verification levels:
   read on 2026-12-22. That file says that `lastSeen` is nil on a connected
   device. The request example on <https://tailscale.com/api> shows a time, so
   the fixture has both forms.
+- `grafana/annotations-v13.4.0.json`: Grafana v13.4.0
+  `GET /api/annotations` bare array. Level: documented-replay. Field names follow
+  `pkg/services/annotations/models.go` lines 120 to 145 (`ItemDTO`) and the
+  handler `pkg/api/annotations.go` lines 38 to 86. Covers a deploy annotation
+  with dashboard, panel, user, login, e-mail, avatar and data, two alert state
+  changes with `newState` and `prevState` from
+  `pkg/services/ngalert/state/state.go` lines 299 to 305 and 748 to 754, and a
+  region annotation whose `time` is before the read window and whose `timeEnd`
+  is inside it. The time filter follows
+  `pkg/services/annotations/annotationsimpl/xorm_store.go` lines 395 to 396 and
+  the order follows lines 445 to 447. Values are synthetic. The names, e-mail
+  and avatar URL use `example.invalid`.
+
+- `unifi/info-11.1.61.json`: UniFi Network integration API 11.1.61
+  `GET /v1/info`. Level: documented-replay. Covers `applicationVersion`.
+- `unifi/sites-11.1.61.json`: UniFi Network 11.1.61 `GET /v1/sites`.
+  Level: documented-replay. Covers one site page with a synthetic site id and
+  example names.
+- `unifi/devices-page1-11.1.61.json`: UniFi Network 11.1.61
+  `GET /v1/sites/{siteId}/devices` page 1. Level: documented-replay. Covers an
+  `OFFLINE` switch and a page count of 2.
+- `unifi/devices-page2-11.1.61.json`: UniFi Network 11.1.61
+  `GET /v1/sites/{siteId}/devices` page 2. Level: documented-replay. Covers an
+  `ONLINE` access point with a synthetic firmware version.
+- `unifi/devices-states-11.1.61.json`: UniFi Network 11.1.61
+  `GET /v1/sites/{siteId}/devices`. Level: synthetic-contract. Covers every
+  documented `state` enum value and one unknown value. All names, addresses,
+  and ids are synthetic.
+- `unifi/stats-11.1.61.json`: UniFi Network 11.1.61
+  `GET /v1/sites/{siteId}/devices/{deviceId}/statistics/latest`.
+  Level: documented-replay. Structure follows the 11.1.61 schema for the
+  latest statistics of a device; the values are synthetic.
+- `unifi/clients-11.1.61.json`: UniFi Network 11.1.61
+  `GET /v1/sites/{siteId}/clients?limit=0&offset=0`. Level: documented-replay.
+  Covers a zero-record page with a non-zero `totalCount`.
+- `opensearch/root-3.10.1.json`: OpenSearch 3.10.1 `GET /` response. Level:
+  documented-replay. Fields follow `MainResponse.java` lines 119 to 129 and
+  `Build.java` (`distribution`). Names are synthetic under `example.internal`.
+- `opensearch/health-green-3.10.1.json`,
+  `opensearch/health-yellow-3.10.1.json`,
+  `opensearch/health-red-3.10.1.json`: OpenSearch 3.10.1
+  `GET /_cluster/health?level=cluster` responses. Level: documented-replay.
+  Field names and order follow `ClusterHealthResponse.java` lines 474 to 491:
+  `status`, `timed_out`, node counts, shard counts, and
+  `active_shards_percent_as_number`. The three states are the upstream
+  `ClusterHealthStatus` words.
+- `opensearch/search-hits-3.10.1.json`: OpenSearch 3.10.1
+  `GET /{index}/_search` response with two hits. Level: documented-replay.
+  Fields follow `SearchResponse.java` lines 90 to 92, 351 to 353, 595 to 638,
+  `SearchHits.java` lines 229 to 238, and `SearchHit.java`. The index name,
+  document ids, and message text are synthetic. The `_source` fields
+  `@timestamp`, `message`, `level`, and `service` are example log fields.
+- `opensearch/search-partial-shard-3.10.1.json`: OpenSearch 3.10.1 search
+  response with `_shards.failed` 1 and one hit. Level: documented-replay.
+  The `_shards` fields follow `SearchResponse.java` lines 595 to 638. The
+  failure `reason` is synthetic and the adapter does not copy it.
+- `opensearch/search-empty-3.10.1.json`: OpenSearch 3.10.1 search response with
+  `hits.total.value` 0 and an empty `hits.hits` array. Level:
+  documented-replay. The upstream `SearchResponse` writes `total` and `hits`.
+- `opensearch/search-malformed-3.10.1.json`: OpenSearch 3.10.1 search response
+  with `hits.total.value` of the wrong JSON type. Level: synthetic-contract.
+  The test server uses it to check that the adapter refuses a malformed value.
+- `uptimekuma/status-page-2.5.13.json`: Uptime Kuma 2.5.13
+  `GET /api/status-page/{slug}`. Level: documented-replay. Covers published
+  monitors with ids 1 to 5, `sendUrl: false`, `sendUrl: true` with a URL and
+  tags, incident text, and a maintenance list. Field names follow
+  `server/routers/status-page-router.js`, `server/model/status_page.js`,
+  `server/model/group.js`, and `server/model/monitor.js` at tag 2.5.13.
+- `uptimekuma/heartbeat-2.5.13.json`: Uptime Kuma 2.5.13
+  `GET /api/status-page/heartbeat/{slug}`. Level: documented-replay. Covers
+  status numbers 0, 1, 2, and 3, an empty list, a `msg` field that is always
+  empty, a null ping, an integer ping, and a `uptimeList`. The time text is
+  `YYYY-MM-DD HH:mm:ss.SSS` in UTC from `R.isoDateTimeMillis(dayjs.utc())` in
+  `server/model/monitor.js` and `server/routers/api-router.js`, with
+  `server/jobs/clear-old-data.js` for retention. The values are synthetic.
+- `scrutiny/summary-v0.11.0.json`: Scrutiny v0.11.0 `GET /api/summary`
+  response. Level: documented-replay. The wrapper follows
+  `webapp/backend/pkg/web/handler/get_devices_summary.go:22-29`; the map value
+  follows `DeviceSummary` and `SmartSummary` in
+  `webapp/backend/pkg/models/device_summary.go:18-29`. The `device` object
+  follows `models/device.go:17-55` and the status values follow
+  `pkg/constants.go:33-38` and `pkg/constants.go:76`. The route follows
+  `webapp/backend/pkg/web/server.go:49`. The fixture has a passing disk and a
+  failed disk with full device metadata. The values are synthetic.
+- `scrutiny/health-ok-v0.11.0.json`: Scrutiny v0.11.0 `GET /api/health`
+  success body. Level: documented-replay. The body follows
+  `webapp/backend/pkg/web/handler/health_check.go:26-28`; the route follows
+  `webapp/backend/pkg/web/server.go:45`.
+- `scrutiny/health-fail-v0.11.0.json`: Scrutiny v0.11.0 `GET /api/health`
+  failure body. Level: documented-replay. The body follows
+  `webapp/backend/pkg/web/handler/health_check.go:19`, where the `error` field
+  holds raw driver text. The adapter never reports that field.
+- `scrutiny/summary-states-v0.11.0.json`: Scrutiny v0.11.0 summary states.
+  Level: synthetic-contract. Covers status bits 1, 2, 3, unknown bit 4, the
+  passed override bit 8, a stale collector date, a disk without `smart`, a
+  zero collector date with zero measurements, an archived disk, and a future
+  collector date. Field names and types follow the same files.
+- `scrutiny/summary-missing-v0.11.0.json`: Scrutiny v0.11.0 summary with a
+  different disk only. Level: synthetic-contract. Covers a configured disk
+  that the summary does not contain.
+
+- `gotify/messages-page-1-v3.2.0.json`: Gotify server v3.2.0
+  `GET /application/{id}/message?limit=200` first page. Level: documented-replay.
+  The shape follows `api/message.go` lines 100 to 114 (`buildWithPaging` and the
+  `Paging` object with `size`, `limit`, `since`, `next`), lines 176 to 199
+  (`GetMessagesWithApplication`), and lines 429 to 443 (`toExternalMessage`).
+  The record fields follow `model/message.go` lines 29 to 65 (`id`, `appid`,
+  `message`, `title`, `priority`, `date`, `extras`). The `next` value is the
+  path and query that `buildWithPaging` builds. The messages are ordered by id
+  descending, as `database/message.go` lines 65 to 76 (`Order("messages.id
+  desc")`) does. The file has two messages for application 7 and one `extras`
+  object that the adapter must drop.
+- `gotify/messages-page-2-v3.2.0.json`: Gotify server v3.2.0
+  `GET /application/{id}/message?limit=200&since=2` last page. Level:
+  documented-replay. `model/paging.go` line 27 gives `since` 0 and the
+  `buildWithPaging` code (lines 100 to 114) omits `next` on the last page. The
+  file holds the `older-page-marker` message for pagination tests.
+- `gotify/messages-empty-v3.2.0.json`: Gotify server v3.2.0 empty
+  `PagedMessages` body. Level: synthetic-contract. `paging.size` is 0 and
+  `paging.since` is 0, per `buildWithPaging` and `model/paging.go`.
+- `gotify/messages-malformed-v3.2.0.json`: Gotify server v3.2.0 record shape
+  from `model/message.go` lines 29 to 65. Level: synthetic-contract. It holds
+  one valid record, one record with a string `id` (the server writes an unsigned
+  integer), and one record without `message`.
+- `gotify/messages-hostile-v3.2.0.json`: Gotify server v3.2.0 record shape
+  from `model/message.go` lines 29 to 65. Level: synthetic-contract. It holds
+  markup, a control sequence, and a NUL character in the title and message.
+  The server stores message text as given (`gorm:"type:text"`), so these bytes
+  can reach the adapter.
+- `gotify/error-application-404-v3.2.0.json`: Gotify server v3.2.0 404 body for
+  a missing application. Level: documented-replay. `api/message.go` line 191
+  aborts with `errors.New("application does not exist")`, and `model/error.go`
+  lines 16 to 19 give the required fields `error`, `errorCode`, and
+  `errorDescription`. The adapter does not parse an error body, so the
+  `errorDescription` value is a placeholder.
 
 ## Upstream references
 
+- Scrutiny: <https://github.com/analogj/scrutiny/releases/tag/v0.11.0> and the
+  route table in `webapp/backend/pkg/web/server.go`, the handlers in
+  `webapp/backend/pkg/web/handler/`, the models in
+  `webapp/backend/pkg/models/`, and the status constants in
+  `webapp/backend/pkg/constants.go` at that tag
 - Gatus: <https://github.com/TwiN/gatus/releases/tag/v5.38.0>
 - Docker Engine API: <https://github.com/moby/moby/blob/docker-v29.9.3/api/swagger.yaml>
 - Grafana Loki: <https://github.com/grafana/loki/releases/tag/v3.7.9>
@@ -277,6 +417,28 @@ Verification levels:
 - Tailscale: <https://tailscale.com/api> and
   <https://github.com/tailscale/tailscale-client-go-v2/releases/tag/v2.13.0>
   (`devices.go` device schema)
+- UniFi Network: <https://developer.ui.com/network/v11.1.61/openapi.json>
+  (official integration API 11.1.61, local console server only), with
+  <https://developer.ui.com/network/v11.1.61/gettingstarted> and
+  <https://developer.ui.com/network/v11.1.61/error-handling>
+- OpenSearch: <https://github.com/opensearch-project/OpenSearch/releases/tag/3.10.1>
+  and the server sources at that tag: `ClusterHealthResponse.java`,
+  `RestClusterHealthAction.java`, `SearchResponse.java`, `RestSearchAction.java`,
+  `MainResponse.java`, `RestMainAction.java`, `SearchHits.java`, and
+  `SearchHit.java`
+- Uptime Kuma: <https://github.com/louislam/uptime-kuma/tree/2.5.13> and the
+  public status-page routes in `server/routers/status-page-router.js`,
+  `server/model/status_page.js`, `server/model/heartbeat.js`,
+  `server/model/monitor.js`, `server/model/group.js`, and
+  `server/jobs/clear-old-data.js` at that tag. The time format follows
+  `redbean-node` 0.3.3 `isoDateTimeMillis` as resolved by the tag lock file.
+- Grafana: <https://github.com/grafana/grafana/tree/v13.4.0> and
+  `pkg/api/api.go`, `pkg/api/annotations.go`, `pkg/services/annotations/models.go`,
+  `pkg/services/annotations/annotationsimpl/xorm_store.go`,
+  `pkg/services/ngalert/state/state.go` at tag v13.4.0
+- Gotify: <https://github.com/gotify/server/releases/tag/v3.2.0> and the Go
+  sources under `api/`, `model/`, `database/`, `router/` and `auth/` at that
+  tag
 
 ## Review
 

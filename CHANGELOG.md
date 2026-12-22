@@ -85,6 +85,19 @@ This file records project changes. Its format uses
 - Add the read-only `tailscale` adapter for the control connection and the key
   expiry of the devices that the binding names. This state is not proof that a
   device is reachable.
+- Add the read-only `unifi` adapter for the state of the UniFi Network devices that
+  the binding names. The client count is off by default.
+- Add the read-only `opensearch` adapter for the cluster health, and for one fixed
+  search that the binding defines. It is not part of `search_logs`. It refuses
+  Elasticsearch.
+- Add the read-only `uptime_kuma` adapter for the monitors of one public status
+  page and their recent heartbeats.
+- Add the read-only `scrutiny` adapter for the health of the disks that the binding
+  names. A disk without a recent sample is not healthy.
+- Add the read-only `grafana` adapter for annotation events and the history of
+  alert state changes. It does not give the current alert state.
+- Add the read-only `gotify` adapter for the stored messages of one application.
+  Titles and messages are off by default.
 - Document why this GET-only server cannot read Pi-hole v6 or TrueNAS 26 and
   later. See `docs/transport-blocked-sources.md`.
 

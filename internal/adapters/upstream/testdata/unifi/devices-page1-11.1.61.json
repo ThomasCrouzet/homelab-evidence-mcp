@@ -1,0 +1,1 @@
+{"count":1,"data":[{"id":"22222222-2222-4222-8222-222222222221","name":"switch.example.invalid","model":"USW-Lite-8-PoE","macAddress":"02:00:00:00:00:01","ipAddress":"192.0.2.11","state":"OFFLINE","firmwareVersion":"8.0.0","firmwareUpdatable":true,"supported":true,"features":["switching"],"interfaces":["ports"]}],"limit":200,"offset":0,"totalCount":2}

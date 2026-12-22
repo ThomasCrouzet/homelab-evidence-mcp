@@ -98,7 +98,7 @@
         "properties": {
           "kind": {
             "type": "string",
-            "enum": ["gatus", "docker", "loki", "healthchecks", "beszel", "ntfy", "prometheus", "alertmanager", "metrics", "kubernetes", "proxmox", "proxmox_backup", "opnsense", "adguard_home", "home_assistant", "tailscale"]
+            "enum": ["gatus", "docker", "loki", "healthchecks", "beszel", "ntfy", "prometheus", "alertmanager", "metrics", "kubernetes", "proxmox", "proxmox_backup", "opnsense", "adguard_home", "home_assistant", "tailscale", "unifi", "opensearch", "uptime_kuma", "scrutiny", "grafana", "gotify"]
           },
           "base_url": {
             "type": "string",
@@ -695,6 +695,215 @@
                     "uniqueItems": true,
                     "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" },
                     "description": "Device identifiers (nodeId or legacy id) that the binding reads from the tailnet device list. A named device that is absent gives an explicit missing item."
+                  }
+                }
+              },
+              "unifi": {
+                "type": "object",
+                "required": ["source", "site", "devices"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "site": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._ -]{0,127}$",
+                    "description": "The UniFi site name or internal reference. The adapter resolves it to a site id on each read."
+                  },
+                  "devices": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "maxLength": 64, "pattern": "^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$" },
+                    "description": "Device names or ids that the binding reads from the site device list. A named device that is absent gives an explicit missing item."
+                  },
+                  "client_count": {
+                    "type": "boolean",
+                    "description": "Read the connected client total count only, with limit 0. The default is false. No client record reaches evidence."
+                  }
+                }
+              },
+              "opensearch": {
+                "type": "object",
+                "required": ["source"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "indices": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 8,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-z0-9][a-z0-9._*-]{0,127}$" },
+                    "description": "Index names of the fixed search. The binding rejects *, _all, and a name that starts with _. Without this list the adapter reads cluster health only."
+                  },
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024,
+                    "description": "Fixed Lucene query string. The adapter wraps it in parentheses and adds an absolute time range. A tool argument never changes it."
+                  },
+                  "time_field": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9@][A-Za-z0-9@._-]{0,127}$",
+                    "description": "Event time field inside _source. The fields list must contain it. A string needs a zone; a number is an epoch in milliseconds."
+                  },
+                  "message_field": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9@][A-Za-z0-9@._-]{0,127}$",
+                    "description": "Field that holds the message text of a log_line item. The fields list must contain it."
+                  },
+                  "fields": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 32,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9@][A-Za-z0-9@._-]{0,127}$" },
+                    "description": "_source allowlist of the search. Other fields never reach the evidence."
+                  },
+                  "size": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 500,
+                    "description": "Record bound of one search. The default is 100."
+                  },
+                  "timeout": {
+                    "type": "string",
+                    "pattern": "^[0-9]+(ns|us|ms|s|m|h)$",
+                    "description": "Server timeout of the search. Use 100ms through 10s. The default is 1s."
+                  },
+                  "terminate_after": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100000,
+                    "description": "Maximum documents a search visits on each shard. The default is 10000."
+                  },
+                  "max_window": {
+                    "type": "string",
+                    "pattern": "^[0-9]+(ns|us|ms|s|m|h)$",
+                    "description": "Cap the time span of one search. Use 1m through 168h. The default is 24h."
+                  }
+                }
+              },
+              "uptime_kuma": {
+                "type": "object",
+                "required": ["source", "slug", "monitors"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "slug": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+                    "description": "The public status page slug. The adapter reads only this page and its heartbeat list."
+                  },
+                  "monitors": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "maxLength": 256, "pattern": "^[^\\x00-\\x1f\\x7f]+$" },
+                    "description": "Published monitor ids or names that the binding reads. A named monitor that is absent gives an explicit missing item."
+                  }
+                }
+              },
+              "scrutiny": {
+                "type": "object",
+                "required": ["source", "disks"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "stale_after": { "type": "string", "pattern": "^[0-9]+(ns|us|ms|s|m|h)$", "description": "Set the collector-date threshold. Use 1m through 720h. The default is 24h. A stale sample gives a warning and removes the healthy state." },
+                  "disks": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "object",
+                      "required": ["scrutiny_uuid"],
+                      "additionalProperties": false,
+                      "properties": {
+                        "scrutiny_uuid": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The stable primary key of one disk record in the summary map. The adapter never emits this value." },
+                        "label": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", "description": "Optional operator label of the disk. When present, it is the source_id of the item." }
+                      }
+                    },
+                    "description": "Disks that the binding reads from the summary. A named disk that is absent gives an explicit missing item."
+                  }
+                }
+              },
+              "grafana": {
+                "type": "object",
+                "required": ["source"],
+                "anyOf": [
+                  { "required": ["tags"] },
+                  { "required": ["dashboard_uid"] }
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "tags": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 16,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "minLength": 1, "maxLength": 64 },
+                    "description": "Scope the read to annotations with every named tag. Each read uses GET /api/annotations only. The binding must name tags or one dashboard UID. An MCP argument never changes the scope."
+                  },
+                  "dashboard_uid": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                    "description": "Scope the read to one dashboard. The binding must name tags or one dashboard UID. An MCP argument never changes the scope."
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": ["alert", "annotation"],
+                    "description": "Optional annotation type filter sent as type."
+                  },
+                  "include_text": {
+                    "type": "boolean",
+                    "description": "Include bounded, redacted annotation text as an attribute. The default is false. User, login, e-mail, avatar, data, and unnamed dashboard and panel ids are always dropped."
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 200,
+                    "description": "Cap the annotation records of one read. The default is 100. A full page reports truncated."
+                  },
+                  "max_window": {
+                    "type": "string",
+                    "pattern": "^[0-9]+(ns|us|ms|s|m|h)$",
+                    "description": "Cap the time span of one annotations read. Use 1m through 720h. The default is 168h. A clamped window reports truncated."
+                  }
+                }
+              },
+              "gotify": {
+                "type": "object",
+                "required": ["source", "application_id"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "application_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 4294967295,
+                    "description": "The Gotify application id. The adapter reads the message history of this application only."
+                  },
+                  "include_title": {
+                    "type": "boolean",
+                    "description": "Put the message title into the evidence. The default is false."
+                  },
+                  "include_message": {
+                    "type": "boolean",
+                    "description": "Put the message body into the evidence. The default is false."
+                  },
+                  "retention": {
+                    "type": "string",
+                    "pattern": "^[0-9]+(ns|us|ms|s|m|h)$",
+                    "description": "The retention span that the operator states for the server. A window that starts before this span reports retention_limited. A missing value marks every read retention_limited."
                   }
                 }
               }

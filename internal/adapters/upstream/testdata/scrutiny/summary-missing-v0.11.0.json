@@ -1,0 +1,37 @@
+{
+  "success": true,
+  "data": {
+    "summary": {
+      "00000000-0000-4000-8000-000000000003": {
+        "device": {
+          "archived": false,
+          "CreatedAt": "2026-11-01T10:00:00Z",
+          "UpdatedAt": "2026-12-21T10:00:00Z",
+          "DeletedAt": null,
+          "wwn": "5000000000000003",
+          "device_name": "/dev/sdc",
+          "device_uuid": "example-device-uuid-0003",
+          "device_serial_id": "EXAMPLE-SERIAL-0003",
+          "device_label": "example-device-label-0003",
+          "manufacturer": "Example Vendor",
+          "model_name": "Example Model C",
+          "interface_type": "SCSI",
+          "interface_speed": "6.0 Gb/s",
+          "serial_number": "EXAMPLE-SERIAL-0003",
+          "firmware": "EX3",
+          "rotational_speed": 7200,
+          "capacity": 4000787030016,
+          "form_factor": "3.5 inches",
+          "smart_support": true,
+          "device_protocol": "ATA",
+          "device_type": "sat",
+          "label": "example-label-c",
+          "host_id": "example-host-c",
+          "friendly_name": "Example Disk C",
+          "device_status": 0,
+          "scrutiny_uuid": "00000000-0000-4000-8000-000000000003"
+        }
+      }
+    }
+  }
+}

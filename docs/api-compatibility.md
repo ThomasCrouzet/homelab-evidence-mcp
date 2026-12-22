@@ -813,6 +813,53 @@ object. The adapter drops a version text above 64 characters. The API key is the
 basic-auth user name and the secret is the password. Neither appears in an
 output, an error, or a log.
 
+## Grafana
+
+The Grafana adapter reads annotation events from `GET /api/annotations` only.
+It is unverified against a live Grafana instance. The field names follow
+Grafana v13.4.0. The adapter has this behavior:
+
+- The binding must name tags or one dashboard UID. A binding without a scope
+  fails configuration validation. The adapter sends every named tag and lets
+  Grafana keep annotations with all tags. It sends `type` when the binding sets
+  it. The scope comes from the configuration only; an MCP argument never changes
+  the scope.
+- The adapter sends `from` and `to` in epoch milliseconds, an explicit `limit`
+  (default 100, maximum 200), and the bearer service account token. It reads one
+  page. A page with `limit` records reports `truncated`, because more records can
+  follow.
+- The time window is capped at `max_window` (default 168h, 1m through 720h). A
+  wider window is clamped to its end and reports `truncated`. A region annotation
+  whose `time` is before the window and whose `timeEnd` is inside the window is
+  evidence. An annotation outside the window is not an invalid record and does
+  not count as a discard.
+- Each annotation is an `event` item. `observed_at` is `time`. A valid `timeEnd`
+  gives the `time_end` attribute. A zero or absent `timeEnd` gives no attribute.
+  A `timeEnd` before `time` sets `time_end_invalid: true` and keeps the event
+  time. An annotation without a valid `id` or `time` is invalid and makes the
+  read partial with `partial_invalid_records`.
+- Alert annotations carry `new_state` and `prev_state` with the exact words of
+  the source, such as `Alerting` or `NoData (NoData)`. These items state the
+  history of a state change, never the current alert state:
+  `history_only: true`, and the summary says `not current state`. The adapter
+  maps `Normal` to `info`, `Alerting`, `Pending` and `Recovering` to `warning`,
+  `Error` to `error`, and `NoData` to `unknown`. An unknown or absent state word
+  is not healthy and gives `unknown` with `alert_state_known: false`.
+- The adapter always drops user, login, e-mail, avatar, `data`, and dashboard and
+  panel ids that the binding does not name. Tags attribute holds only the tags
+  that the binding names. Annotation text is opt-in with `include_text`, is
+  bounded to 512 characters, and passes the redaction engine. A cut sets
+  `truncated` on the item.
+- Grafana filters annotations by dashboard permission and gives no error. An
+  empty array can thus mean a denied dashboard scope. The adapter cannot tell the
+  two cases apart, so it reports `empty_result` with `complete: false`. A list
+  with records can also miss the annotations of a denied dashboard.
+- The kind serves `incident_context` only. It has no current state, so
+  `service_status` reports the kind as skipped.
+- Responses hold user fields and free text. The adapter stores no response in
+  the source cache. It redacts a removed credential and keeps the response body
+  out of an error.
+
 ## Tailscale
 
 The Tailscale adapter reads device state and key expiry from the control API.
@@ -859,3 +906,264 @@ names follow `tailscale-client-go-v2` v2.13.0. The adapter has this behavior:
   `local_truncated: true`, `truncated: true`, and
   `complete: false`. An invalid record beside valid records is discarded and
   counted; a null or absent `devices` member is an error, not an empty tailnet.
+
+## UniFi Network
+
+The UniFi Network adapter reads the current device state of one local console
+through the official Network integration API 11.1.61. It is unverified against a
+live console. The upstream document lists two servers. The cloud connector host
+is refused. The adapter reads a local console only and has this behavior:
+
+- The source `base_url` is the local console address with the
+  `/proxy/network/integration` prefix and no API version suffix. The source
+  uses `scheme: header` with `X-API-KEY` and reads the value from `token_env`
+  or `token_file`. The key has full controller authority and has no read-only
+  role. The documentation states that limit.
+- Each read resolves the site name or internal reference against `GET /v1/sites`
+  on every call. The site id never stays in configuration, because a console
+  re-provision changes it. A configured site that a complete site list does not
+  hold gives an explicit missing item with `attributes.found: false`, severity
+  `unknown`, and `freshness: missing`.
+- An internal reference and a device id are unique, so they win over a name. A
+  name of two sites or of two devices gives one item with `state: ambiguous`,
+  severity `unknown`, and a partial read. Configure the internal reference or the
+  device id then. When the site list is incomplete, a site that a name selects
+  gives no missing item for a device, because another site can have that name.
+- The adapter walks every page of `GET /v1/sites/{siteId}/devices` with
+  `limit=200`, compares every record with the binding device names or ids, and
+  then bounds the items of the read by the local budget. A configured device
+  that a complete device list does not hold gives an explicit missing item. A
+  lost later page or an inconsistent page makes the read partial and never
+  produces a missing item.
+- The adapter maps the device `state` enum to closed words: `online`,
+  `offline`, `pending_adoption`, `updating`, `getting_ready`, `adopting`,
+  `deleting`, `connection_interrupted`, `isolated`, and
+  `u5g_incorrect_topology`. Unknown text gives `unknown` with severity
+  `unknown`. `ONLINE` is the last state that the controller knows.
+- The adapter reads `GET /v1/sites/{siteId}/devices/{deviceId}/statistics/latest`
+  for each named device only. `attributes.last_heartbeat` contains
+  `lastHeartbeatAt`. The adapter compares the heartbeat age with the interval from
+  `lastHeartbeatAt` to `nextHeartbeatAt`. A status `online` and a heartbeat
+  older than twice that interval is contradictory data and gives severity
+  `unknown`. A failed statistics read keeps the device item, sets
+  `heartbeat_status: unknown`, and makes the read partial with reason
+  `partial_fetch`. HTTP 403 on one route keeps the evidence of the others.
+- The connected client count is opt-in with `client_count: true`. The adapter
+  reads `GET /v1/sites/{siteId}/clients` with `limit=0` and `offset=0`, checks
+  that the page holds no client record and echoes `limit=0`, and emits the
+  `totalCount` as one aggregate item with `attributes.client_count`. No client
+  record or client field reaches the evidence.
+- The adapter drops MAC address, IP address, model serial, device id, site id,
+  device name, and site name from the item. The item holds the configured
+  selector through a keyed opaque source id, closed state words, firmware and
+  application version text under the redaction engine and a 64-rune bound, and
+  numeric statistics. It sends every read with the source cache disabled,
+  because the response holds network identifiers.
+- One binding reads a snapshot. The evidence kind is `resource_state`. A past
+  incident window reports `unsupported_history` and sends no request. The
+  adapter never sends a write request and never calls the cloud connector host.
+
+## OpenSearch
+
+The OpenSearch adapter is unverified against a live cluster. The field names
+follow OpenSearch 3.10.1. The adapter has this behavior:
+
+- It reads `GET /` first. It refuses a server that does not report
+  `version.distribution: opensearch`. Elasticsearch is not supported.
+- It reads `GET /_cluster/health?level=cluster`. Status `green` is `info`,
+  `yellow` is `warning`, and `red` is `error`. Another status is `unknown`. A
+  health request that times out on the server answers HTTP 408. The read is then
+  an error and gives no state.
+- With an index list in the binding, it also sends one
+  `GET /{indices}/_search`. The query, the time field, the size, and the
+  `_source` field list come from the binding only. `fields` must contain the
+  time field and the message field. A dotted field name matches a dotted key and
+  nested objects.
+- The time field must hold an RFC 3339 text with a zone or an epoch in
+  milliseconds. The adapter discards and counts a record with another time.
+- It sends no request body, no scroll request, and no `source` parameter.
+- A failed shard, a search without a shard, a search timeout, an early end, or a
+  total that is only a lower bound makes the read incomplete. After an early end
+  (`terminate_after`), the records are possibly not the newest ones. The read
+  then reports `truncated: true`.
+- It is not part of `search_logs`. That tool reads one log source kind for each
+  service.
+- Use a credential with the `cluster_monitor` privilege, and with read access to
+  the bound indices only.
+
+## Uptime Kuma
+
+The Uptime Kuma adapter reads endpoint check state from one public status page.
+It is unverified against a live instance. Field names follow Uptime Kuma
+2.5.13. The adapter has this behavior:
+
+- The source `base_url` is the Uptime Kuma origin. For each read the adapter
+  sends two `GET` requests: `/api/status-page/{slug}` first, then
+  `/api/status-page/heartbeat/{slug}`. It sends no Socket.IO stream, no
+  `/metrics` route, no badge, and no write request. A status page route returns
+  404 for an unknown slug; the adapter treats a non-200 status as an error and
+  never reads an incident text field.
+- The `slug` key is a safe lowercase page slug. The `monitors` list names
+  published monitor ids or monitor names. The adapter matches every configured
+  entry against the complete `publicGroupList` before it bounds the items. A
+  named monitor that is absent gives an explicit missing item with
+  `attributes.found: false`, severity `unknown`, and `freshness: missing`; the
+  read reports `complete: false` with `unmatched_binding`. A named monitor with
+  an empty heartbeat list gives an item with `state: no_heartbeat`, severity
+  `unknown`, and reports `empty_result` with complete coverage. A missing
+  heartbeat never reports `down`. A name that two monitors have gives an item
+  with `state: ambiguous` and a partial read. Configure the monitor id then.
+- The public status page is the default read mode and needs no credential. A
+  deployment may put the page behind a reverse proxy with HTTP basic
+  authentication or a static header. Configure the matching `basic` or
+  `header` auth scheme on the source. The credential is not a Uptime Kuma login
+  and the adapter never uses `/login` or Socket.IO.
+- Status numbers map from the tag: `0` is `down` with severity `error`, `1` is
+  `up` with severity `info`, `2` is `pending` with severity `warning`, and `3`
+  is `maintenance` with severity `info`. Another number is `unknown`. The
+  adapter keeps `source_status`, and `ping_ms` when the ping is a number. It
+  drops every URL, monitor name that the binding does not name, group, tag, and
+  incident field. The public `msg` field is always empty at the tag and never
+  enters an item. The `source_id` is a keyed opaque identifier of the upstream
+  monitor id.
+- The public heartbeat `time` is naive UTC text with the format
+  `YYYY-MM-DD HH:mm:ss.SSS`. A MariaDB database gives no milliseconds. The
+  adapter parses both in UTC and reports `source_time_known: true` and
+  `source_zone_known: true`. A record with an invalid status or time is
+  discarded and counted. An invalid ping does not discard its record. A snapshot
+  selects the latest valid heartbeat. A window reports the heartbeats inside
+  it, marks `attributes.change` on a state change, and sets the window bounds.
+- The server keeps at most 100 heartbeats for each monitor in the heartbeat
+  query and gives no total. When the oldest returned heartbeat of a monitor is
+  later than the window start, the read reports `retention_limited: true` and
+  `complete: false`. The adapter bounds the items of one read by the local
+  budget, counts discarded records, and makes the read incomplete on a failed
+  heartbeat route, a missing monitor, a discarded record, or a bound. Both
+  responses hold configuration and monitor data, so each read sends no source
+  cache header.
+
+## Scrutiny
+
+The Scrutiny adapter reads the current disk summary and the database health
+state. It is unverified against a live server. The behavior follows Scrutiny
+v0.11.0. The adapter has this behavior:
+
+- The source `base_url` is the server root, or the value of
+  `web.listen.basepath`. The adapter sends `GET /api/summary` and
+  `GET /api/health` for each read. It sends no query value, no history route,
+  no device detail route, and no write request.
+- The binding names each disk by `scrutiny_uuid`, the key of the summary map.
+  The collector derives it as UUIDv5 over the namespace, model name, serial
+  number, and WWN (`collector/pkg/detect/scrutiny_uuid.go`). It is the only
+  non-empty map key, and it separates disks that share a WWN. A binding by WWN
+  would need a scan of all records, and an empty or differently formatted WWN
+  would lose the disk. A label gives a readable `source_id`; without a label
+  the source id is a keyed opaque identifier. The adapter never emits the
+  upstream map key, serial number, WWN, device path, host identifier, model,
+  or label of the device. It emits only configured labels, closed state words,
+  bounded numbers, and parsed timestamps.
+- The adapter matches all records of the map, sorts the map keys before the
+  bound, and then emits the configured disks in binding order. A disk in the
+  binding that the summary does not hold gives an explicit missing item with
+  `attributes.state: missing`, `attributes.found: false`, severity `unknown`,
+  and `freshness: missing`. The read reports `complete: false` with
+  `unmatched_binding`. An invalid record is discarded and counted; the read
+  reports `complete: false` with `partial_invalid_records`. A binding above
+  the local item budget reports `truncated: true` and `complete: false`.
+- `device_status` is a bit mask. Bit 1 gives `failed_smart: true` and bit 2
+  gives `failed_scrutiny: true`; either bit gives `state: failed` with
+  severity `error`, also without a sample. Bit 8 is the passed override; alone
+  it gives `state: override` with severity `warning`. Any other bit sets
+  `unknown_status_bits: true`. Without a failure bit, it gives `state:
+  unknown` with severity `unknown`. An archived disk gives `state: archived`
+  with severity `info`.
+- An item is `resource_state` with `attributes.temperature_c` and
+  `attributes.power_on_hours` when the sample holds positive values. The
+  server omits a zero value. When no failure bit is set, a missing `smart`
+  member or a missing or zero collector date gives `state: unknown`, not
+  healthy. `observed_at` is `collector_date` when it is a valid sample time,
+  with `source_time_known: true`. Otherwise `observed_at` is the collection
+  time with `source_time_known: false`.
+- `stale_after` sets the collector-date threshold from `1m` through `720h`.
+  The default is `24h`. An older sample gives `state: stale` with severity
+  `warning`, `collector_stale: true`, and `collector_age_seconds`. A future
+  collector date gives `state: unknown` with severity `warning` and
+  `collector_date_future: true`. Neither case looks healthy.
+- The summary response holds serial numbers, device paths, and host
+  identifiers, so the adapter reads each response with the source cache
+  disabled. The health route has no version or error object. A health 500
+  holds raw driver text in `error`; the adapter never reports that text. A
+  failed health route keeps the valid disk items and marks the read
+  `complete: false` with `partial_fetch`. A summary HTTP 500 or `success:
+  false` is an error whose message holds no response body. Scrutiny has no
+  authentication, so bind it to loopback or an authenticating read-only proxy.
+- One binding reads a snapshot for `service_status`. The evidence kind is
+  `resource_state`. The kind is not part of `incident_context`. The
+  temperature history route and device detail route are out of scope. The
+  `failed_crons` API is not offered.
+
+## Gotify
+
+The Gotify adapter reads stored notifications for one configured application.
+It is unverified against a live server. The field names follow the Gotify
+server source at tag `v3.2.0`. Every read uses `httpx.WithoutStore`, because a
+message body holds notification text. The adapter has this behavior:
+
+- The adapter sends only `GET /application/{id}/message` with the `limit` and
+  `since` query parameters. The configuration supplies the application id. The
+  adapter never calls `GET /application`, because the response body of that
+  route holds application tokens. It sends no write request and never follows
+  the `next` URL of a response.
+- The auth scheme is `header` with `X-Gotify-Key` or `bearer`. Use a dedicated
+  client token. Gotify has no token scopes, so a client token can also delete
+  messages. An application token can only send messages and does not read.
+- HTTP 404 for the configured application is an explicit source outcome with
+  reason `unmatched_binding`. The server gives the same answer for an absent
+  application and for an application of another user. HTTP 401 and 403 give `authentication_failed`.
+  Another status gives `upstream_error`. A failure after the first page keeps
+  the validated records and reports `partial_fetch`.
+- The adapter requests `limit=200` on every page and reads at most five pages.
+  It takes the cursor only from an integer `paging.since` value and builds the
+  next request itself. A cursor that does not go down, a cursor that does not
+  name the last valid message id of the page, or a page count that does not
+  match the records gives `pagination_unverified`. A page body without a
+  usable `paging` object gives `partial_fetch`. The page budget gives
+  `truncated` and `complete: false`. A repeated message id across or within
+  pages gives `pagination_overlap`.
+- The server orders the records by id descending (`ORDER BY messages.id
+  desc`), so a clock change can put an older date after a newer id. The walk
+  stops when the oldest date of a page is before the window start. That stop
+  gives `unknown_history_coverage` and `complete: false`, because one early
+  date does not prove that no later message exists. The adapter drops records
+  outside the window. A `since` value that is not lower than the previous
+  cursor, or a record id that is not lower than the cursor, is not trusted.
+- The evidence kind is `notification`. `observed_at` contains the message
+  `date` that the server stored, and `retrieved_at` contains the read time. A
+  record with a missing id, a different `appid`, a missing message, or an
+  invalid date is discarded and counted. A missing or invalid date also
+  counts in `unknown_time_records`; collection time is never a substitute.
+  A discarded record gives `partial_invalid_records`.
+- The adapter always drops `extras`. No tool argument can select the
+  application or a route. The title and the message body stay out of the
+  evidence unless the binding sets `include_title: true` or
+  `include_message: true`. Text that reaches the evidence goes through
+  control-character removal, redaction, instruction-like text neutralization,
+  and a byte bound of `limits.max_log_line_bytes`. A cut gives
+  `truncated: true` on the item.
+- The priority is an integer without an upstream bound. The adapter maps 3 and
+  lower to `info`, 4 to 8 to `warning`, and 9 and higher to `error`. A missing
+  priority gives severity `unknown` and `attributes.priority_valid: false`, and
+  no `priority` attribute. The sender selects the priority. The summary states
+  the priority, or the title and the body when the binding opts in.
+- A message proves that the server stored it. It does not prove delivery or
+  display on a client. Messages can be deleted from the server, so an empty
+  window does not prove that no notification existed. Every Gotify source
+  reports `retention_limited: true` and `complete: false` unless a more
+  specific loss applies. When the binding sets `retention`, a window that
+  starts before `now - retention` also reports `retention_limited`. A window
+  that starts inside the stated retention still reports `retention_limited`,
+  because the server does not enforce a retention value that the adapter can
+  read.
+- The server has no health route with a stable coverage meaning for this
+  adapter, so Gotify provides `incident_context` only. It is not part of
+  `search_logs`, and `service_status` reports it as `skipped`.

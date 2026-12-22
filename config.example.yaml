@@ -216,6 +216,60 @@ sources:
       scheme: bearer
       token_env: TAILSCALE_API_TOKEN
 
+  unifi:
+    kind: unifi
+    # Use a local console only. Never use the cloud connector host.
+    base_url: https://console.example.internal/proxy/network/integration
+    # The key has full controller authority. It has no read-only role.
+    auth:
+      scheme: header
+      header: X-API-KEY
+      token_env: UNIFI_API_KEY
+
+  opensearch:
+    kind: opensearch
+    base_url: https://opensearch.example.internal:9200
+    # Use a credential with cluster_monitor and read on the bound indices.
+    auth:
+      scheme: bearer
+      token_env: OPENSEARCH_TOKEN
+
+  uptime-kuma:
+    kind: uptime_kuma
+    base_url: http://uptime-kuma.example.internal:3001
+    # The public status page needs no credential. A reverse proxy may protect
+    # it with HTTP basic or a static header; use the matching auth block.
+    # auth:
+    #   scheme: header
+    #   header: X-Proxy-Key
+    #   token_env: UPTIME_KUMA_PROXY_KEY
+
+  scrutiny:
+    kind: scrutiny
+    base_url: http://scrutiny.example.internal:8080
+    # Scrutiny has no authentication. Use a loopback address, or put an
+    # authenticating read-only proxy in front of the server.
+    # Put no write route behind this base_url.
+
+  grafana:
+    kind: grafana
+    base_url: http://grafana.example.internal:3000
+    # Use a service account token with the annotations:read permission.
+    # The adapter reads GET /api/annotations only.
+    auth:
+      scheme: bearer
+      token_env: GRAFANA_TOKEN
+
+  gotify:
+    kind: gotify
+    base_url: https://gotify.example.internal
+    # Use a dedicated client token. Gotify has no scopes, so a client token
+    # can also delete messages. Do not use an application token.
+    auth:
+      scheme: header
+      header: X-Gotify-Key
+      token_env: GOTIFY_CLIENT_TOKEN
+
 # The auth block supports five schemes. Each one maps to one request header:
 #   bearer:        Authorization: Bearer TOKEN
 #   basic:         Authorization: Basic BASE64(USER_NAME:PASSWORD)
@@ -338,6 +392,47 @@ services:
         # Use - for the default tailnet of the credential.
         tailnet: "-"
         devices: [nmedia0001CNTRL]
+      unifi:
+        source: unifi
+        site: default
+        devices: [media-switch]
+        client_count: false
+      opensearch:
+        source: opensearch
+        # Cluster health is always read. A search needs the fixed query, time
+        # field, message field, and _source allowlist below.
+        indices: [app-logs]
+        query: "level:ERROR AND service:api"
+        time_field: "@timestamp"
+        message_field: message
+        fields: ["@timestamp", message, level, service]
+        size: 100
+        timeout: 1s
+        terminate_after: 10000
+        max_window: 24h
+      uptime_kuma:
+        source: uptime-kuma
+        slug: public-status
+        monitors: [api, "2"]
+      scrutiny:
+        source: scrutiny
+        # Collector dates older than this value give a warning.
+        stale_after: 24h
+        disks:
+          - scrutiny_uuid: "00000000-0000-4000-8000-000000000001"
+            label: "pool-a"
+      grafana:
+        source: grafana
+        # Tags and one dashboard UID scope the read. A binding needs a scope.
+        tags: ["env:prod"]
+        include_text: false
+      gotify:
+        source: gotify
+        application_id: 7
+        include_title: true
+        include_message: false
+        # Set the retention that the operator states for the server.
+        # retention: 24h
 
   - id: git-forge
     display_name: Git Forge

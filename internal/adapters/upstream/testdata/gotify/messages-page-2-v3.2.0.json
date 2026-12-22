@@ -1,0 +1,17 @@
+{
+  "paging": {
+    "size": 1,
+    "limit": 200,
+    "since": 0
+  },
+  "messages": [
+    {
+      "id": 1,
+      "appid": 7,
+      "message": "older-page-marker: media sync finished on nas.example.internal",
+      "title": "Sync complete",
+      "priority": 0,
+      "date": "2026-12-04T08:30:00+01:00"
+    }
+  ]
+}

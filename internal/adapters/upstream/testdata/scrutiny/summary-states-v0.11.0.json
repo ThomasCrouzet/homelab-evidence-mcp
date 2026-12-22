@@ -1,0 +1,50 @@
+{
+  "success": true,
+  "data": {
+    "summary": {
+      "00000000-0000-4000-8000-000000000101": {
+        "device": {"archived": false, "device_status": 0, "serial_number": "EXAMPLE-SERIAL-0101", "device_name": "/dev/sda", "host_id": "example-host", "wwn": "5000000000000101"},
+        "smart": {"collector_date": "2026-12-21T10:00:00Z", "temp": 34, "power_on_hours": 1200}
+      },
+      "00000000-0000-4000-8000-000000000102": {
+        "device": {"archived": false, "device_status": 1, "serial_number": "EXAMPLE-SERIAL-0102", "device_name": "/dev/sdb", "host_id": "example-host", "wwn": "5000000000000102"},
+        "smart": {"collector_date": "2026-12-21T10:00:00Z", "temp": 35, "power_on_hours": 1300}
+      },
+      "00000000-0000-4000-8000-000000000103": {
+        "device": {"archived": false, "device_status": 2, "serial_number": "EXAMPLE-SERIAL-0103", "device_name": "/dev/sdc", "host_id": "example-host", "wwn": "5000000000000103"},
+        "smart": {"collector_date": "2026-12-21T10:00:00Z", "temp": 36, "power_on_hours": 1400}
+      },
+      "00000000-0000-4000-8000-000000000104": {
+        "device": {"archived": false, "device_status": 3, "serial_number": "EXAMPLE-SERIAL-0104", "device_name": "/dev/sdd", "host_id": "example-host", "wwn": "5000000000000104"},
+        "smart": {"collector_date": "2026-12-21T10:00:00Z", "temp": 37, "power_on_hours": 1500}
+      },
+      "00000000-0000-4000-8000-000000000105": {
+        "device": {"archived": false, "device_status": 4, "serial_number": "EXAMPLE-SERIAL-0105", "device_name": "/dev/sde", "host_id": "example-host", "wwn": "5000000000000105"},
+        "smart": {"collector_date": "2026-12-21T10:00:00Z", "temp": 38, "power_on_hours": 1600}
+      },
+      "00000000-0000-4000-8000-000000000106": {
+        "device": {"archived": false, "device_status": 0, "serial_number": "EXAMPLE-SERIAL-0106", "device_name": "/dev/sdf", "host_id": "example-host", "wwn": "5000000000000106"},
+        "smart": {"collector_date": "2026-12-01T10:00:00Z", "temp": 39, "power_on_hours": 1700}
+      },
+      "00000000-0000-4000-8000-000000000107": {
+        "device": {"archived": false, "device_status": 0, "serial_number": "EXAMPLE-SERIAL-0107", "device_name": "/dev/sdg", "host_id": "example-host", "wwn": "5000000000000107"}
+      },
+      "00000000-0000-4000-8000-000000000108": {
+        "device": {"archived": false, "device_status": 0, "serial_number": "EXAMPLE-SERIAL-0108", "device_name": "/dev/sdh", "host_id": "example-host", "wwn": "5000000000000108"},
+        "smart": {"collector_date": "0001-01-01T00:00:00Z"}
+      },
+      "00000000-0000-4000-8000-000000000109": {
+        "device": {"archived": true, "device_status": 0, "serial_number": "EXAMPLE-SERIAL-0109", "device_name": "/dev/sdi", "host_id": "example-host", "wwn": "5000000000000109"},
+        "smart": {"collector_date": "2026-12-21T10:00:00Z", "temp": 40, "power_on_hours": 1800}
+      },
+      "00000000-0000-4000-8000-000000000110": {
+        "device": {"archived": false, "device_status": 0, "serial_number": "EXAMPLE-SERIAL-0110", "device_name": "/dev/sdj", "host_id": "example-host", "wwn": "5000000000000110"},
+        "smart": {"collector_date": "2030-01-01T00:00:00Z", "temp": 41, "power_on_hours": 1900}
+      },
+      "00000000-0000-4000-8000-000000000111": {
+        "device": {"archived": false, "device_status": 8, "serial_number": "EXAMPLE-SERIAL-0111", "device_name": "/dev/sdk", "host_id": "example-host", "wwn": "5000000000000111"},
+        "smart": {"collector_date": "2026-12-21T10:00:00Z", "temp": 42, "power_on_hours": 2000}
+      }
+    }
+  }
+}

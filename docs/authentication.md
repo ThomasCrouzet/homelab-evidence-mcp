@@ -204,6 +204,16 @@ and a redirect.
   `TestHeaderFingerprint_DistinguishesSecretValues`. The client deactivates the
   cache when it cannot read the random key.
 
+## Unauthenticated sources
+
+The Scrutiny server has no authentication and no read-only account. Bind its
+`base_url` to a loopback address, or put an authenticating read-only proxy in
+front of it. Put no write route behind that `base_url`. The adapter sends only
+`GET /api/summary` and `GET /api/health`, but the server itself accepts write
+routes from any client that can reach it. The doctor checks the configured
+`base_url` shape and makes no request. It cannot prove that the exposed server
+is loopback-only or behind a proxy.
+
 ## Compatibility
 
 An existing source with `token_env`, `token_file`, or `token_header` keeps its

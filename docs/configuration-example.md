@@ -9,8 +9,9 @@ This example has this topology:
 - The MCP client host runs `homelab-evidence-mcp` as a stdio process.
 - The monitoring host gives access to Gatus, Loki, Healthchecks, Beszel, ntfy,
   Prometheus, Alertmanager, the metrics endpoints, the Kubernetes API, Proxmox
-  VE, Proxmox Backup Server, OPNsense, AdGuard Home, Home Assistant, and the
-  Tailscale API.
+  VE, Proxmox Backup Server, OPNsense, AdGuard Home, Home Assistant, the
+  Tailscale API, UniFi Network, OpenSearch, Uptime Kuma, Scrutiny, Grafana, and
+  Gotify.
 - Each Docker host gives access through a read-limited socket proxy.
 
 ## Pilot services
@@ -115,6 +116,47 @@ sources:
     auth:
       scheme: bearer
       token_env: TAILSCALE_API_TOKEN
+  unifi:
+    kind: unifi
+    base_url: https://console.example.internal/proxy/network/integration
+    auth:
+      scheme: header
+      header: X-API-KEY
+      token_env: UNIFI_API_KEY
+  opensearch:
+    kind: opensearch
+    base_url: https://opensearch.example.internal:9200
+    auth:
+      scheme: basic
+      username: evidence-reader
+      password_env: OPENSEARCH_PASSWORD
+  uptime-kuma:
+    kind: uptime_kuma
+    base_url: http://uptime-kuma.example.internal:3001
+    # The public status page needs no credential. A reverse proxy with HTTP
+    # basic or a static header can protect it; use the matching scheme here.
+    # auth:
+    #   scheme: header
+    #   header: X-Proxy-Key
+    #   token_env: UPTIME_KUMA_PROXY_KEY
+  scrutiny:
+    kind: scrutiny
+    base_url: http://scrutiny.example.internal:8080
+    # Scrutiny has no authentication. Use a loopback address or an
+    # authenticating read-only proxy.
+  grafana:
+    kind: grafana
+    base_url: http://grafana.example.internal:3000
+    auth:
+      scheme: bearer
+      token_env: GRAFANA_TOKEN
+  gotify:
+    kind: gotify
+    base_url: https://gotify.example.internal
+    auth:
+      scheme: header
+      header: X-Gotify-Key
+      token_env: GOTIFY_CLIENT_TOKEN
 services:
   - id: media
     display_name: Media
@@ -153,7 +195,39 @@ services:
         source: home-assistant
         entities: [sensor.media_cpu_temperature]
       tailscale: { source: tailscale, tailnet: "-", devices: [nmedia0001CNTRL] }
+      unifi:
+        source: unifi
+        site: default
+        devices: [media-switch]
+        client_count: false
+      opensearch:
+        source: opensearch
+        indices: [app-logs]
+        query: "level:ERROR AND service:media"
+        time_field: "@timestamp"
+        message_field: message
+        fields: ["@timestamp", message, level]
+      uptime_kuma:
+        source: uptime-kuma
+        slug: public-status
+        monitors: [api, "2"]
+      scrutiny:
+        source: scrutiny
+        stale_after: 24h
+        disks:
+          - scrutiny_uuid: "00000000-0000-4000-8000-000000000001"
+            label: pool-a
+      grafana: { source: grafana, tags: ["env:prod"], include_text: false }
+      gotify:
+        source: gotify
+        application_id: 7
+        include_title: true
+        include_message: false
 ```
+
+The Uptime Kuma public status page is the default read mode. If a reverse proxy
+protects the page, use source `auth` with `scheme: basic` or
+`scheme: header`; the adapter does not log in to Uptime Kuma.
 
 On Unix, store the configuration file in a directory that is not in the
 repository. Set its mode to `0600`. On Windows, set a user-only ACL. The

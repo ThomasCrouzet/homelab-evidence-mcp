@@ -1,0 +1,31 @@
+{
+  "paging": {
+    "size": 2,
+    "limit": 200,
+    "since": 2,
+    "next": "/application/7/message?limit=200&since=2"
+  },
+  "messages": [
+    {
+      "id": 3,
+      "appid": 7,
+      "message": "backup job media-daily finished on nas.example.internal",
+      "title": "Backup complete",
+      "priority": 4,
+      "date": "2026-12-04T09:15:00.5045044+01:00",
+      "extras": {
+        "home::appliances::lighting::on": {
+          "brightness": 15
+        }
+      }
+    },
+    {
+      "id": 2,
+      "appid": 7,
+      "message": "disk usage of example.internal reached the warning level",
+      "title": "Storage warning",
+      "priority": 9,
+      "date": "2026-12-04T09:05:00.1200000+01:00"
+    }
+  ]
+}

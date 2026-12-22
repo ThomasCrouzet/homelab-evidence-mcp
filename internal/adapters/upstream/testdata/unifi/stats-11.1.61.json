@@ -1,0 +1,1 @@
+{"cpuUtilizationPct":12.5,"memoryUtilizationPct":34.25,"loadAverage1Min":0.42,"loadAverage5Min":0.35,"loadAverage15Min":0.3,"uptimeSec":86400,"lastHeartbeatAt":"2026-12-20T10:00:00.000Z","nextHeartbeatAt":"2026-12-20T10:05:00.000Z","interfaces":{"radios":[]},"uplink":{"rxRateBps":1000,"txRateBps":2000}}

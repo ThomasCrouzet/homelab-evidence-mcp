@@ -165,6 +165,19 @@ release that the live check used.
   or a service call. The binding refuses `person`, `device_tracker` and `zone`
   entities because their state is a location. History and logbook need the
   recorder. Logbook entries report only time, domain and configured entity.
+- **OpenSearch**:
+  Compatibility: unverified
+  Upstream version: OpenSearch 3.10.1
+  Evidence: documented replay of the root, cluster health, search, partial
+  shard, empty and malformed fixtures under
+  `internal/adapters/upstream/testdata/opensearch/`
+  Access path: `GET /`, `GET /_cluster/health?level=cluster`, and an optional
+  fixed `GET /{indices}/_search`
+  Gap: no live cluster check. The kind serves `service_status` and
+  `incident_context` only; it is not part of `search_logs`. The adapter sends
+  no POST request, no request body, no scroll, and no `source` parameter. It
+  refuses a server that does not prove OpenSearch on `GET /`. Elasticsearch is
+  not supported.
 - **Tailscale**:
   Compatibility: unverified
   Upstream version: tailscale.com/client/tailscale/v2 v2.13.0 (devices list)
@@ -175,6 +188,69 @@ release that the live check used.
   Gap: no live tailnet check. The API has no version marker in the response.
   Headscale and older `fields` variants are not verified. The adapter reads no
   local API and calls no write route.
+- **UniFi**:
+  Compatibility: unverified
+  Upstream version: UniFi Network 11.1.61
+  Evidence: documented replay of the seven files under
+  `internal/adapters/upstream/testdata/unifi/`, with synthetic coverage of
+  invalid records, failed routes, and an absent site or device
+  Access path: `GET /v1/info`, `GET /v1/sites`, `GET /v1/sites/{siteId}/devices`,
+  `GET /v1/sites/{siteId}/devices/{deviceId}/statistics/latest`, and
+  `GET /v1/sites/{siteId}/clients?limit=0&offset=0` on a local console, with
+  `X-API-KEY` authentication
+  Gap: no live console check. The API key has full controller authority and no
+  read-only role. The adapter reads no client record and no cloud connector
+  host. The first Network release that exposed `/proxy/network/integration` is
+  not verified
+- **UptimeKuma**:
+  Compatibility: unverified
+  Upstream version: Uptime Kuma 2.5.13 (public status page)
+  Evidence: documented replay of
+  `internal/adapters/upstream/testdata/uptimekuma/status-page-2.5.13.json` and
+  `internal/adapters/upstream/testdata/uptimekuma/heartbeat-2.5.13.json`
+  Access path: `GET /api/status-page/{slug}` and
+  `GET /api/status-page/heartbeat/{slug}` with public access or a proxy
+  `basic` or `header` credential
+  Gap: no live check. The adapter reads no Socket.IO stream, no `/metrics`
+  route, no badge, and no write route. The server keeps at most 100
+  heartbeats for each monitor and gives no total.
+- **Scrutiny**:
+  Compatibility: unverified
+  Upstream version: Scrutiny v0.11.0
+  Evidence: documented replay of the summary and health fixtures under
+  `internal/adapters/upstream/testdata/scrutiny/`, with synthetic coverage of
+  passed, failed, unknown, stale, missing, archived, override, and future dates
+  Access path: `GET /api/summary` and `GET /api/health` with no authentication
+  Gap: no live check. The server has no authentication, so bind it to loopback
+  or an authenticating read-only proxy. The adapter reads no history route,
+  device detail route, or write route. The summary wrapper has no error object
+  in the handler, and a failed health route holds raw driver text that the
+  adapter never reports.
+- **Grafana**:
+  Compatibility: unverified
+  Upstream version: Grafana v13.4.0 (annotations list)
+  Evidence: documented replay of
+  `internal/adapters/upstream/testdata/grafana/annotations-v13.4.0.json`
+  Access path: `GET /api/annotations` with `bearer` and the `annotations:read`
+  permission
+  Gap: no live check. The `/apis` annotation path and the `/api/health` body at
+  v13.4.0 are unverified. An empty array can also mean a denied dashboard scope,
+  because Grafana filters annotations by dashboard permission; an empty array is
+  reported as `empty_result` with `complete: false`. Alert annotations report
+  the history of a state change, never the current alert state. Only
+  `incident_context` is served. The adapter calls no write route.
+- **Gotify**:
+  Compatibility: unverified
+  Upstream version: gotify/server v3.2.0 (message history)
+  Evidence: documented replay of the paged, empty, and not-found fixtures under
+  `internal/adapters/upstream/testdata/gotify/`, with synthetic coverage of
+  malformed and hostile records
+  Access path: `GET /application/{id}/message` with `limit` and `since` for one
+  configured application id, with at most five pages of 200 messages
+  Gap: no live check. The API has no version marker in the message response.
+  The adapter never calls `GET /application`. A client token can delete
+  messages because Gotify has no token scopes. The server retention value is
+  not readable, so every source reports `retention_limited: true`.
 
 ## Read-only scopes
 
@@ -231,6 +307,28 @@ the upstream scope:
 - Tailscale: use a bearer credential with the `devices:core:read` scope. The
   adapter sends only `GET /api/v2/tailnet/{tailnet}/devices` with the default
   fields. It calls no write route and no local API.
+- UniFi Network: the API key has full controller authority. The console offers
+  no read-only role for the integration API. Accept that risk or put a
+  read-only reverse proxy in front. The proxy permits `GET` on `/v1/info`,
+  `/v1/sites`, `/v1/sites/{siteId}/devices`,
+  `/v1/sites/{siteId}/devices/{deviceId}/statistics/latest`, and
+  `/v1/sites/{siteId}/clients` only. The adapter reads a local console only
+  and refuses the cloud connector host.
+- Uptime Kuma: the public status page is the default read mode and needs no
+  credential. When a reverse proxy protects the status page, configure HTTP
+  basic or a static header in the proxy; this project reads with a `basic` or
+  `header` auth scheme and the adapter adds no Uptime Kuma login.
+  The adapter sends only the two public status-page GET routes and calls no
+  Socket.IO stream, no `/metrics` route, and no write route.
+- Grafana: use a service account token with the `annotations:read` permission.
+  The adapter sends only `GET /api/annotations` with an explicit time window,
+  limit, and binding scope. A token without permission on a dashboard can get an
+  empty array for that scope, so an empty result also means a denied scope.
+- Gotify: create a dedicated non-admin user and a client token for that user.
+  Gotify has no token scopes, so a client token can also delete messages. Do
+  not use an application token: it can send messages but cannot read them. The
+  narrowest scope is a reverse proxy rule that permits `GET` on
+  `/application/{id}/message` only.
 
 The server does not refresh, rotate, or create credentials. Provision and rotate
 them outside the server. A restart reads the new value from `token_env` or

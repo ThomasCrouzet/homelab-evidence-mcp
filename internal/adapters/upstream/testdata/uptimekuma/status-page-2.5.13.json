@@ -1,0 +1,48 @@
+{
+  "config": {
+    "slug": "public-status",
+    "title": "Example status page",
+    "description": "Synthetic example status page",
+    "icon": "",
+    "autoRefreshInterval": 60,
+    "theme": "auto",
+    "published": true,
+    "showTags": true,
+    "customCSS": "",
+    "footerText": "",
+    "showPoweredBy": true,
+    "analyticsId": ""
+  },
+  "incidents": [
+    {
+      "id": 1,
+      "title": "Synthetic incident title",
+      "content": "Synthetic incident content must stay out of evidence",
+      "style": "warning",
+      "pin": true,
+      "active": true
+    }
+  ],
+  "publicGroupList": [
+    {
+      "id": 1,
+      "name": "Core",
+      "weight": 1,
+      "monitorList": [
+        {"id": 1, "name": "api", "sendUrl": false, "type": "http"},
+        {"id": 2, "name": "backup", "sendUrl": false, "type": "push"},
+        {
+          "id": 3,
+          "name": "cron",
+          "sendUrl": true,
+          "type": "http",
+          "url": "https://example.invalid/status-target",
+          "tags": [{"name": "private-tag", "color": "#ffffff"}]
+        },
+        {"id": 4, "name": "maint", "sendUrl": false, "type": "http"},
+        {"id": 5, "name": "quiet", "sendUrl": false, "type": "http"}
+      ]
+    }
+  ],
+  "maintenanceList": []
+}
