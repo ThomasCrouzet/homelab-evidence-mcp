@@ -121,7 +121,7 @@ func exampleKind() registry.Kind {
 		Tools:             []registry.Tool{registry.ToolServiceStatus},
 		SummarySeverities: []evidence.Severity{evidence.SeverityInfo, evidence.SeverityWarning},
 		Capabilities:      []string{"state"},
-		Feature:           "evidence_states",
+		Feature:           "example",
 		CompatibilityNote: "GET /v1/state returns the state of one target",
 		Binding: config.BindingCodec{
 			Kind: "example",

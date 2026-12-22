@@ -16,6 +16,7 @@ func kubernetesKind() registry.Kind {
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityWarning, evidence.SeverityError},
 		Capabilities:      []string{"service_status", "incident_context", "pods", "events"},
+		Feature:           "kubernetes",
 		CompatibilityNote: "Kubernetes uses GET list routes for pods and core v1 events in each configured namespace. It reads no secret, log, or exec route.",
 		Binding:           config.BindingCodecFor("kubernetes"),
 		NewAdapter: func(env registry.AdapterEnv) (any, error) {

@@ -144,7 +144,10 @@ type Kind struct {
 	SummarySeverities []evidence.Severity
 	// Capabilities lists the doctor capability words of the kind.
 	Capabilities []string
-	// Feature is the optional evidence_capabilities feature word of the kind.
+	// Feature is the evidence_capabilities feature word of the kind. The word
+	// equals the kind name, so that the list holds one word for each kind and a
+	// client that reads only `features` sees every kind. The `adapter_kinds`
+	// field stays the only list of kinds.
 	Feature string
 	// CompatibilityNote describes the read route of the kind.
 	CompatibilityNote string
@@ -256,6 +259,9 @@ func descriptorProblems(kind Kind, seen map[evidence.SourceKind]Kind) []string {
 	}
 	if len(kind.Capabilities) == 0 {
 		problems = append(problems, fmt.Sprintf("kind %q declares no capability", name))
+	}
+	if strings.TrimSpace(kind.Feature) == "" {
+		problems = append(problems, fmt.Sprintf("kind %q has no feature word: set Feature to the kind name", name))
 	}
 	if len(kind.SummarySeverities) == 0 {
 		problems = append(problems, fmt.Sprintf("kind %q declares no summary severity", name))

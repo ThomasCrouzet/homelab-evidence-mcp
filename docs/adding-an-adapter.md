@@ -72,7 +72,8 @@ The examples use the kind `prom`.
    - `Tools`: the tools that read the kind.
    - `SummarySeverities`: the severities that `factual_summary` counts.
    - `Capabilities`: the doctor capability words.
-   - `Feature`: an optional word for `evidence_capabilities.features`.
+   - `Feature`: the `evidence_capabilities.features` word. Set it to the kind
+     name.
    - `CompatibilityNote`: the method, the path, and the read limits.
    - `Binding`: `config.BindingCodecFor("prom")`.
    - `NewAdapter`: the client constructor. It receives `registry.AdapterEnv`.
@@ -170,6 +171,10 @@ See [timestamp quality](evidence-model.md#timestamp-quality).
   severity, codec, rank, or client constructor.
 - It refuses a tool without its read functions, and a kind that the doctor
   cannot check.
+- It refuses a kind without a feature word. Each kind gives its own kind name,
+  so `features` holds one word for each kind. `adapter_kinds` stays the only
+  list of kinds. `TestFeatureWordsMatchKindNames` fails when a word does not
+  equal the kind name.
 - Do not report a complete read when data is missing. A partial read sets
   `complete` to `false` and gives a reason.
 
@@ -180,6 +185,7 @@ These tests fail when a step is missing:
 | Missing step | Test |
 | --- | --- |
 | 2 or 4 | `TestCodecsAndDescriptorsMatch` |
+| 3, `Feature` | `TestFeatureWordsMatchKindNames` |
 | 5, kind name | `TestConfigSchemaListsEveryRegisteredKind` |
 | 5, binding keys | `TestServiceSchemaExposesEverySourceShape` |
 | 6 or 7, case file | `TestAdapterConformance` |
@@ -402,7 +408,7 @@ func exampleKind() registry.Kind {
 		Tools:             []registry.Tool{registry.ToolServiceStatus},
 		SummarySeverities: []evidence.Severity{evidence.SeverityInfo, evidence.SeverityWarning},
 		Capabilities:      []string{"state"},
-		Feature:           "evidence_states",
+		Feature:           "example",
 		CompatibilityNote: "GET /v1/state returns the state of one target",
 		Binding: config.BindingCodec{
 			Kind: "example",

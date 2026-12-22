@@ -185,6 +185,9 @@ no search, so it is not a log source; `incident_context` still reports its
 cluster health.
 The AdGuard Home query log is opt-in in the binding and appears as `log_line`
 items in `incident_context`. The kind is not part of `search_logs`.
+Scrutiny puts the disk summary in `incident_context`, whatever the collection
+date. `observed_at` stays that date. A window that ends in the past holds only
+the samples inside it and reports `unsupported_history`.
 `search_logs` accepts optional `text`, `regex`, and `limit` arguments.
 When a service has two or more log sources, `sources` holds the outcome of
 each one, and `source` repeats the first kind in rank order. A one-source

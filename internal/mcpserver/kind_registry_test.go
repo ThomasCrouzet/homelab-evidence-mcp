@@ -265,8 +265,29 @@ func TestBuiltinCapabilityWords(t *testing.T) {
 			t.Errorf("%s capabilities %q, want %q", kind, got, want)
 		}
 	}
-	if features := app.kindFeatures(); len(features) < 2 || features[0] != "beszel" || features[1] != "ntfy" {
-		t.Errorf("features %v", features)
+	if features := app.kindFeatures(); !slices.Contains(features, "beszel") || !slices.Contains(features, "ntfy") {
+		t.Errorf("a feature word of the first release is missing: %v", features)
+	}
+}
+
+// TestFeatureWordsMatchKindNames proves that evidence_capabilities.features
+// holds one word for each registered kind, equal to its kind name. A client
+// that reads only this list then sees every kind, and adapter_kinds stays the
+// only list of kinds.
+func TestFeatureWordsMatchKindNames(t *testing.T) {
+	app := &App{catalog: builtinCatalog()}
+	var want []string
+	for _, kind := range builtinCatalog().Kinds() {
+		want = append(want, string(kind.Name))
+	}
+	if got := app.kindFeatures(); !slices.Equal(got, want) {
+		t.Fatalf("features %v, want %v", got, want)
+	}
+	// The documented example kind follows the same rule, because a reader of
+	// docs/adding-an-adapter.md copies its word.
+	example := exampleKind()
+	if example.Feature != string(example.Name) {
+		t.Fatalf("the example kind feature %q, want its kind name %q", example.Feature, example.Name)
 	}
 }
 

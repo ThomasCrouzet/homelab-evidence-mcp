@@ -18,6 +18,7 @@ func prometheusKind() registry.Kind {
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityWarning, evidence.SeverityError},
 		Capabilities:      []string{"service_status", "incident_context", "instant_queries", "range_queries", "rules", "alerts"},
+		Feature:           "prometheus",
 		CompatibilityNote: "Prometheus uses GET /api/v1/query, /api/v1/query_range, /api/v1/rules, and /api/v1/alerts. Every PromQL expression comes from the configuration.",
 		Binding:           config.BindingCodecFor("prometheus"),
 		NewAdapter: func(env registry.AdapterEnv) (any, error) {
