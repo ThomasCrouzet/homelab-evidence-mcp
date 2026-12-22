@@ -16,10 +16,14 @@
 # file. Do not disable verification.
 # Reference: https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#the-http-transport
 #
-# The firewall checks the Host header against the names that it knows and
-# refuses an unknown name. Caddy sends the upstream address in that header when
-# it proxies to HTTPS, so this file sets the configured name.
-# Reference: https://docs.opnsense.org/manual/settingsmenu.html
+# The firewall is reached by the name in OPNSENSE_UPSTREAM, so that name is the
+# only value to set. The Host header of each route is {upstream_hostport}, which
+# Caddy fills from that upstream address. Caddy states this rule for an HTTPS
+# upstream, where the Host header must match the certificate name.
+# Reference: https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#headers
+# OPNsense has a DNS rebind check and an Alternate Hostnames list in the web GUI
+# settings. I found no Host allowlist for API requests in the source, so this
+# example does not claim one.
 #
 # The firewall must accept API requests from this proxy only. Firewall the web
 # GUI port to the proxy host. A stolen key bypasses this file when the firewall
@@ -48,9 +52,9 @@ http://127.0.0.1:8081 {
 	handle @route_1 {
 		reverse_proxy https://OPNSENSE_UPSTREAM {
 			transport http {
-				tls_trusted_ca_certs OPNSENSE_CA_FILE
+				tls_trust_pool file OPNSENSE_CA_FILE
 			}
-			header_up Host firewall.example.internal
+			header_up Host {upstream_hostport}
 			header_up Authorization "Basic {env.OPNSENSE_BASIC_AUTH}"
 		}
 	}
@@ -63,9 +67,9 @@ http://127.0.0.1:8081 {
 	handle @route_2 {
 		reverse_proxy https://OPNSENSE_UPSTREAM {
 			transport http {
-				tls_trusted_ca_certs OPNSENSE_CA_FILE
+				tls_trust_pool file OPNSENSE_CA_FILE
 			}
-			header_up Host firewall.example.internal
+			header_up Host {upstream_hostport}
 			header_up Authorization "Basic {env.OPNSENSE_BASIC_AUTH}"
 		}
 	}
@@ -78,9 +82,9 @@ http://127.0.0.1:8081 {
 	handle @route_3 {
 		reverse_proxy https://OPNSENSE_UPSTREAM {
 			transport http {
-				tls_trusted_ca_certs OPNSENSE_CA_FILE
+				tls_trust_pool file OPNSENSE_CA_FILE
 			}
-			header_up Host firewall.example.internal
+			header_up Host {upstream_hostport}
 			header_up Authorization "Basic {env.OPNSENSE_BASIC_AUTH}"
 		}
 	}
@@ -93,9 +97,9 @@ http://127.0.0.1:8081 {
 	handle @route_4 {
 		reverse_proxy https://OPNSENSE_UPSTREAM {
 			transport http {
-				tls_trusted_ca_certs OPNSENSE_CA_FILE
+				tls_trust_pool file OPNSENSE_CA_FILE
 			}
-			header_up Host firewall.example.internal
+			header_up Host {upstream_hostport}
 			header_up Authorization "Basic {env.OPNSENSE_BASIC_AUTH}"
 		}
 	}

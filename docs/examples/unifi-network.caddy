@@ -14,9 +14,10 @@
 # verification.
 # Reference: https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#the-http-transport
 #
-# The console checks the Host header. Caddy sends the upstream address in that
-# header when it proxies to HTTPS, and the client value before version 2.11.
-# Neither value is the name that the console knows, so this file sets it.
+# The console is reached by the name in UNIFI_UPSTREAM, so that name is the only
+# value to set. The Host header of each route is {upstream_hostport}, which Caddy
+# fills from that upstream address. Caddy states this rule for an HTTPS
+# upstream, where the Host header must match the certificate name.
 # Reference: https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#headers
 #
 # The console must accept connections from this proxy only. Firewall its HTTPS
@@ -50,9 +51,9 @@ http://127.0.0.1:8081 {
 	handle @route_1 {
 		reverse_proxy https://UNIFI_UPSTREAM {
 			transport http {
-				tls_trusted_ca_certs UNIFI_CA_FILE
+				tls_trust_pool file UNIFI_CA_FILE
 			}
-			header_up Host unifi.example.internal
+			header_up Host {upstream_hostport}
 			header_up X-API-KEY {env.UNIFI_API_KEY}
 		}
 	}
@@ -66,9 +67,9 @@ http://127.0.0.1:8081 {
 	handle @route_2 {
 		reverse_proxy https://UNIFI_UPSTREAM {
 			transport http {
-				tls_trusted_ca_certs UNIFI_CA_FILE
+				tls_trust_pool file UNIFI_CA_FILE
 			}
-			header_up Host unifi.example.internal
+			header_up Host {upstream_hostport}
 			header_up X-API-KEY {env.UNIFI_API_KEY}
 		}
 	}
@@ -82,9 +83,9 @@ http://127.0.0.1:8081 {
 	handle @route_3 {
 		reverse_proxy https://UNIFI_UPSTREAM {
 			transport http {
-				tls_trusted_ca_certs UNIFI_CA_FILE
+				tls_trust_pool file UNIFI_CA_FILE
 			}
-			header_up Host unifi.example.internal
+			header_up Host {upstream_hostport}
 			header_up X-API-KEY {env.UNIFI_API_KEY}
 		}
 	}
@@ -97,9 +98,9 @@ http://127.0.0.1:8081 {
 	handle @route_4 {
 		reverse_proxy https://UNIFI_UPSTREAM {
 			transport http {
-				tls_trusted_ca_certs UNIFI_CA_FILE
+				tls_trust_pool file UNIFI_CA_FILE
 			}
-			header_up Host unifi.example.internal
+			header_up Host {upstream_hostport}
 			header_up X-API-KEY {env.UNIFI_API_KEY}
 		}
 	}
@@ -113,9 +114,9 @@ http://127.0.0.1:8081 {
 	handle @route_5 {
 		reverse_proxy https://UNIFI_UPSTREAM {
 			transport http {
-				tls_trusted_ca_certs UNIFI_CA_FILE
+				tls_trust_pool file UNIFI_CA_FILE
 			}
-			header_up Host unifi.example.internal
+			header_up Host {upstream_hostport}
 			header_up X-API-KEY {env.UNIFI_API_KEY}
 		}
 	}

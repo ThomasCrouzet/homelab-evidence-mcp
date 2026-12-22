@@ -225,8 +225,9 @@ is loopback-only or behind a proxy.
 
 ## Read-only proxy examples
 
-Four sources give a credential more authority than the adapter needs. A
-GET-only proxy reduces that authority. Each example is a Caddyfile with an
+Three sources give a credential more authority than the adapter needs, and a
+fourth, Scrutiny, accepts requests without any credential. A GET-only proxy
+reduces that authority. Each example is a Caddyfile with an
 exact route allowlist. The source `base_url` points at the proxy, and the proxy
 holds the upstream credential in its own environment. The MCP configuration
 then holds no upstream secret.
@@ -249,24 +250,23 @@ listener on a loopback address, or add a `basic_auth` directive to the site
 block. The route allowlist does not change in either case.
 
 Two of the examples use an `https://` upstream, because UniFi Network and
-OPNsense serve the API over HTTPS only. They trust the certificate of the
-product from a file and verify it, so the credential never travels in clear
-text. They also send the `Host` header that the product knows, because OPNsense
-refuses an unknown host name.
+OPNsense serve the API over HTTPS only. They trust the product certificate from
+a file with `tls_trust_pool file` and verify it, so the credential never travels
+in clear text. Each route sends `header_up Host {upstream_hostport}`, so the
+upstream name is the only value that a user replaces.
 
 The examples have two limits. Caddy checks that the listed query parameters are
-present, and it does not reject an extra parameter. The product ignores an
-unknown parameter. A path with a site or device identifier uses a regular
+present, and it does not reject an extra parameter. A path with a site or
+device identifier uses a regular
 expression for one segment, and the expression does not cross a slash.
 
 References:
 
-- Caddy `reverse_proxy`, the HTTP transport and its certificate options:
+- Caddy `reverse_proxy`, the HTTP transport and its certificate options,
+  including `tls_trust_pool`:
   <https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#the-http-transport>.
 - Caddy `header_up` and the `Host` header rule for an HTTPS upstream:
   <https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#headers>.
-- OPNsense web GUI host names and the DNS rebind check:
-  <https://docs.opnsense.org/manual/settingsmenu.html>.
 
 Tests: `TestProxyExamplesMatchAdapterRequests` compares each route list with
 the requests that the adapter sends to a local `httptest` server, in both

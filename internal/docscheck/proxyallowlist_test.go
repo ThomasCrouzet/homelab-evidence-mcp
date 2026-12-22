@@ -54,6 +54,7 @@ type proxyRequest struct {
 	path    string
 	query   url.Values
 	headers http.Header
+	host    string
 }
 
 // String gives the request in the form that a failure message prints.
@@ -128,8 +129,9 @@ type proxyExample struct {
 	tls bool
 	// caToken is the placeholder of the certificate file of the product.
 	caToken string
-	// hostHeader is the Host header that the product needs.
-	hostHeader string
+	// needsHost reports that the example sends the Host header of the
+	// upstream, which a name-based virtual host needs.
+	needsHost bool
 	// envName is the proxy variable that holds the upstream credential.
 	envName string
 	// authHeader and authPrefix give the header that the proxy injects.
@@ -137,6 +139,20 @@ type proxyExample struct {
 	authPrefix string
 	// collect reads the adapter routes against a local upstream.
 	collect func(t *testing.T) ([]proxyRequest, string)
+}
+
+// proxyRouteQuery gives the query parameters that the adapter always sends to
+// one route. Test 1 compares this table with the example, so the example cannot
+// drop a rule that the adapter needs.
+var proxyRouteQuery = map[string]map[string][]string{
+	"adguard_home": {"@route_3": {"limit", "older_than"}},
+	"unifi": {
+		"@route_2": {"limit", "offset"},
+		"@route_3": {"limit", "offset"},
+		"@route_5": {"limit", "offset"},
+	},
+	"scrutiny": {},
+	"opnsense": {},
 }
 
 var proxyExamples = []proxyExample{
@@ -148,7 +164,7 @@ var proxyExamples = []proxyExample{
 	{
 		name: "unifi", file: "unifi-network.caddy", upstream: "UNIFI_UPSTREAM",
 		basePath: "/proxy/network/integration", tls: true, caToken: "UNIFI_CA_FILE",
-		hostHeader: "unifi.example.internal", envName: "UNIFI_API_KEY",
+		needsHost: true, envName: "UNIFI_API_KEY",
 		authHeader: "X-API-KEY", collect: collectUnifi,
 	},
 	{
@@ -157,7 +173,7 @@ var proxyExamples = []proxyExample{
 	},
 	{
 		name: "opnsense", file: "opnsense.caddy", upstream: "OPNSENSE_UPSTREAM",
-		tls: true, caToken: "OPNSENSE_CA_FILE", hostHeader: "firewall.example.internal",
+		tls: true, caToken: "OPNSENSE_CA_FILE", needsHost: true,
 		envName: "OPNSENSE_BASIC_AUTH", authHeader: "Authorization", authPrefix: "Basic ",
 		collect: collectOpnsense,
 	},
@@ -207,6 +223,7 @@ func startUpstream(t *testing.T, handler http.HandlerFunc) (*proxyRecorder, *htt
 			path:    r.URL.Path,
 			query:   r.URL.Query(),
 			headers: r.Header.Clone(),
+			host:    r.Host,
 		})
 		recorder.mu.Unlock()
 		handler(w, r)
@@ -595,6 +612,7 @@ func TestProxyExamplesMatchAdapterRequests(t *testing.T) {
 				}
 			}
 			for _, route := range parsed.routes {
+				checkRouteQuery(t, example, route)
 				used := false
 				for _, request := range requests {
 					if route.match(request) {
@@ -614,6 +632,22 @@ func TestProxyExamplesMatchAdapterRequests(t *testing.T) {
 	}
 }
 
+// deprecatedWarning reports the first deprecation warning of caddy adapt. Other
+// warnings are allowed, because a warning about the environment is not a claim
+// about the example.
+func deprecatedOption(t *testing.T, output string) string {
+	t.Helper()
+	for _, line := range strings.Split(output, "\n") {
+		if !strings.Contains(line, `"level":"warn"`) {
+			continue
+		}
+		if strings.Contains(strings.ToLower(line), "deprecat") {
+			return line
+		}
+	}
+	return ""
+}
+
 // checkProxyExampleText proves the transport, the certificate, the host header,
 // and the credential statement of one example.
 func checkProxyExampleText(t *testing.T, example proxyExample) {
@@ -622,21 +656,39 @@ func checkProxyExampleText(t *testing.T, example proxyExample) {
 	if strings.Contains(text, "insecure_skip_verify") {
 		t.Fatalf("%s: the example skips certificate verification", example.file)
 	}
+	if strings.Contains(text, "tls_trusted_ca_certs") {
+		t.Fatalf("%s: the example uses the deprecated option tls_trusted_ca_certs, use tls_trust_pool file", example.file)
+	}
 	want := example.upstream
 	if example.tls {
 		want = "https://" + example.upstream
-		if !strings.Contains(text, "tls_trusted_ca_certs "+example.caToken) {
+		if !strings.Contains(text, "tls_trust_pool file "+example.caToken) {
 			t.Fatalf("%s: the example must trust the product certificate from %s", example.file, example.caToken)
 		}
 	}
 	if !strings.Contains(text, "reverse_proxy "+want) {
 		t.Fatalf("%s: the upstream of the proxy must be %q, because the product refuses plain HTTP", example.file, want)
 	}
-	if example.hostHeader != "" && !strings.Contains(text, "header_up Host "+example.hostHeader) {
-		t.Fatalf("%s: the example must send Host %s, the product refuses an unknown host name", example.file, example.hostHeader)
+	for _, line := range strings.Split(text, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "header_up Host ") {
+			continue
+		}
+		if trimmed != "header_up Host {upstream_hostport}" {
+			t.Fatalf("%s: %q fixes the host name, so a user must replace one more value. Use {upstream_hostport}", example.file, trimmed)
+		}
 	}
-	if example.envName != "" && !strings.Contains(text, "{env."+example.envName+"}") {
-		t.Fatalf("%s: the proxy must read its credential from the variable %s", example.file, example.envName)
+	if example.needsHost {
+		parsed := parseProxyExample(t, example)
+		if got := strings.Count(text, "header_up Host {upstream_hostport}"); got != len(parsed.routes) {
+			t.Fatalf("%s: %d of %d routes send header_up Host {upstream_hostport}", example.file, got, len(parsed.routes))
+		}
+	}
+	if example.envName != "" {
+		parsed := parseProxyExample(t, example)
+		if got := strings.Count(text, "{env."+example.envName+"}"); got != len(parsed.routes) {
+			t.Fatalf("%s: %d of %d routes read the credential from %s", example.file, got, len(parsed.routes), example.envName)
+		}
 	}
 	if !strings.Contains(text, "reaches this port") {
 		t.Fatalf("%s: the example must state that the proxy serves every client that reaches its port", example.file)
@@ -662,6 +714,7 @@ func startUpstreamTLS(t *testing.T, handler http.HandlerFunc) (*proxyRecorder, *
 			path:    r.URL.Path,
 			query:   r.URL.Query(),
 			headers: r.Header.Clone(),
+			host:    r.Host,
 		})
 		recorder.mu.Unlock()
 		handler(w, r)
@@ -726,55 +779,137 @@ func TestProxyExamplesDenyWritesAndUnlistedPaths(t *testing.T) {
 			base := "http://127.0.0.1:" + port
 			client := &http.Client{Timeout: proxyTestTimeout}
 
+			// caddy adapt must accept the example without a deprecated option.
+			if warning := deprecatedOption(t, adaptConfig(t, binary, config)); warning != "" {
+				t.Fatalf("%s: caddy adapt reports a deprecated option: %s", example.file, warning)
+			}
+			host := ""
+			if example.needsHost {
+				host = upstream.Listener.Addr().String()
+			}
+			credentialHeader := ""
+			if example.envName != "" {
+				credentialHeader = example.authPrefix + credential
+			}
 			for _, route := range parsed.routes {
 				permitted := routeRequest(t, requests, route, parsed.routes)
 				path, query := splitRequestURI(t, permitted)
+				// The permitted request works, and the upstream receives the
+				// credential and the host name of this example.
+				before := len(recorder.received())
 				if code := proxyCall(t, client, http.MethodGet, base+permitted); code != http.StatusOK {
 					t.Fatalf("GET %s answered HTTP %d, the route %s permits it", permitted, code, route)
+				}
+				received := recorder.received()
+				if len(received) != before+1 {
+					t.Fatalf("GET %s reached the upstream %d times, the route %s permits one", permitted, len(received)-before, route)
+				}
+				sent := received[len(received)-1]
+				if example.authHeader != "" && sent.headers.Get(example.authHeader) != credentialHeader {
+					t.Fatalf("GET %s reached the upstream with %s %q, the route %s must carry %q", permitted, example.authHeader, sent.headers.Get(example.authHeader), route, credentialHeader)
+				}
+				if example.needsHost && sent.host != host {
+					t.Fatalf("GET %s reached the upstream with Host %q, the route %s must carry %q", permitted, sent.host, route, host)
 				}
 				for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodHead} {
 					expectDenied(t, recorder, client, method, base+permitted, route)
 				}
+				// Each unlisted path keeps the complete query of the route, so
+				// the path rule alone must deny it.
 				for _, variant := range unlistedPaths(path) {
+					if query != "" {
+						variant += "?" + query
+					}
 					expectDenied(t, recorder, client, http.MethodGet, base+variant, route)
+				}
+				// Each required parameter alone must be necessary.
+				for _, key := range proxyRouteQuery[example.name][route.name] {
+					expectDenied(t, recorder, client, http.MethodGet, base+withoutQueryKey(t, permitted, key), route)
 				}
 				if len(route.query) > 0 {
 					expectDenied(t, recorder, client, http.MethodGet, base+path, route)
 				}
-				// Caddy cleans a double slash into one path, so the request
-				// must reach the allowed path and no other.
-				cleaned := "//" + strings.TrimPrefix(path, "/")
+				// Caddy matches the cleaned path and forwards the raw one, so
+				// the request must reach the upstream once, as sent.
+				doubleSlash := "//" + strings.TrimPrefix(path, "/")
 				if query != "" {
-					cleaned += "?" + query
+					doubleSlash += "?" + query
 				}
-				before := len(recorder.received())
-				if code := proxyCall(t, client, http.MethodGet, base+cleaned); code != http.StatusOK {
-					t.Fatalf("GET %s answered HTTP %d, the cleaned path is the allowed path %s", cleaned, code, path)
+				before = len(recorder.received())
+				if code := proxyCall(t, client, http.MethodGet, base+doubleSlash); code != http.StatusOK {
+					t.Fatalf("GET %s answered HTTP %d, the route %s permits the cleaned path", doubleSlash, code, route)
 				}
-				received := recorder.received()
+				received = recorder.received()
 				if len(received) != before+1 {
-					t.Fatalf("GET %s reached the upstream %d times, the route %s permits one", cleaned, len(received)-before, route)
+					t.Fatalf("GET %s reached the upstream %d times, the route %s permits one", doubleSlash, len(received)-before, route)
 				}
 				if got := received[len(received)-1].path; got != "//"+strings.TrimPrefix(path, "/") {
-					t.Fatalf("GET %s reached the upstream as %s, the route %s permits the allowed path only", cleaned, got, route)
-				}
-			}
-			// The upstream receives the credential of the proxy environment,
-			// never a credential of the MCP configuration.
-			if example.envName != "" {
-				want := example.authPrefix + credential
-				found := false
-				for _, request := range recorder.received() {
-					if request.headers.Get(example.authHeader) == want {
-						found = true
-					}
-				}
-				if !found {
-					t.Fatalf("no upstream request carried %s from the proxy variable %s", example.authHeader, example.envName)
+					t.Fatalf("GET %s reached the upstream as %s, so the proxy forwards the raw path", doubleSlash, got)
 				}
 			}
 		})
 	}
+}
+
+// adaptConfig adapts one example with the caddy binary and gives its output.
+func adaptConfig(t *testing.T, binary, config string) string {
+	t.Helper()
+	command := exec.Command(binary, "adapt", "--config", config, "--adapter", "caddyfile")
+	command.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir()}
+	output, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("caddy adapt: %v: %s", err, output)
+	}
+	return string(output)
+}
+
+// checkRouteQuery compares the query rule of one route with the table of the
+// parameters that the adapter sends.
+func checkRouteQuery(t *testing.T, example proxyExample, route proxyRoute) {
+	t.Helper()
+	want := proxyRouteQuery[example.name][route.name]
+	for _, key := range want {
+		if !route.requires(key) {
+			t.Fatalf("%s: route %s omits the query parameter %s, so the example is stale", example.file, route, key)
+		}
+	}
+	for _, param := range route.query {
+		found := false
+		for _, allowed := range want {
+			if param.key == allowed {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("%s: route %s requires the query parameter %s, which the adapter never sends", example.file, route, param.key)
+		}
+	}
+}
+
+// requires reports whether the route requires one query parameter.
+func (r proxyRoute) requires(key string) bool {
+	for _, param := range r.query {
+		if param.key == key {
+			return true
+		}
+	}
+	return false
+}
+
+// withoutQueryKey removes one parameter from a request URI.
+func withoutQueryKey(t *testing.T, uri, key string) string {
+	t.Helper()
+	parsed, err := url.Parse(uri)
+	if err != nil {
+		t.Fatalf("%s: %v", uri, err)
+	}
+	query := parsed.Query()
+	query.Del(key)
+	target := parsed.Path
+	if encoded := query.Encode(); encoded != "" {
+		target += "?" + encoded
+	}
+	return target
 }
 
 // proxyCredentialValue builds a fixture credential from parts.
@@ -803,7 +938,7 @@ func unlistedPaths(path string) []string {
 	return []string{
 		path + "/extra",
 		path + "%2fextra",
-		strings.TrimSuffix(path, "/"+last) + "/..",
+		strings.TrimSuffix(path, "/"+last) + "/../../escape",
 	}
 }
 
