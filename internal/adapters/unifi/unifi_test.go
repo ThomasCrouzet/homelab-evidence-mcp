@@ -542,7 +542,7 @@ func TestUnifiUnprovenSiteGivesNoMissingItem(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(result.Items) == 0 || result.Items[0].Attributes["state"] != "offline" || !(result.Partial || result.Truncated) {
+		if len(result.Items) == 0 || result.Items[0].Attributes["state"] != "offline" || (!result.Partial && !result.Truncated) {
 			t.Errorf("%s: the found device is lost or the read looks complete: %+v", name, result)
 		}
 		if result.MissingExpected != tc.missing {
