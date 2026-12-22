@@ -124,14 +124,16 @@ Verification levels:
   node, a running, a stopped, and an unknown guest, an available, a shared, and
   an unknown storage, and one pool record.
 - `proxmox/node-status-9.x.json`: Proxmox VE 9.x `/nodes/{node}/status` route.
-  Level: documented-replay. Covers the load average array and the uptime. The
-  fixture omits `pveversion`.
+  Level: documented-replay. Covers the load average array, which holds strings,
+  and the uptime. The fixture omits `pveversion`.
 - `proxmox/node-storage-9.x.json`: Proxmox VE 9.x `/nodes/{node}/storage` route.
   Level: documented-replay. Covers an active local directory storage and an
   inactive shared NFS storage.
 - `proxmox/task-list-9.x.json`: Proxmox VE 9.x `/nodes/{node}/tasks` route.
   Level: documented-replay. Covers a finished OK task, a finished failed task
-  with free status text, and a running task without an end time.
+  with free status text, and an active task with status `RUNNING` and without an
+  end time. The status texts follow `PVE/API2/Tasks.pm` and `PVE/UPID.pm` on the
+  master branch, read on 2026-12-22.
 
 ## Upstream references
 

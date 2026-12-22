@@ -30,7 +30,7 @@
       "type": "vzsnapshot",
       "id": "101",
       "user": "root@pam",
-      "status": "OK",
+      "status": "RUNNING",
       "starttime": 1797760800
     }
   ]

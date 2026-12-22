@@ -308,7 +308,9 @@ services:
         source: proxmox
         # Name the expected nodes, guests, and storages. A listed object that
         # the response omits is an explicit missing item, and the read stays
-        # incomplete. Task history has a retention limit.
+        # incomplete. Without a guests or storages key, the adapter reads no
+        # guest or no storage. Without a nodes key, it reads each cluster node.
+        # Task history has a retention limit.
         nodes: [example-a]
         # guests: [101, 102]
         # storages: [local, coldstore]

@@ -524,21 +524,21 @@
                     "maxItems": 64,
                     "uniqueItems": true,
                     "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9.-]{0,62}$" },
-                    "description": "Name the expected cluster nodes. The adapter reports a listed node that is absent as an explicit missing item, and the read is not complete. An empty list reads every node that the token ACL returns."
+                    "description": "Name the expected cluster nodes. The adapter reports a listed node that is absent as an explicit missing item, and the read is not complete. Without this list the adapter reads every node of the cluster and hides the node names."
                   },
                   "guests": {
                     "type": "array",
                     "maxItems": 1000,
                     "uniqueItems": true,
                     "items": { "type": "integer", "minimum": 1, "maximum": 999999999 },
-                    "description": "Name the expected guest vmids. An empty list reads every guest that the token ACL returns."
+                    "description": "Name the guest vmids of the service. Without this list the adapter reads no guest. A guest that is not named is never evidence."
                   },
                   "storages": {
                     "type": "array",
                     "maxItems": 128,
                     "uniqueItems": true,
                     "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$" },
-                    "description": "Name the expected storage names. An empty list reads every storage that the token ACL returns."
+                    "description": "Name the storages of the service. Without this list the adapter reads no storage. A storage on a node outside the node list is not read."
                   },
                   "max_guests": { "type": "integer", "minimum": 1, "maximum": 1000, "description": "Bound the guest records of one read. The default is 100." },
                   "max_storages": { "type": "integer", "minimum": 1, "maximum": 128, "description": "Bound the storage records of one read. The default is 32." },

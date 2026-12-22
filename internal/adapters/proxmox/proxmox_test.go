@@ -121,11 +121,11 @@ func TestSnapshotStates(t *testing.T) {
 	if byID["guest/102"].Severity != evidence.SeverityInfo {
 		t.Fatalf("stopped guest must be info, got %s", byID["guest/102"].Severity)
 	}
-	if byID["storage/local"].Severity != evidence.SeverityInfo {
-		t.Fatalf("active storage severity %s", byID["storage/local"].Severity)
+	if byID["storage/example-a/local"].Severity != evidence.SeverityInfo {
+		t.Fatalf("active storage severity %s", byID["storage/example-a/local"].Severity)
 	}
-	if byID["storage/coldstore"].Severity != evidence.SeverityWarning {
-		t.Fatalf("inactive storage severity %s", byID["storage/coldstore"].Severity)
+	if byID["storage/example-a/coldstore"].Severity != evidence.SeverityWarning {
+		t.Fatalf("inactive storage severity %s", byID["storage/example-a/coldstore"].Severity)
 	}
 	wantHeader := "PVEAPIToken=monitoring@pve!readonly=" + "test" + "secret" + "value"
 	for i, header := range rec.headers {
@@ -165,7 +165,7 @@ func TestSnapshotStatesAcrossCluster(t *testing.T) {
 	}
 	severities := map[string]evidence.Severity{}
 	for _, item := range res.Items {
-		if strings.HasPrefix(item.SourceID, "node_") {
+		if strings.HasPrefix(item.SourceID, "node/node_") {
 			severities[item.Summary] = item.Severity
 		}
 	}

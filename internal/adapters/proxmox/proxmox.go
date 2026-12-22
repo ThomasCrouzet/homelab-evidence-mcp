@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -49,6 +48,7 @@ const (
 var (
 	nodeNameRe    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,62}$`)
 	storageNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$`)
+	warningsRe    = regexp.MustCompile(`^WARNINGS: \d+$`)
 )
 
 // Client reads one Proxmox VE cluster endpoint.
@@ -70,7 +70,8 @@ type Client struct {
 	key     []byte
 }
 
-// Options holds the allowlists and bounds of one binding.
+// Options holds the allowlists and bounds of one binding. An empty node list
+// selects each node of the cluster. An empty guest or storage list selects none.
 type Options struct {
 	Nodes         []string
 	Guests        []int
@@ -104,25 +105,25 @@ type resourceRow struct {
 
 // nodeStatusRow is the part of /nodes/{node}/status that the adapter reads.
 type nodeStatusRow struct {
-	LoadAvg []float64 `json:"loadavg"`
+	// The API gives each load average as a string. json.Number reads both forms.
+	LoadAvg []json.Number `json:"loadavg"`
 }
 
 // storageRow is one record of /nodes/{node}/storage.
 type storageRow struct {
-	Storage      string   `json:"storage"`
-	Active       *int     `json:"active"`
-	Enabled      *int     `json:"enabled"`
-	UsedFraction *float64 `json:"used_fraction"`
+	Storage string `json:"storage"`
+	Active  *int   `json:"active"`
+	Enabled *int   `json:"enabled"`
 }
 
-// taskRow is one record of /nodes/{node}/tasks. User, upid, name, and status
+// taskRow is one record of /nodes/{node}/tasks. User, upid, id, and status
 // text stay out of the evidence.
 type taskRow struct {
 	Upid      string `json:"upid"`
+	ID        string `json:"id"`
 	Type      string `json:"type"`
 	Status    string `json:"status"`
 	StartTime *int64 `json:"starttime"`
-	EndTime   *int64 `json:"endtime"`
 }
 
 func (c *Client) now() time.Time {
@@ -180,15 +181,18 @@ func (c *Client) get(ctx context.Context, path string, query url.Values) ([]byte
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 		return nil, time.Time{}, time.Time{}, fmt.Errorf("proxmox authentication failed with HTTP %d", resp.StatusCode)
 	case resp.StatusCode != http.StatusOK:
-		return nil, time.Time{}, time.Time{}, fmt.Errorf("proxmox route %s answered HTTP %d", firstSegment(path), resp.StatusCode)
+		return nil, time.Time{}, time.Time{}, fmt.Errorf("proxmox route %s answered HTTP %d", routeLabel(path), resp.StatusCode)
 	}
 	collectedAt := httpx.CollectionTime(resp, retrievedAt)
 	return body, collectedAt, retrievedAt, nil
 }
 
-func firstSegment(path string) string {
-	if i := strings.IndexByte(path, '?'); i >= 0 {
-		path = path[:i]
+// routeLabel names a route without its query and its node name. The node name
+// can come from the source only.
+func routeLabel(path string) string {
+	path, _, _ = strings.Cut(path, "?")
+	if parts := strings.Split(path, "/"); len(parts) == 4 && parts[1] == "nodes" {
+		return "/nodes/{node}/" + parts[3]
 	}
 	return path
 }
@@ -242,12 +246,11 @@ func objectData(body []byte, out any) error {
 	return nil
 }
 
-// fatalError reports an error that ends the whole read.
-func fatalError(err error) bool {
+// stopsRead reports an error that the next request of the same read would also
+// get. The read keeps its items and sends no other request.
+func stopsRead(err error) bool {
 	return errors.Is(err, httpx.ErrRateLimitExceeded) ||
 		errors.Is(err, httpx.ErrConcurrencyLimitExceeded) ||
-		errors.Is(err, httpx.ErrRetryPolicyExhausted) ||
-		errors.Is(err, httpx.ErrBodyTooLarge) ||
 		errors.Is(err, context.Canceled) ||
 		errors.Is(err, context.DeadlineExceeded)
 }
@@ -264,9 +267,6 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, opts Options) (
 	rows, err := listData(body)
 	if err != nil {
 		return result, err
-	}
-	if len(rows) == 0 {
-		return result, nil
 	}
 
 	nodeSet := map[string]bool{}
@@ -306,7 +306,7 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, opts Options) (
 				result.Discarded++
 				continue
 			}
-			if len(guestSet) > 0 && !guestSet[*row.Vmid] {
+			if !guestSet[*row.Vmid] {
 				continue
 			}
 			guests = append(guests, row)
@@ -315,7 +315,7 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, opts Options) (
 				result.Discarded++
 				continue
 			}
-			if len(storageSet) > 0 && !storageSet[row.Storage] {
+			if !storageSet[row.Storage] || (len(nodeSet) > 0 && !nodeSet[row.Node]) {
 				continue
 			}
 			storages = append(storages, row)
@@ -373,16 +373,18 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, opts Options) (
 
 	// Optional node status for each configured online node.
 	nodeLoad := map[string]float64{}
+	stopped := false
 	for _, row := range nodes {
+		if stopped {
+			break
+		}
 		if len(nodeSet) == 0 || row.Status != "online" {
 			continue
 		}
 		statusPath := "/nodes/" + url.PathEscape(row.Node) + "/status"
 		statusBody, _, _, err := c.get(ctx, statusPath, nil)
 		if err != nil {
-			if fatalError(err) {
-				return result, err
-			}
+			stopped = stopsRead(err)
 			result.Partial = true
 			continue
 		}
@@ -391,8 +393,10 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, opts Options) (
 			result.Partial = true
 			continue
 		}
-		if len(status.LoadAvg) > 0 && !math.IsNaN(status.LoadAvg[0]) && !math.IsInf(status.LoadAvg[0], 0) {
-			nodeLoad[row.Node] = status.LoadAvg[0]
+		if len(status.LoadAvg) > 0 {
+			if load, err := status.LoadAvg[0].Float64(); err == nil {
+				nodeLoad[row.Node] = load
+			}
 		}
 	}
 
@@ -407,17 +411,23 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, opts Options) (
 	}
 	nodeWithStorage := map[string]bool{}
 	for _, row := range storages {
-		if nodeOnline[row.Node] && (len(nodeSet) == 0 || nodeSet[row.Node]) {
+		if nodeOnline[row.Node] {
 			nodeWithStorage[row.Node] = true
 		}
 	}
-	for node := range nodeWithStorage {
+	for _, row := range nodes {
+		node := row.Node
+		if !nodeWithStorage[node] {
+			continue
+		}
+		if stopped {
+			result.Partial = true
+			break
+		}
 		storagePath := "/nodes/" + url.PathEscape(node) + "/storage"
 		storageBody, _, _, err := c.get(ctx, storagePath, nil)
 		if err != nil {
-			if fatalError(err) {
-				return result, err
-			}
+			stopped = stopsRead(err)
 			result.Partial = true
 			continue
 		}
@@ -442,9 +452,15 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, opts Options) (
 		storageDetail[node] = detail
 	}
 
+	// A node name that only the source gives becomes an opaque identifier.
+	nodeID := func(node string) string {
+		if nodeSet[node] {
+			return node
+		}
+		return c.opaque("node", node)
+	}
 	var items []evidence.Item
 	for _, row := range nodes {
-		seenNodes[row.Node] = true
 		state, severity := nodeState(row.Status)
 		attrs := map[string]any{
 			"state":             state,
@@ -455,15 +471,11 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, opts Options) (
 		if load, ok := nodeLoad[row.Node]; ok {
 			attrs["load1"] = load
 		}
-		sourceID := "node/" + row.Node
-		if len(nodeSet) == 0 {
-			sourceID = c.opaque("node", row.Node)
-		}
 		items = append(items, evidence.Item{
 			ID:          evidence.NewOpaqueID("ev"),
 			ServiceID:   serviceID,
 			Source:      Kind,
-			SourceID:    sourceID,
+			SourceID:    "node/" + nodeID(row.Node),
 			Kind:        evidence.KindResourceState,
 			ObservedAt:  collectedAt,
 			RetrievedAt: retrievedAt,
@@ -528,15 +540,12 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, opts Options) (
 		if enabled != nil {
 			attrs["enabled"] = *enabled == 1
 		}
-		sourceID := "storage/" + row.Storage
-		if len(storageSet) == 0 {
-			sourceID = c.opaque("storage", row.Node+"\x00"+row.Storage)
-		}
 		items = append(items, evidence.Item{
-			ID:          evidence.NewOpaqueID("ev"),
-			ServiceID:   serviceID,
-			Source:      Kind,
-			SourceID:    sourceID,
+			ID:        evidence.NewOpaqueID("ev"),
+			ServiceID: serviceID,
+			Source:    Kind,
+			// One storage name has one state on each node.
+			SourceID:    "storage/" + nodeID(row.Node) + "/" + row.Storage,
 			Kind:        evidence.KindResourceState,
 			ObservedAt:  collectedAt,
 			RetrievedAt: retrievedAt,
@@ -555,9 +564,6 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, opts Options) (
 		items = append(items, missingItem(serviceID, "storage/"+name, "storage", collectedAt, retrievedAt))
 	}
 
-	if result.Partial {
-		result.Partial = true
-	}
 	for i := range items {
 		items[i].Order = i + 1
 	}
@@ -615,12 +621,14 @@ func nodeState(status string) (string, evidence.Severity) {
 	}
 }
 
+// guestState maps the guest status. The server sends the QEMU run state when it
+// has one. A stop or a pause can be deliberate, so it is not a warning.
 func guestState(status string) (string, evidence.Severity) {
 	switch status {
-	case "running":
-		return "running", evidence.SeverityInfo
-	case "stopped":
-		return "stopped", evidence.SeverityInfo
+	case "running", "stopped", "paused", "suspended":
+		return status, evidence.SeverityInfo
+	case "io-error", "internal-error", "guest-panicked":
+		return status, evidence.SeverityWarning
 	default:
 		return "unknown", evidence.SeverityUnknown
 	}
@@ -703,7 +711,18 @@ func (c *Client) Tasks(ctx context.Context, serviceID string, opts Options, star
 		bound = c.MaxItems
 	}
 
+	guests := map[string]bool{}
+	for _, vmid := range opts.Guests {
+		guests[strconv.Itoa(vmid)] = true
+	}
+	storages := map[string]bool{}
+	for _, name := range opts.Storages {
+		storages[name] = true
+	}
+
 	var all []taskItem
+	var firstErr error
+	readable := 0
 	for _, node := range nodes {
 		query := url.Values{}
 		query.Set("since", strconv.FormatInt(effectiveStart.Unix(), 10))
@@ -711,13 +730,27 @@ func (c *Client) Tasks(ctx context.Context, serviceID string, opts Options, star
 		query.Set("limit", strconv.Itoa(bound+1))
 		query.Set("source", "all")
 		path := "/nodes/" + url.PathEscape(node) + "/tasks"
+		// One failed node must not hide the tasks of the other nodes.
 		body, _, retrievedAt, err := c.get(ctx, path, query)
-		if err != nil {
-			return result, err
+		var rows []json.RawMessage
+		if err == nil {
+			rows, err = listData(body)
 		}
-		rows, err := listData(body)
 		if err != nil {
-			return result, err
+			result.Partial = true
+			if firstErr == nil {
+				firstErr = err
+			}
+			if stopsRead(err) {
+				break
+			}
+			continue
+		}
+		readable++
+		// A page of bound+1 rows proves that the server has more tasks. The
+		// rows out of scope use the limit too.
+		if len(rows) > bound {
+			result.Truncated = true
 		}
 		for _, raw := range rows {
 			var row taskRow
@@ -727,6 +760,9 @@ func (c *Client) Tasks(ctx context.Context, serviceID string, opts Options, star
 			}
 			if strings.TrimSpace(row.Upid) == "" {
 				result.Discarded++
+				continue
+			}
+			if !taskInScope(row.ID, guests, storages) {
 				continue
 			}
 			if row.StartTime == nil || *row.StartTime <= 0 {
@@ -745,11 +781,13 @@ func (c *Client) Tasks(ctx context.Context, serviceID string, opts Options, star
 			if observed.Before(effectiveStart) || observed.After(end) {
 				continue
 			}
-			potentiallyMore := len(rows) > bound
-			all = append(all, taskItem{row: row, observed: observed, retrievedAt: retrievedAt, more: potentiallyMore})
+			all = append(all, taskItem{row: row, observed: observed, retrievedAt: retrievedAt})
 		}
 	}
 
+	if readable == 0 && firstErr != nil {
+		return Result{}, firstErr
+	}
 	if len(all) == 0 {
 		return result, nil
 	}
@@ -759,21 +797,12 @@ func (c *Client) Tasks(ctx context.Context, serviceID string, opts Options, star
 		}
 		return all[i].row.Upid < all[j].row.Upid
 	})
-	// A page equal to bound+1 proves that the upstream has more rows than the
-	// bound. Keep the newest bound rows.
-	truncated := false
-	for _, entry := range all {
-		if entry.more {
-			truncated = true
-			break
-		}
-	}
+	// Keep the newest rows.
 	if len(all) > bound {
 		result.Omitted += len(all) - bound
 		all = all[len(all)-bound:]
-		truncated = true
+		result.Truncated = true
 	}
-	result.Truncated = truncated
 
 	items := make([]evidence.Item, 0, len(all))
 	for i, entry := range all {
@@ -819,21 +848,32 @@ type taskItem struct {
 	row         taskRow
 	observed    time.Time
 	retrievedAt time.Time
-	more        bool
 }
 
-// taskState maps the task fields to a closed state word. The status text of a
-// failed task is free text and stays out of the evidence.
-func taskState(row taskRow) (string, evidence.Severity) {
-	finished := row.EndTime != nil && *row.EndTime > 0
-	if !finished {
-		return "running", evidence.SeverityInfo
+// taskInScope reports a task of the node itself or of an object that the
+// binding names. The id of a task is empty, a vmid, a storage name, or
+// "<vmid>@<storage>". A task of any other object is not evidence.
+func taskInScope(id string, guests, storages map[string]bool) bool {
+	if id == "" || guests[id] || storages[id] {
+		return true
 	}
-	switch strings.TrimSpace(row.Status) {
-	case "OK":
+	guest, storage, found := strings.Cut(id, "@")
+	return found && (guests[guest] || storages[storage])
+}
+
+// taskState maps the task status to a closed state word. The status text of a
+// failed task is free text and stays out of the evidence. An active task has
+// the status "RUNNING".
+func taskState(row taskRow) (string, evidence.Severity) {
+	switch {
+	case row.Status == "RUNNING":
+		return "running", evidence.SeverityInfo
+	case row.Status == "OK":
 		return "ok", evidence.SeverityInfo
-	case "":
+	case row.Status == "" || row.Status == "unexpected status":
 		return "unknown", evidence.SeverityUnknown
+	case warningsRe.MatchString(row.Status):
+		return "warning", evidence.SeverityWarning
 	default:
 		return "failed", evidence.SeverityWarning
 	}

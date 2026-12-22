@@ -129,7 +129,7 @@ services:
 		state, _ := entry.Attributes["state"].(string)
 		states[entry.SourceID] = state + ":" + entry.Severity
 	}
-	for _, want := range []string{"node/example-a", "guest/101", "guest/102", "storage/local", "storage/coldstore"} {
+	for _, want := range []string{"node/example-a", "guest/101", "guest/102", "storage/example-a/local", "storage/example-a/coldstore"} {
 		if states[want] == "" {
 			t.Fatalf("service_status misses %s: %s", want, mustJSON(t, result.StructuredContent))
 		}
@@ -140,8 +140,8 @@ services:
 	if states["guest/102"] != "stopped:info" {
 		t.Fatalf("stopped guest must be info: %q", states["guest/102"])
 	}
-	if states["storage/coldstore"] != "inactive:warning" {
-		t.Fatalf("inactive storage state %q", states["storage/coldstore"])
+	if states["storage/example-a/coldstore"] != "inactive:warning" {
+		t.Fatalf("inactive storage state %q", states["storage/example-a/coldstore"])
 	}
 	if strings.Contains(string(mustJSON(t, result.StructuredContent)), token) {
 		t.Fatal("service_status shows the token")

@@ -19,6 +19,8 @@ func init() {
 			return config.ProxmoxRef{
 				Source:        source,
 				Nodes:         []string{"example-a"},
+				Guests:        []int{101, 102},
+				Storages:      []string{"local"},
 				MaxGuests:     500,
 				MaxStorages:   128,
 				TaskLimit:     200,
@@ -37,12 +39,14 @@ func init() {
 		WrongTypes:           `{"data":42}`,
 		Partial: `{"data":[{"type":"node","node":"example-a","status":"online"},` +
 			`{"type":"node","node":"bad node","status":"online"},` +
-			`{"upid":"UPID:example-a:0000A1B6:0001C2D6:6B27A720:vzsnapshot:101:root@pam:","node":"example-a","type":"vzsnapshot","id":"101","status":"OK","starttime":1797760800,"endtime":1797760830},` +
-			`{"upid":"UPID:example-a:0000A1B7:0001C2D7:6B27A721:vzsnapshot:102:root@pam:","node":"example-a","type":"vzsnapshot","id":"102","status":"OK","starttime":"bad","endtime":1797760830}]}`,
+			`{"type":"qemu","node":"example-a","vmid":101,"status":"running"},` +
+			`{"type":"lxc","node":"example-a","vmid":102,"status":"stopped"},` +
+			`{"type":"storage","node":"example-a","storage":"local","status":"available"}]}`,
 		Many: func(records int) string {
 			rows := []map[string]any{{"type": "node", "node": "example-a", "status": "online"}}
 			for i := 1; i < records; i++ {
-				rows = append(rows, map[string]any{"type": "qemu", "vmid": 1000 + i, "node": "example-a", "status": "running"})
+				// The binding names two guests, so the records repeat them.
+				rows = append(rows, map[string]any{"type": "qemu", "vmid": 101 + i%2, "node": "example-a", "status": "running"})
 			}
 			raw, _ := json.Marshal(map[string]any{"data": rows})
 			return string(raw)
@@ -60,6 +64,8 @@ func init() {
 				c.CollectionTimeReason = ""
 				c.MayBeIncompleteReason = "the task history retention is not published; the adapter marks a task window retention limited"
 				c.NoTextReason = ""
+				c.Partial = `{"data":[{"upid":"UPID:example-a:1:","node":"example-a","type":"vzsnapshot","id":"101","status":"OK","starttime":1797760800,"endtime":1797760830},` +
+					`{"upid":"UPID:example-a:2:","node":"example-a","type":"vzsnapshot","id":"102","status":"OK","starttime":"bad","endtime":1797760830}]}`
 				c.Text = func(value string) string {
 					return `{"data":[{"upid":"UPID:example-a:0000A1B6:0001C2D6:6B27A720:vzsnapshot:101:root@pam:","node":"example-a","type":"` +
 						value + `","id":"101","status":"OK","starttime":1797760800,"endtime":1797760830}]}`

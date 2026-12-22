@@ -604,8 +604,13 @@ The Proxmox VE adapter has this behavior:
 
 - The source `base_url` ends with `/api2/json`.
 - One binding names one cluster endpoint. The node, guest, and storage
-  allowlists stay in the configuration. The adapter reads only allowlisted
-  objects, or every object of that type when the allowlist is empty.
+  allowlists stay in the configuration. A guest or a storage that the binding
+  does not name is never evidence, so a binding without a `guests` or `storages`
+  key reads none. Only the node allowlist is optional: without it, the adapter
+  reads each node of the cluster, and an opaque identifier replaces the name.
+- The source id of a storage is `storage/<node>/<name>`, because one storage
+  name has one state on each node. With a node allowlist, a storage on another
+  node is not read.
 - The adapter sends `GET /cluster/resources` for each state read. It sends
   `GET /nodes/{node}/status` for each configured online node and
   `GET /nodes/{node}/storage` for each online node with a selected storage.
@@ -618,11 +623,12 @@ The Proxmox VE adapter has this behavior:
   `freshness: missing`. The read reports `complete: false` with
   `unmatched_binding`.
 - A state item maps its state to a closed word: a node is `online`, `offline`,
-  or `unknown`, a guest is `running`, `stopped`, or `unknown`, and a storage is
-  `active`, `inactive`, `disabled`, `available`, or `unknown`. A stopped guest
-  is `info`. An offline node, an inactive storage, and an unknown state have a
-  higher severity. A second route that fails marks the read partial and keeps
-  the other items.
+  or `unknown`. A guest is `running`, `stopped`, `paused`, `suspended`,
+  `io-error`, `internal-error`, `guest-panicked`, or `unknown`. A storage is
+  `active`, `inactive`, `disabled`, `available`, or `unknown`. A stopped or
+  paused guest is `info`. An offline node, an inactive storage, and a guest error
+  state are `warning`. A second route that fails marks the read partial and
+  keeps the other items.
 - Current state is computed at read time. The adapter sets `observed_at` to the
   collection time of the response and `attributes.source_time_known: false`.
   The evidence kind is `resource_state`.
@@ -630,14 +636,21 @@ The Proxmox VE adapter has this behavior:
   `since`, `until`, `limit`, and `source=all` query values. A tool argument
   cannot add a query value. A task maps to `event` with `observed_at` equal to
   its `starttime`.
-- The task evidence holds the task type text, the state `ok`, `failed`, or
-  `running`, and `attributes.current`. It never holds the UPID, the user, the
+- A task with an empty `id` is a task of the node. Another task is evidence only
+  when its `id` names a guest or a storage of the binding. The other tasks are
+  not reported. They use the page limit, so a full page always reports
+  `truncated`.
+- A node whose task route fails makes the read partial and keeps the tasks of
+  the other nodes. The read fails when no node answers.
+- The task evidence holds the task type text, the state, and
+  `attributes.current`. It never holds the UPID, the user, the
   node free text, or the status message. A task identifier becomes a keyed
   opaque identifier. The type text is redacted and bounded.
-- A task with no `endtime` is `running`. A finished task with status `OK` is
-  `ok`. Any other status is `failed` with severity `warning`; the adapter does
-  not claim a cause. A record without a usable `starttime` is counted in
-  `unknown_time_records`.
+- A task with status `RUNNING` is `running`, `OK` is `ok`, and
+  `WARNINGS: <count>` is `warning`. No status and `unexpected status` are
+  `unknown`. Any other status is `failed`. The states `warning` and `failed` have
+  severity `warning`; the adapter does not claim a cause. A record without a
+  usable `starttime` is counted in `unknown_time_records`.
 - The task list has a server retention limit that the API does not publish.
   The binding sets `task_retention`, and a window that starts before it reports
   `retention_limited`. Every task window reports `complete: false` with
