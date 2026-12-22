@@ -39,14 +39,14 @@ func TestReplayDocumentedFixtures(t *testing.T) {
 
 	start := time.Date(2026, 12, 20, 7, 0, 0, 0, time.UTC)
 	end := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
-	rows, empty, discarded := decodeHistory(fixture(t, "history-minimal-2026.12.3.json"), entity, start, end)
-	if empty || discarded != 0 || len(rows) != 3 {
-		t.Fatalf("history rows=%d empty=%t discarded=%d", len(rows), empty, discarded)
+	rows, empty, discarded := decodeHistory(fixture(t, "history-minimal-2026.12.3.json"), []string{entity}, start, end)
+	if empty || discarded != 0 || len(rows[entity]) != 3 {
+		t.Fatalf("history rows=%d empty=%t discarded=%d", len(rows[entity]), empty, discarded)
 	}
-	if !rows[1].at.Equal(time.Date(2026, 12, 20, 8, 30, 0, 0, time.UTC)) || rows[1].state != "on" {
-		t.Fatalf("second history row = %+v", rows[1])
+	if !rows[entity][1].at.Equal(time.Date(2026, 12, 20, 8, 30, 0, 0, time.UTC)) || rows[entity][1].state != "on" {
+		t.Fatalf("second history row = %+v", rows[entity][1])
 	}
-	rows, empty, discarded = decodeHistory(fixture(t, "history-empty-2026.12.3.json"), entity, start, end)
+	rows, empty, discarded = decodeHistory(fixture(t, "history-empty-2026.12.3.json"), []string{entity}, start, end)
 	if !empty || discarded != 0 || len(rows) != 0 {
 		t.Fatalf("empty history rows=%d empty=%t discarded=%d", len(rows), empty, discarded)
 	}

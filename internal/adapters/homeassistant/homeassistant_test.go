@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -553,11 +554,17 @@ func TestReadsStayOutOfTheSourceCache(t *testing.T) {
 	}
 }
 
-// Home Assistant answers HTTP 401 for an entity that the user cannot read.
+// Home Assistant answers HTTP 401 for an entity that the user cannot read. The
+// token stays valid, so the entity gets an explicit outcome and the read
+// continues with the next entity.
 func TestSnapshotDeniedEntityKeepsOtherItems(t *testing.T) {
 	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/states/sensor.denied" {
 			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if r.URL.Path == "/api/" {
+			_, _ = w.Write([]byte(`{"message":"API running."}`))
 			return
 		}
 		_, _ = w.Write([]byte(stateBody(strings.TrimPrefix(r.URL.Path, "/api/states/"), "on")))
@@ -566,9 +573,195 @@ func TestSnapshotDeniedEntityKeepsOtherItems(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Each HTTP 401 counts toward an address ban, so the read stops there.
-	if len(result.Items) != 1 || !result.Partial || len(srv.snapshot(t)) != 2 {
-		t.Fatalf("items=%d partial=%t requests=%d", len(result.Items), result.Partial, len(srv.snapshot(t)))
+	if len(result.Items) != 3 || !result.Partial {
+		t.Fatalf("items=%d partial=%t, want three items and a partial read", len(result.Items), result.Partial)
+	}
+	denied := result.Items[1]
+	if denied.Attributes["entity"] != "sensor.denied" || denied.Attributes["denied"] != true ||
+		denied.Attributes["found"] != false || denied.Severity != evidence.SeverityUnknown {
+		t.Fatalf("denied item = %+v", denied)
+	}
+	if result.Items[2].Attributes["entity"] != "sensor.b" || result.Items[2].Attributes["state"] != "on" {
+		t.Fatalf("the entity after the denied one is absent: %+v", result.Items[2].Attributes)
+	}
+	// One state request, the token probe, and the state request of the last
+	// entity. The probe answers HTTP 200, so it is not a failed login.
+	reqs := srv.snapshot(t)
+	if len(reqs) != 4 || reqs[2].uri != "/api/" {
+		t.Fatalf("requests = %+v", reqs)
+	}
+}
+
+// A revoked token answers HTTP 401 on every route, also on GET /api/. The read
+// fails, and no item reports a denied entity.
+func TestSnapshotRevokedTokenFailsTheRead(t *testing.T) {
+	unauthorized := 0
+	srv := newTestServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		unauthorized++
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+	_, err := srv.client.Snapshot(context.Background(), "boiler", Binding{Entities: []string{"sensor.a", "sensor.b", "sensor.c"}}, 50)
+	if err == nil {
+		t.Fatal("expected an authentication error")
+	}
+	var coded interface{ Reason() string }
+	if !errors.As(err, &coded) || coded.Reason() != "authentication_failed" {
+		t.Fatalf("error = %v, want authentication_failed", err)
+	}
+	if unauthorized != 2 {
+		t.Fatalf("HTTP 401 answers = %d, want 2", unauthorized)
+	}
+	if len(srv.snapshot(t)) != 2 {
+		t.Fatalf("requests = %+v, want the state route and the token probe", srv.snapshot(t))
+	}
+}
+
+// Each HTTP 401 answer counts as a failed login for the client address, so one
+// read accepts a small number of them. The entities after the bound stay
+// unread.
+func TestSnapshotBoundedUnauthorizedAnswers(t *testing.T) {
+	unauthorized := 0
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/" {
+			_, _ = w.Write([]byte(`{"message":"API running."}`))
+			return
+		}
+		unauthorized++
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+	binding := Binding{Entities: []string{"sensor.d1", "sensor.d2", "sensor.d3"}}
+	result, err := srv.client.Snapshot(context.Background(), "boiler", binding, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unauthorized != 2 {
+		t.Fatalf("HTTP 401 answers = %d, want 2", unauthorized)
+	}
+	if len(result.Items) != 2 || !result.Partial {
+		t.Fatalf("items=%d partial=%t, want two denied items and a partial read", len(result.Items), result.Partial)
+	}
+	reqs := srv.snapshot(t)
+	if len(reqs) != 3 {
+		t.Fatalf("requests = %+v, want the first two state routes and the probe", reqs)
+	}
+	for _, req := range reqs {
+		if strings.HasSuffix(req.uri, "sensor.d3") {
+			t.Fatal("the read passed the 401 bound and requested a third entity")
+		}
+	}
+}
+
+// One history request carries a bounded chunk of entities. Home Assistant
+// removes an entity that the user cannot read and an entity without rows from
+// the response, so the adapter matches each list by the entity id of its first
+// row and never by its position.
+func TestWindowBatchesHistoryByEntityID(t *testing.T) {
+	start := testNow.Add(-time.Hour)
+	anchor := testNow.Add(-5 * time.Minute)
+	first, second, third := "sensor.first_tank", "sensor.second_tank", "sensor.third_tank"
+	list := func(entity, state string, at time.Time) string {
+		baseline := at.Add(-3 * time.Hour)
+		full := `{"entity_id":"` + entity + `","state":"off","attributes":{},"last_changed":` +
+			jsonString(baseline.Format(time.RFC3339Nano)) + `,"last_updated":` + jsonString(baseline.Format(time.RFC3339Nano)) + `}`
+		return `[` + full + `,` + reducedRow(state, at) + `]`
+	}
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/api/history/period/") {
+			http.NotFound(w, r)
+			return
+		}
+		// The third list arrives first, and the second entity has no list.
+		_, _ = w.Write([]byte(`[` + list(third, "on", anchor) + `,` + list(first, "off", anchor.Add(-time.Minute)) + `]`))
+	})
+	binding := Binding{
+		Entities:         []string{first, second, third},
+		History:          true,
+		HistoryRetention: 24 * time.Hour,
+		MaxWindow:        24 * time.Hour,
+	}
+	result, err := srv.client.Window(context.Background(), "boiler", binding, start, testNow, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqs := srv.snapshot(t)
+	if len(reqs) != 1 {
+		t.Fatalf("requests = %d, want one history request for three entities", len(reqs))
+	}
+	parsed, err := url.ParseRequestURI(reqs[0].uri)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := parsed.Query().Get("filter_entity_id"); got != first+","+second+","+third {
+		t.Fatalf("filter_entity_id = %q", got)
+	}
+	if len(result.Items) != 2 {
+		t.Fatalf("items = %d, want two", len(result.Items))
+	}
+	seen := make(map[string]time.Time, len(result.Items))
+	for _, item := range result.Items {
+		name, _ := item.Attributes["entity"].(string)
+		seen[name] = item.ObservedAt
+	}
+	if !seen[third].Equal(anchor) || !seen[first].Equal(anchor.Add(-time.Minute)) {
+		t.Fatalf("a list reached the wrong entity: %v", seen)
+	}
+	if _, ok := seen[second]; ok {
+		t.Fatal("an entity without a list received an item")
+	}
+	// An entity without a list is not proof that nothing changed.
+	if !result.UnknownCoverage || result.Partial {
+		t.Fatalf("unknown coverage=%t partial=%t", result.UnknownCoverage, result.Partial)
+	}
+}
+
+// The documented binding size is 64 entities, the maximum of the validation.
+// With history and logbook on, the read stays inside the default limit of 100
+// source requests each minute.
+func TestWindowMaxBindingFitsRequestLimit(t *testing.T) {
+	start := testNow.Add(-time.Hour)
+	anchor := testNow.Add(-5 * time.Minute)
+	entities := make([]string, 0, 64)
+	for index := 0; index < 64; index++ {
+		entities = append(entities, fmt.Sprintf("sensor.tank_%02d", index))
+	}
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/logbook/") {
+			_, _ = w.Write([]byte(`[]`))
+			return
+		}
+		if !strings.HasPrefix(r.URL.Path, "/api/history/period/") {
+			http.NotFound(w, r)
+			return
+		}
+		lists := make([]string, 0, 8)
+		for _, entity := range strings.Split(r.URL.Query().Get("filter_entity_id"), ",") {
+			baseline := anchor.Add(-3 * time.Hour)
+			lists = append(lists, `[{"entity_id":"`+entity+`","state":"off","attributes":{},"last_changed":`+
+				jsonString(baseline.Format(time.RFC3339Nano))+`,"last_updated":`+jsonString(baseline.Format(time.RFC3339Nano))+`},`+
+				reducedRow("on", anchor)+`]`)
+		}
+		_, _ = w.Write([]byte(`[` + strings.Join(lists, ",") + `]`))
+	})
+	if err := srv.client.HTTP.SetSourceLimits("ha", httpx.SourceLimits{MaxRequestsPerMinute: 100, MaxInFlight: 2}); err != nil {
+		t.Fatal(err)
+	}
+	binding := Binding{
+		Entities:         entities,
+		History:          true,
+		Logbook:          true,
+		HistoryRetention: 24 * time.Hour,
+		MaxWindow:        24 * time.Hour,
+		LogbookLimit:     100,
+	}
+	result, err := srv.client.Window(context.Background(), "boiler", binding, start, testNow, 200)
+	if err != nil {
+		t.Fatalf("a full binding did not fit the request limit: %v", err)
+	}
+	if got := len(srv.snapshot(t)); got != 72 {
+		t.Fatalf("requests = %d, want 8 history requests and 64 logbook requests", got)
+	}
+	if len(result.Items) != 64 {
+		t.Fatalf("items = %d, want 64", len(result.Items))
 	}
 }
 
@@ -598,7 +791,7 @@ func TestSnapshotBudgetEndIsPartial(t *testing.T) {
 func TestWindowEndKeepsTheLastSecond(t *testing.T) {
 	end := testNow.Add(-500 * time.Millisecond)
 	client := &Client{}
-	for _, path := range []string{client.historyPath(fixtureEntity, end.Add(-time.Hour), end), client.logbookPath(fixtureEntity, end.Add(-time.Hour), end)} {
+	for _, path := range []string{client.historyPath([]string{fixtureEntity}, end.Add(-time.Hour), end), client.logbookPath(fixtureEntity, end.Add(-time.Hour), end)} {
 		if !strings.Contains(path, "end_time="+url.QueryEscape("2026-12-22T12:00:00+00:00")) {
 			t.Fatalf("the request loses the last second: %s", path)
 		}

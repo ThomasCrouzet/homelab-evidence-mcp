@@ -101,8 +101,10 @@ read and reads the latest statistics of each named device. The connected client
 count is opt-in and holds no client record. The API key has full controller
 authority. A past window answers `unsupported_history`.
 Home Assistant reads one entity state for each allowlisted entity. History and
-logbook reads are opt-in and bounded. The logbook reports only the time, the
-domain and the configured entity.
+logbook reads are opt-in and bounded. One history request carries up to eight
+entities, and a full binding of 64 entities stays under the default request
+limit. A denied entity gets an explicit item, and a revoked token fails the read.
+The logbook reports only the time, the domain and the configured entity.
 See [tested API contracts](docs/api-compatibility.md) for formats and limits.
 
 ### Evidence model

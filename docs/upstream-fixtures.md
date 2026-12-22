@@ -159,8 +159,9 @@ release that the live check used.
   Upstream version: Home Assistant Core 2026.12.3
   Evidence: documented replay of the state, unavailable, unknown, 404, history
   and logbook fixtures under `internal/adapters/upstream/testdata/homeassistant/`
-  Access path: `GET /api/states/{entity_id}` for each allowlisted entity, and
-  opt-in `GET /api/history/period/{start}` and `GET /api/logbook/{start}`
+  Access path: `GET /api/states/{entity_id}` for each allowlisted entity,
+  `GET /api/` to check the token, and opt-in `GET /api/history/period/{start}`
+  (up to eight entities in `filter_entity_id`) and `GET /api/logbook/{start}`
   Gap: no live check. The adapter never calls `GET /api/states`, a write route,
   or a service call. The binding refuses `person`, `device_tracker` and `zone`
   entities because their state is a location. History and logbook need the
