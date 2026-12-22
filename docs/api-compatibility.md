@@ -434,8 +434,12 @@ The Proxmox Backup Server adapter has this behavior:
   runs. A task that starts before the window and fails in it is in the result,
   with `attributes.started_before_window: true`. The tasks route filters on
   `starttime`, so the read asks for a lookback of 24 hours before the window
-  start and filters on overlap before the item cut. A task that started before
-  the lookback is not visible.
+  start and filters on overlap before the item cut. The 24 hours are a bound of
+  this read, not a value of the source, and the read cannot see a task that
+  started before that span. A page that is full because of the lookback keeps
+  `truncated`, because a long task can sit behind the cut. An `endtime` before
+  its `starttime` is not a usable end, so the run stays open and the item takes
+  its state from the status text.
 - The task list has one `status` field and no `exitstatus` field. A running task
   has no `status`. `OK` is `ok`, `WARNINGS: <count>` is `warning`, and `unknown`
   is `unknown`. Each other text is the raw error message and gives `error`. The
@@ -745,8 +749,9 @@ The Proxmox VE adapter has this behavior:
   filters on the start time only, so `since` is 24 hours before the window start,
   bounded by the task retention, and the local filter drops a task that ended
   before the window. A task that starts before the window carries
-  `started_before_window: true`; a task that started more than 24 hours before
-  the window start is not fetched.
+  `started_before_window: true`. The 24 hours are a bound of this read, not a
+  value of the source, so the read cannot see a task that started before that
+  span.
 - A task with an empty `id` is a task of the node. Another task is evidence only
   when its `id` names a guest or a storage of the binding. The other tasks are
   not reported. They use the page limit, so a full page always reports

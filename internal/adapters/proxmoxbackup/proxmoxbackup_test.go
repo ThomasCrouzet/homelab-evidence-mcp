@@ -789,3 +789,62 @@ func TestClampedWindowWithoutATaskIsTruncated(t *testing.T) {
 		t.Fatalf("clamped=%t items=%d", result.WindowClamped, len(result.Items))
 	}
 }
+
+// TestTaskPageFullOfLookbackTasksIsTruncated covers FIX1 item 4 for this kind:
+// a page that is full because the lookback holds tasks stays truncated, because
+// a long task can be behind the cut.
+func TestTaskPageFullOfLookbackTasksIsTruncated(t *testing.T) {
+	usage := fixture(t, "datastore-usage-4.2.15-1.json")
+	admin := fixture(t, "datastore-admin-4.2.15-1.json")
+	end := time.Unix(fixtureT0, 0).UTC()
+	start := end.Add(-time.Hour)
+	body := `{"data":[` +
+		pbsTask("UPID:node-a:0000B11:00000011:00000000:backup:store-a:root@pam:", start.Add(-5*time.Hour).Unix(), start.Add(-4*time.Hour).Unix(), "OK") + `,` +
+		pbsTask("UPID:node-a:0000B22:00000012:00000000:backup:store-a:root@pam:", start.Add(-4*time.Hour).Unix(), start.Add(-3*time.Hour).Unix(), "OK") + `,` +
+		pbsTask("UPID:node-a:0000B33:00000013:00000000:backup:store-a:root@pam:", start.Add(-3*time.Hour).Unix(), start.Add(-2*time.Hour).Unix(), "OK") +
+		`]}`
+	srv := newTestServer(t, fixtureHandler(t, usage, admin, []byte(body)))
+	result, err := srv.client.Window(context.Background(), "backups", "store-a", "node-a", start, end, 2, 2, 720*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 0 {
+		t.Fatalf("items = %d, want no task in the window", len(result.Items))
+	}
+	if !result.Truncated {
+		t.Fatal("a full page that holds tasks of the lookback only is not truncated")
+	}
+}
+
+// TestTaskEndBeforeStartKeepsTheFinalState covers FIX1 item 5 for this kind: a
+// row whose endtime is before its starttime keeps the state of its status text,
+// or stays unknown, and never claims to be current.
+func TestTaskEndBeforeStartKeepsTheFinalState(t *testing.T) {
+	usage := fixture(t, "datastore-usage-4.2.15-1.json")
+	admin := fixture(t, "datastore-admin-4.2.15-1.json")
+	end := time.Unix(fixtureT0, 0).UTC()
+	start := end.Add(-time.Hour)
+	body := `{"data":[` +
+		pbsTask("UPID:node-a:0000C11:00000011:00000000:backup:store-a:root@pam:", start.Add(10*time.Minute).Unix(), start.Add(-20*time.Minute).Unix(), "OK") + `,` +
+		pbsTask("UPID:node-a:0000C22:00000012:00000000:backup:store-a:root@pam:", start.Add(20*time.Minute).Unix(), start.Add(-10*time.Minute).Unix(), "") +
+		`]}`
+	srv := newTestServer(t, fixtureHandler(t, usage, admin, []byte(body)))
+	result, err := srv.client.Window(context.Background(), "backups", "store-a", "node-a", start, end, 100, 100, 720*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 2 {
+		t.Fatalf("items = %d, want the two tasks with a broken end time", len(result.Items))
+	}
+	states := map[string]int{}
+	for _, item := range result.Items {
+		state, _ := item.Attributes["state"].(string)
+		states[state]++
+		if current, ok := item.Attributes["current"].(bool); ok && current {
+			t.Fatalf("an ended task is marked current: %+v", item.Attributes)
+		}
+	}
+	if states["ok"] != 1 || states["unknown"] != 1 {
+		t.Fatalf("states = %v, want one final status and one unknown", states)
+	}
+}

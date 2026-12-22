@@ -532,3 +532,55 @@ func TestTaskWindowCutKeepsTheTasksInTheWindow(t *testing.T) {
 		}
 	}
 }
+
+// TestTaskPageFullOfLookbackTasksIsTruncated covers FIX1 item 4: a page that is
+// full because the lookback holds tasks keeps the present truncated marker,
+// because a task that started before the lookback can be behind the cut.
+func TestTaskPageFullOfLookbackTasksIsTruncated(t *testing.T) {
+	start := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	end := start.Add(time.Hour)
+	body := `{"data":[` +
+		taskRowAt("UPID:example-a:11:11:11:vzdump:101:root@pam:", start.Add(-5*time.Hour), start.Add(-4*time.Hour), "OK") + `,` +
+		taskRowAt("UPID:example-a:12:12:12:vzdump:101:root@pam:", start.Add(-4*time.Hour), start.Add(-3*time.Hour), "OK") + `,` +
+		taskRowAt("UPID:example-a:13:13:13:vzdump:101:root@pam:", start.Add(-3*time.Hour), start.Add(-2*time.Hour), "OK") +
+		`]}`
+	cli, _ := setup(t, map[string]string{"/nodes/example-a/tasks": body})
+	opts := baseOptions()
+	opts.TaskLimit = 2
+	res, err := cli.Tasks(context.Background(), "cluster", opts, start, end)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 0 {
+		t.Fatalf("items = %d, want no task in the window", len(res.Items))
+	}
+	if !res.Truncated {
+		t.Fatal("a full page that holds tasks of the lookback only is not truncated")
+	}
+}
+
+// TestTaskEndBeforeStartKeepsTheFinalState covers FIX1 item 5: a row whose
+// endtime is before its starttime keeps the state of its status text, and the
+// item does not claim to be current.
+func TestTaskEndBeforeStartKeepsTheFinalState(t *testing.T) {
+	start := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	end := start.Add(time.Hour)
+	body := `{"data":[` +
+		taskRowAt("UPID:example-a:21:21:21:vzdump:101:root@pam:", start.Add(-10*time.Minute), start.Add(-70*time.Minute), "OK") +
+		`]}`
+	cli, _ := setup(t, map[string]string{"/nodes/example-a/tasks": body})
+	res, err := cli.Tasks(context.Background(), "cluster", baseOptions(), start, end)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 1 {
+		t.Fatalf("items = %d, want the task with the broken end time", len(res.Items))
+	}
+	item := res.Items[0]
+	if state, _ := item.Attributes["state"].(string); state != "ok" {
+		t.Fatalf("state = %v, want the final status text", state)
+	}
+	if current, ok := item.Attributes["current"].(bool); ok && current {
+		t.Fatal("an ended task is marked current")
+	}
+}
