@@ -76,6 +76,8 @@ func collectTailscaleWindow(ctx context.Context, host registry.Host, serviceID s
 		return unsupportedHistory(ref.Source, tailscale.Kind), nil
 	}
 	outcome, items := collectTailscaleSnapshot(ctx, host, serviceID, ref)
+	items = filterCurrentSnapshots(items, window.Start, window.End)
+	outcome.ItemCount = len(items)
 	markSnapshotHistory(&outcome, window.Start, window.End)
 	return outcome, items
 }
