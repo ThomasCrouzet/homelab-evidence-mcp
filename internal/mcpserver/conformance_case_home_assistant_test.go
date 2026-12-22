@@ -61,7 +61,7 @@ func init() {
 		NoSourceCacheReason:  "each body holds personal data, so the adapter stores no response body",
 		CollectionTimeReason: "an entity state has no source time; observed_at is the collection time",
 		WrongTypes:           `{"entity_id":"sensor.boiler_room_temperature","state":42,"attributes":{},"last_changed":"2026-12-20T08:30:00+00:00"}`,
-		PartialReason:        "a malformed entity state fails the read; the adapter keeps no partial state record",
+		PartialReason:        "the case binds one entity, so a malformed state leaves no valid record to keep",
 		ManyReason:           "the binding selects one entity, so the snapshot has one state record",
 		ErrorBodyReason:      "a route failure uses the HTTP status, and no route returns an error object with HTTP 200",
 		PaginationReason:     "the adapter reads one entity state per allowlisted entity and does not page",

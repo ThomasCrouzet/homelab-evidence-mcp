@@ -146,10 +146,9 @@ release that the live check used.
 - **AdGuardHome**:
   Compatibility: unverified
   Upstream version: AdGuard Home v1.0.3
-  Evidence: documented replay of the four files under
+  Evidence: documented replay of the files under
   `internal/adapters/upstream/testdata/adguard-home/` (status, statistics,
-  and two query-log pages), with synthetic coverage of an empty statistics
-  window and an invalid query-log record
+  and query-log pages), with synthetic coverage of an invalid query-log record
   Access path: `GET /control/status` and `GET /control/stats`, with an
   optional `GET /control/querylog` read on the fixed binding filter
   Gap: no live check. The web user database has no roles, so a credential
