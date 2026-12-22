@@ -372,9 +372,14 @@ The Alertmanager adapter has this behavior:
 - The API does not return a resolved alert. An absent alert is not a resolved
   alert. Every windowed read reports `complete: false` with
   `retention_limited`, because no read can prove that an alert did not fire.
-- A window keeps the records whose `startsAt` is in the window. An alert that
-  started before the window and still fires is not in it. Use `service_status` to
-  read the current alerts.
+- A window keeps a record whose active interval meets the window: the interval
+  starts at `startsAt` and ends at `endsAt`, or is open. An alert `endsAt` after
+  the collection is a timeout for a resolved alert, not an observed end, so the
+  alert stays open. A record that starts before the window keeps its remaining
+  life in the window and is marked `started_before_window: true`. The item limit
+  selects by class before the cut: an active alert, another alert, an active
+  silence, a pending silence, an expired or unknown silence; within a class the
+  newest record wins, and the timeline stays oldest first.
 - A record without a `fingerprint` has no stable identity and is discarded and
   counted. A record without a usable `source_time` is kept with the read time
   and counted in `unknown_time_records`.
@@ -424,8 +429,13 @@ The Proxmox Backup Server adapter has this behavior:
   bound plus one as a page hint, reads one page, and never sends `limit=0`. The
   newest tasks are kept, a cut sets `local_truncated`, and `Order` stays stable.
 - A task `starttime` becomes `observed_at` with `source_time_known: true` and
-  `source_zone_known: true`. The window selects a task by its `starttime`, so a
-  task that starts before the window and fails in it is not in the result.
+  `source_zone_known: true`. The window keeps a task whose run meets it: the
+  run starts at `starttime` and ends at `endtime`, or has no end while the task
+  runs. A task that starts before the window and fails in it is in the result,
+  with `attributes.started_before_window: true`. The tasks route filters on
+  `starttime`, so the read asks for a lookback of 24 hours before the window
+  start and filters on overlap before the item cut. A task that started before
+  the lookback is not visible.
 - The task list has one `status` field and no `exitstatus` field. A running task
   has no `status`. `OK` is `ok`, `WARNINGS: <count>` is `warning`, and `unknown`
   is `unknown`. Each other text is the raw error message and gives `error`. The
@@ -439,7 +449,9 @@ The Proxmox Backup Server adapter has this behavior:
 - The task log rotates and the API does not expose its retention. Every task
   read reports `complete: false` with `retention_limited`. The configured
   `task_window` caps the span of one read and sets `attributes.window_clamped`
-  when it shortens the requested window.
+  when it shortens the requested window. A clamped window is a cut of the read,
+  so it also sets `truncated` in the source outcome, also when no task is in the
+  window.
 - There is no upstream field for the last good backup. When a successful backup
   task is in the returned window, the adapter reports
   `attributes.last_successful_backup: observed`, its time, and its age against
@@ -728,8 +740,13 @@ The Proxmox VE adapter has this behavior:
 - The adapter sends `GET /nodes/{node}/tasks` for the task window with fixed
   `since`, `until`, `limit`, and `source=all` query values. A tool argument
   cannot add a query value. A task maps to `event` with `observed_at` equal to
-  its `starttime`. The window selects a task by this time, so a task that starts
-  before the window and fails in it is not in the result.
+  its `starttime`. The window keeps a task whose run meets it: the run starts at
+  `starttime` and ends at `endtime`, and stays open while the task runs. The API
+  filters on the start time only, so `since` is 24 hours before the window start,
+  bounded by the task retention, and the local filter drops a task that ended
+  before the window. A task that starts before the window carries
+  `started_before_window: true`; a task that started more than 24 hours before
+  the window start is not fetched.
 - A task with an empty `id` is a task of the node. Another task is evidence only
   when its `id` names a guest or a storage of the binding. The other tasks are
   not reported. They use the page limit, so a full page always reports

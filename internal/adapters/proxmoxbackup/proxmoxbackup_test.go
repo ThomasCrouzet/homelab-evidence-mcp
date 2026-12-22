@@ -455,7 +455,7 @@ func TestCronsFiltersAndQueries(t *testing.T) {
 				t.Fatal(err)
 			}
 			query := parsed.Query()
-			if query.Get("errors") != "1" || query.Get("store") != "store-a" || query.Get("limit") != "101" || query.Get("since") != fmt.Sprint(start.Unix()) || query.Get("until") != fmt.Sprint(end.Unix()) {
+			if query.Get("errors") != "1" || query.Get("store") != "store-a" || query.Get("limit") != "101" || query.Get("since") != fmt.Sprint(start.Add(-24*time.Hour).Unix()) || query.Get("until") != fmt.Sprint(end.Unix()) {
 				t.Fatalf("query %v from %s", query, line)
 			}
 		})
@@ -700,5 +700,92 @@ func TestTaskIDDoesNotShowUpstreamID(t *testing.T) {
 	item := result.Items[0]
 	if strings.Contains(item.SourceID, "UPID") || strings.Contains(item.SourceID, "reader") || len(item.SourceID) != len("task_")+32 {
 		t.Fatalf("source id %q", item.SourceID)
+	}
+}
+
+// pbsTask renders one datastore task. An empty end means the task is running,
+// which is the upstream shape of a task with no endtime member.
+func pbsTask(upid string, start int64, end int64, status string) string {
+	if end == 0 {
+		return fmt.Sprintf(`{"upid":%q,"node":"localhost","starttime":%d,"worker_type":"backup","status":%q}`, upid, start, status)
+	}
+	return fmt.Sprintf(`{"upid":%q,"node":"localhost","starttime":%d,"worker_type":"backup","endtime":%d,"status":%q}`, upid, start, end, status)
+}
+
+// TestTaskWindowKeepsTasksThatOverlapTheStart covers issue #261 for the
+// Proxmox Backup Server kind: a task enters the window when its run interval
+// overlaps it, the request asks before the window start, and a task that
+// starts before the window says so. A task that failed in the window is a
+// failure of failed_crons.
+func TestTaskWindowKeepsTasksThatOverlapTheStart(t *testing.T) {
+	usage := fixture(t, "datastore-usage-4.2.15-1.json")
+	admin := fixture(t, "datastore-admin-4.2.15-1.json")
+	start := time.Unix(fixtureT0, 0).UTC()
+	end := start.Add(time.Hour)
+	body := `{"data":[` +
+		pbsTask("UPID:node-a:01:01:01:backup:store-a:101:reader@pbs!audit:", start.Add(-2*time.Hour).Unix(), start.Add(-115*time.Minute).Unix(), "OK") + `,` +
+		pbsTask("UPID:node-a:02:02:02:backup:store-a:101:reader@pbs!audit:", start.Add(-30*time.Minute).Unix(), start.Add(10*time.Minute).Unix(), "OK") + `,` +
+		pbsTask("UPID:node-a:03:03:03:backup:store-a:101:reader@pbs!audit:", start.Add(-40*time.Minute).Unix(), start.Add(15*time.Minute).Unix(), "fixture failure") + `,` +
+		pbsTask("UPID:node-a:04:04:04:backup:store-a:101:reader@pbs!audit:", start.Add(-10*time.Minute).Unix(), 0, "") + `,` +
+		pbsTask("UPID:node-a:05:05:05:backup:store-a:101:reader@pbs!audit:", start.Add(20*time.Minute).Unix(), start.Add(30*time.Minute).Unix(), "OK") + `,` +
+		pbsTask("UPID:node-a:06:06:06:backup:store-a:101:reader@pbs!audit:", start.Add(90*time.Minute).Unix(), start.Add(95*time.Minute).Unix(), "OK") +
+		`]}`
+	server := newTestServer(t, fixtureHandler(t, usage, admin, []byte(body)))
+
+	result, err := server.client.Window(context.Background(), "backups", "store-a", "node-a", start, end, 100, 100, 720*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 4 {
+		t.Fatalf("window items = %d, want the 4 tasks that overlap it", len(result.Items))
+	}
+	flagged := 0
+	for _, item := range result.Items {
+		if flag, present := item.Attributes["started_before_window"]; present {
+			if flag != true || !item.ObservedAt.Before(start) {
+				t.Fatalf("item %s attributes %+v", item.ObservedAt, item.Attributes)
+			}
+			flagged++
+		}
+	}
+	if flagged != 3 {
+		t.Fatalf("started_before_window on %d items, want 3", flagged)
+	}
+	server.mu.Lock()
+	line := server.lines[0]
+	server.mu.Unlock()
+	parsed, err := url.ParseRequestURI(strings.TrimPrefix(line, "GET "))
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := parsed.Query()
+	if query.Get("since") != fmt.Sprint(start.Add(-24*time.Hour).Unix()) || query.Get("until") != fmt.Sprint(end.Unix()) {
+		t.Fatalf("query %v from %s, want the lookback start and the window end", query, line)
+	}
+
+	// A task that failed in the window is a failure of the failed-cron read.
+	crons, err := server.client.Crons(context.Background(), "backups", "store-a", "node-a", start, end, 100, 100, 720*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(crons.Items) != 1 || crons.Items[0].Attributes["started_before_window"] != true {
+		t.Fatalf("failed_crons items %+v, want the failure that started before the window", crons.Items)
+	}
+}
+
+// TestClampedWindowWithoutATaskIsTruncated covers the adapter half of issue
+// #270: a clamped window is a cut of the read, also when it holds no task.
+func TestClampedWindowWithoutATaskIsTruncated(t *testing.T) {
+	usage := fixture(t, "datastore-usage-4.2.15-1.json")
+	admin := fixture(t, "datastore-admin-4.2.15-1.json")
+	server := newTestServer(t, fixtureHandler(t, usage, admin, []byte(`{"data":[]}`)))
+	end := time.Unix(fixtureT0, 0).UTC()
+	start := end.Add(-48 * time.Hour)
+	result, err := server.client.Window(context.Background(), "backups", "store-a", "node-a", start, end, 100, 100, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.WindowClamped || len(result.Items) != 0 {
+		t.Fatalf("clamped=%t items=%d", result.WindowClamped, len(result.Items))
 	}
 }

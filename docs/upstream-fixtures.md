@@ -118,7 +118,9 @@ release that the live check used.
   Access path: `GET /cluster/resources`, `GET /nodes/{node}/status`,
   `GET /nodes/{node}/storage`, and `GET /nodes/{node}/tasks`
   Gap: no live node, token ACL, or task retention check. The API document does
-  not state its own exact version string
+  not state its own exact version string. The source read at 2026-12-22 shows
+  that `since` and `until` compare `starttime` only (`PVE/API2/Tasks.pm`, lines
+  196-197), and that a running task has no `endtime` (same file, line 233).
 - **ProxmoxBackup**:
   Compatibility: unverified
   Upstream version: Proxmox Backup Server 4.2.15-1
@@ -129,7 +131,10 @@ release that the live check used.
   `GET /nodes/{node}/tasks` with `pbs_api_token`
   Gap: no live check. `GET /version` is documented but the adapter does not call
   it. The token needs the `Audit` role on `/system/tasks` to see tasks of other
-  users. The adapter never calls `stop_task`.
+  users. The adapter never calls `stop_task`. The source read at 2026-12-22 shows
+  that `since` filters on `starttime` and stops on a task that ended before it
+  (`src/api2/node/tasks.rs`, lines 550-572), and that a running task has no
+  state, so it has no end time.
 - **OPNsense**:
   Compatibility: unverified
   Upstream version: OPNsense 26.7.11
