@@ -20,6 +20,7 @@ func ntfyKind() registry.Kind {
 	}
 	return registry.Kind{
 		Name:              evidence.SourceNtfy,
+		AlwaysReported:    true,
 		Tools:             []registry.Tool{registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityCritical, evidence.SeverityWarning},
 		Capabilities:      []string{"incident_context", "stored_notifications"},

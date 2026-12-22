@@ -13,6 +13,7 @@ import (
 func healthchecksKind() registry.Kind {
 	return registry.Kind{
 		Name:              evidence.SourceHealthchecks,
+		AlwaysReported:    true,
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolFailedCrons, registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityWarning},
 		Capabilities:      []string{"service_status", "failed_crons", "current_state"},

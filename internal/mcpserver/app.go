@@ -59,6 +59,8 @@ type App struct {
 	Log               *slog.Logger
 
 	catalog *registry.Catalog
+	// reported holds the kinds that the per-service outputs name.
+	reported *registry.Catalog
 	// clients holds the adapter of each configured source by kind and name.
 	clients map[evidence.SourceKind]map[string]any
 
@@ -175,9 +177,10 @@ func newApp(catalog *registry.Catalog, cfg *config.Config, log *slog.Logger, aud
 		CacheBudget: sourceBudget,
 		RootCAs:     roots,
 	})
+	reported := catalog.Reported(cfg.Sources)
 	app := &App{
 		Cfg:               cfg,
-		Registry:          registry.New(catalog, cfg),
+		Registry:          registry.New(reported, cfg),
 		HTTP:              hc,
 		SourceCacheBudget: sourceBudget,
 		Redact:            eng,
@@ -185,6 +188,7 @@ func newApp(catalog *registry.Catalog, cfg *config.Config, log *slog.Logger, aud
 		Audit:             aud,
 		Log:               log,
 		catalog:           catalog,
+		reported:          reported,
 		clients:           make(map[evidence.SourceKind]map[string]any, len(cfg.Sources)),
 		budget:            newToolBudget(cfg.Limits.MaxToolCallsPerMinute, cfg.Limits.MaxConcurrentTools),
 	}

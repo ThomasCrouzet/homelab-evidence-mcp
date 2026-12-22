@@ -203,7 +203,7 @@ func (a *App) readScope(ctx context.Context, members []*scopeMember, window regi
 		if member.outcome != "" {
 			continue
 		}
-		for _, kind := range a.catalog.Kinds() {
+		for _, kind := range a.reported.Kinds() {
 			binding := member.service.Sources.Binding(string(kind.Name))
 			if binding == nil || !kind.Supports(registry.ToolIncidentContext) {
 				continue
@@ -222,7 +222,7 @@ func (a *App) readScope(ctx context.Context, members []*scopeMember, window regi
 		if member.outcome != "" {
 			continue
 		}
-		for _, kind := range a.catalog.Kinds() {
+		for _, kind := range a.reported.Kinds() {
 			if !kind.Supports(registry.ToolIncidentContext) {
 				member.sources = append(member.sources, evidence.SourceOutcome{Kind: kind.Name, ServiceID: member.service.ID,
 					Status: "skipped", Error: fmt.Sprintf("%s not queried by incident_context", kind.Name)})
