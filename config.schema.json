@@ -748,13 +748,13 @@
                     "type": "string",
                     "maxLength": 128,
                     "pattern": "^[A-Za-z0-9@][A-Za-z0-9@._-]{0,127}$",
-                    "description": "Event time field inside _source. A string needs a zone; a number is an epoch in milliseconds."
+                    "description": "Event time field inside _source. The fields list must contain it. A string needs a zone; a number is an epoch in milliseconds."
                   },
                   "message_field": {
                     "type": "string",
                     "maxLength": 128,
                     "pattern": "^[A-Za-z0-9@][A-Za-z0-9@._-]{0,127}$",
-                    "description": "Allowlisted field that holds the message text of a log_line item."
+                    "description": "Field that holds the message text of a log_line item. The fields list must contain it."
                   },
                   "fields": {
                     "type": "array",
@@ -773,7 +773,7 @@
                   "timeout": {
                     "type": "string",
                     "pattern": "^[0-9]+(ns|us|ms|s|m|h)$",
-                    "description": "Server timeout of health and search. Use 100ms through 10s. The default is 1s."
+                    "description": "Server timeout of the search. Use 100ms through 10s. The default is 1s."
                   },
                   "terminate_after": {
                     "type": "integer",
