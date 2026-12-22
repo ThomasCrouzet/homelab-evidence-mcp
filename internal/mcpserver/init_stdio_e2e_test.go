@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -303,16 +305,12 @@ func TestStdioInitTemplateEvidence(t *testing.T) {
 					continue
 				}
 				executableE2EAssertSourceStatus(t, status.Sources, kind, "ok")
-				found := false
-				for _, item := range status.Items {
-					if string(item.Source) == kind {
-						found = true
-						break
+				for _, source := range status.Sources {
+					if string(source.Kind) == kind && !source.Complete {
+						t.Fatalf("the read of %s is not complete: %+v", kind, source)
 					}
 				}
-				if !found {
-					t.Fatalf("service_status has no item from %s: %s", kind, raw)
-				}
+				assertInitEvidence(t, status.Items, kind, raw)
 			}
 			for _, kind := range logKinds {
 				logRaw := executableE2ECall(t, ctx, session, "search_logs", map[string]any{"service_id": serviceID, "duration": "1h", "limit": 10})
@@ -324,16 +322,7 @@ func TestStdioInitTemplateEvidence(t *testing.T) {
 				if string(logs.Source.Kind) != kind || logs.Source.Status != "ok" {
 					t.Fatalf("search_logs source outcome=%s, want kind %s status ok", logRaw, kind)
 				}
-				found := false
-				for _, item := range logs.Items {
-					if string(item.Source) == kind {
-						found = true
-						break
-					}
-				}
-				if !found {
-					t.Fatalf("search_logs has no item from %s: %s", kind, logRaw)
-				}
+				assertInitEvidence(t, logs.Items, kind, logRaw)
 				raw = append(raw, logRaw...)
 			}
 			for _, value := range envMap {
@@ -343,6 +332,65 @@ func TestStdioInitTemplateEvidence(t *testing.T) {
 			}
 			if servers.nonGET.Load() != 0 {
 				t.Fatalf("adapter sent %d non-GET requests", servers.nonGET.Load())
+			}
+		})
+	}
+}
+
+// assertInitEvidence refuses a missing item: a binding that matches nothing
+// also gives an item and the source status ok.
+func assertInitEvidence(t *testing.T, items []evidence.Item, kind string, raw []byte) {
+	t.Helper()
+	found := false
+	for _, item := range items {
+		if string(item.Source) != kind {
+			continue
+		}
+		if item.Freshness == evidence.FreshnessMissing || item.Attributes["found"] == false {
+			t.Fatalf("the binding of %s does not match: %s", kind, raw)
+		}
+		found = true
+	}
+	if !found {
+		t.Fatalf("no item from %s: %s", kind, raw)
+	}
+}
+
+// TestStdioInitWriteFailure stops the write after the file creation with a file
+// size limit. The next run must not find a partial file.
+func TestStdioInitWriteFailure(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("ulimit is not available")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	binary := stdioTestBinary(t, ctx)
+	for _, force := range []bool{false, true} {
+		t.Run(fmt.Sprintf("force=%v", force), func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "config.yaml")
+			args := []string{"-c", `ulimit -f 1 && exec "$@"`, "sh", binary, "--init", "containers", "--output", path}
+			want := 0
+			if force {
+				args = append(args, "--force")
+				want = 1
+				if err := os.WriteFile(path, []byte("old content\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			output, err := exec.CommandContext(ctx, "sh", args...).CombinedOutput()
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(string(output), "file too large") {
+				t.Fatalf("error=%v output=%s", err, output)
+			}
+			entries, err := os.ReadDir(dir)
+			if err != nil || len(entries) != want {
+				t.Fatalf("directory entries=%v error=%v, want %d", entries, err, want)
+			}
+			if force {
+				if content, err := os.ReadFile(path); err != nil || string(content) != "old content\n" {
+					t.Fatalf("old file changed: %q %v", content, err)
+				}
 			}
 		})
 	}

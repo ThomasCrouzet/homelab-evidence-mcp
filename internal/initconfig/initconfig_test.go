@@ -3,12 +3,13 @@ package initconfig_test
 import (
 	"errors"
 	"fmt"
-	"go/parser"
-	"go/token"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -51,30 +52,20 @@ func TestTemplatesListIsSortedAndComplete(t *testing.T) {
 	}
 }
 
-// TestPackageImportsStayOffline proves on the package import list that the
-// package cannot make a network request.
-func TestPackageImportsStayOffline(t *testing.T) {
-	entries, err := os.ReadDir(".")
+// TestPackageDependenciesStayOffline proves on the complete dependency list,
+// not only on the direct imports, that the package has no network code.
+func TestPackageDependenciesStayOffline(t *testing.T) {
+	output, err := exec.Command("go", "list", "-deps", ".").Output()
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("go list: %v", err)
 	}
-	fset := token.NewFileSet()
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-		file, err := parser.ParseFile(fset, name, nil, parser.ImportsOnly)
-		if err != nil {
-			t.Fatalf("parse %s: %v", name, err)
-		}
-		for _, spec := range file.Imports {
-			imported := strings.Trim(spec.Path.Value, `"`)
-			if imported == "net" || imported == "net/http" || imported == "net/http/httptest" ||
-				imported == "github.com/ThomasCrouzet/homelab-evidence-mcp/internal/httpx" ||
-				strings.HasSuffix(imported, "/internal/httpx") {
-				t.Errorf("%s imports %s", name, imported)
-			}
+	dependencies := strings.Fields(string(output))
+	if !slices.Contains(dependencies, "gopkg.in/yaml.v3") {
+		t.Fatalf("the dependency list is not complete: %v", dependencies)
+	}
+	for _, name := range dependencies {
+		if name == "net" || strings.HasPrefix(name, "net/http") || strings.HasSuffix(name, "/internal/httpx") {
+			t.Errorf("the package depends on %s", name)
 		}
 	}
 }
@@ -137,9 +128,13 @@ func TestTemplateScalarValuesPassTheSecretCheck(t *testing.T) {
 				switch node.Kind {
 				case yaml.MappingNode:
 					for index := 1; index < len(node.Content); index += 2 {
-						walk(node.Content[index])
+						// An environment variable name is not a secret, but a long
+						// name has the shape of one.
+						if !strings.HasSuffix(node.Content[index-1].Value, "_env") {
+							walk(node.Content[index])
+						}
 					}
-				case yaml.SequenceNode:
+				case yaml.DocumentNode, yaml.SequenceNode:
 					for _, child := range node.Content {
 						walk(child)
 					}
@@ -150,6 +145,9 @@ func TestTemplateScalarValuesPassTheSecretCheck(t *testing.T) {
 				}
 			}
 			walk(&document)
+			if len(values) == 0 {
+				t.Fatal("the check found no value")
+			}
 			for _, value := range values {
 				raw := "version: 1\nsources:\n  gatus:\n    kind: gatus\n    base_url: https://gatus.example.invalid\n    headers:\n      X-Note: " + fmt.Sprintf("%q", value) + "\n"
 				if _, err := config.Parse([]byte(raw)); err != nil {
@@ -308,6 +306,37 @@ func TestWriteRefusesExistingWithoutForce(t *testing.T) {
 	entries, err := os.ReadDir(dir)
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("unexpected directory entries: %v %v", entries, err)
+	}
+}
+
+// Two writers can both see an absent file. Only the exclusive creation keeps the
+// file of the first writer.
+func TestWriteWithoutForceHasOneWinner(t *testing.T) {
+	template, ok := initconfig.Lookup("containers")
+	if !ok {
+		t.Fatal("containers template is absent")
+	}
+	dir := t.TempDir()
+	for round := range 50 {
+		path := filepath.Join(dir, fmt.Sprintf("config-%d.yaml", round))
+		var written atomic.Int64
+		var group sync.WaitGroup
+		start := make(chan struct{})
+		for range 8 {
+			group.Go(func() {
+				<-start
+				if err := initconfig.Write(template, path, false); err == nil {
+					written.Add(1)
+				} else if !errors.Is(err, initconfig.ErrExists) {
+					t.Errorf("error=%v", err)
+				}
+			})
+		}
+		close(start)
+		group.Wait()
+		if written.Load() != 1 {
+			t.Fatalf("%d writers created the same file", written.Load())
+		}
 	}
 }
 
