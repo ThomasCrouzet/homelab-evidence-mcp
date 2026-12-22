@@ -19,7 +19,9 @@ func testClient(t *testing.T, handler http.HandlerFunc) (*Client, *evidence.Item
 	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	httpClient := httpx.NewLockedClient(httpx.Options{Timeout: 2 * time.Second})
+	// The records hold fixed dates, so the clock is also fixed.
+	clock := func() time.Time { return time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC) }
+	httpClient := httpx.NewLockedClient(httpx.Options{Timeout: 2 * time.Second, Now: clock})
 	if err := httpClient.RegisterDestination("upstream", server.URL); err != nil {
 		t.Fatal(err)
 	}
@@ -27,13 +29,12 @@ func testClient(t *testing.T, handler http.HandlerFunc) (*Client, *evidence.Item
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
 	return &Client{
 		HTTP:     httpClient,
 		DestName: "upstream",
 		Headers:  map[string]string{"Authorization": "Bearer " + strings.Repeat("ts", 6)},
 		Redact:   engine,
-		Now:      func() time.Time { return now },
+		Now:      clock,
 		MaxItems: 200,
 	}, nil
 }
