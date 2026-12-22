@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -223,13 +225,70 @@ func TestRun_InitOutputFaults(t *testing.T) {
 	})
 }
 
-func TestRun_InitQuotesAPathWithASpace(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "my config.yaml")
-	var out, errb bytes.Buffer
-	if code := run([]string{"--init", "containers", "--output", path}, strings.NewReader(""), &out, &errb); code != 0 {
-		t.Fatalf("code=%d err=%s", code, errb.String())
+// The user copies the --validate command into a shell. The shell must give the
+// same path back and must not run a part of it.
+func TestRun_InitValidateCommandSurvivesTheShell(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("sh is not available")
 	}
-	if !strings.Contains(out.String(), `--config "`+path+`" --validate`) {
-		t.Errorf("the --validate command does not quote the path: %s", out.String())
+	t.Chdir(t.TempDir())
+	for _, path := range []string{
+		"config.yaml", "my config.yaml", "a$HOME.yaml", "a`id`.yaml", "a'b.yaml", `a"b.yaml`, `a\b.yaml`,
+		"a;id.yaml", "a*.yaml", "~a.yaml", "#a.yaml", "-a.yaml",
+	} {
+		t.Run(path, func(t *testing.T) {
+			var out, errb bytes.Buffer
+			if code := run([]string{"--init", "containers", "--output", path}, strings.NewReader(""), &out, &errb); code != 0 {
+				t.Fatalf("code=%d err=%s", code, errb.String())
+			}
+			_, command, ok := strings.Cut(out.String(), "Validate: homelab-evidence-mcp ")
+			command, _, _ = strings.Cut(command, "\n")
+			if !ok {
+				t.Fatalf("no --validate command: %s", out.String())
+			}
+			got, err := exec.Command("sh", "-c", "printf '%s\\n' "+command).CombinedOutput()
+			if want := "--config\n" + path + "\n--validate\n"; err != nil || string(got) != want {
+				t.Errorf("the shell reads %q from %q, want %q, error=%v", got, command, want, err)
+			}
+		})
+	}
+}
+
+func TestShellArgumentOnWindows(t *testing.T) {
+	for path, want := range map[string]string{
+		`C:\hem\config.yaml`:    `C:\hem\config.yaml`,
+		`C:\my hem\config.yaml`: `"C:\my hem\config.yaml"`,
+		`C:\it's $x\a.yaml`:     `'C:\it''s $x\a.yaml'`,
+	} {
+		if got := shellArgument("windows", path); got != want {
+			t.Errorf("shellArgument(%q)=%s, want %s", path, got, want)
+		}
+	}
+}
+
+// A control character in the path could write to the terminal or split the
+// command that the user copies.
+func TestRun_InitRefusesAControlCharacter(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"a\nb.yaml", "a\x1b[31m.yaml", "a\u009bb.yaml"} {
+		var out, errb bytes.Buffer
+		code := run([]string{"--init", "containers", "--output", filepath.Join(dir, name)}, strings.NewReader(""), &out, &errb)
+		if code != 2 || out.Len() != 0 || !strings.Contains(errb.String(), "control character") || strings.Contains(errb.String(), name) {
+			t.Errorf("name=%q code=%d out=%q err=%q", name, code, out.String(), errb.String())
+		}
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Errorf("entries=%v error=%v", entries, err)
+	}
+}
+
+// An unset shell variable gives --init "". The error must not ask for another flag.
+func TestRun_InitEmptyNameIsAnUnknownTemplate(t *testing.T) {
+	for _, args := range [][]string{{"--init", ""}, {"--init", "", "--output", "unused.yaml"}} {
+		var out, errb bytes.Buffer
+		code := run(args, strings.NewReader(""), &out, &errb)
+		if code != 2 || !strings.Contains(errb.String(), "unknown template") || !strings.Contains(errb.String(), "containers") {
+			t.Errorf("args=%q code=%d err=%s", args, code, errb.String())
+		}
 	}
 }

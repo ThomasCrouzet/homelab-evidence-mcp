@@ -57,9 +57,12 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stdout, version.Version)
 		return 0
 	}
-	if *listTemplates || *initName != "" || *outputPath != "" || *force {
+	initSet := false
+	fs.Visit(func(f *flag.Flag) { initSet = initSet || f.Name == "init" })
+	if *listTemplates || initSet || *outputPath != "" || *force {
 		return runInit(initArgs{
 			list:        *listTemplates,
+			init:        initSet,
 			name:        *initName,
 			output:      *outputPath,
 			force:       *force,
