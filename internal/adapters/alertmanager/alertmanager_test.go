@@ -32,7 +32,7 @@ var statusBody = fmt.Sprintf(`{
   "cluster": {"status": "ready", "peers": []},
   "config": {"original": "global:\n  resolve_timeout: 5m\nroute:\n  receiver: %s"},
   "uptime": "2026-12-20T08:00:00Z",
-  "versionInfo": {"version": "0.28.1", "revision": "abc"},
+  "versionInfo": {"version": "0.35.1", "revision": "abc"},
   "buildUser": "%s"
 }`, receiverName, buildAccount)
 
@@ -59,7 +59,7 @@ var alertsBody = fmt.Sprintf(`[
     "status": {"state": "suppressed", "silencedBy": ["5b3f0f6e-1f0a-4a55-9a49-2f93f4dbb6c1"], "inhibitedBy": [], "mutedBy": []}
   },
   {
-    "labels": {"alertname": "BackupStale", "instance": "minicore.example.internal"},
+    "labels": {"alertname": "BackupStale", "instance": "backup1.example.internal"},
     "startsAt": "2026-12-22T06:00:00Z",
     "endsAt": "2026-12-22T07:00:00Z",
     "fingerprint": "9999888877776666",

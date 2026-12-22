@@ -130,6 +130,10 @@ type Kind struct {
 	// configured source. Only the kinds of the first release set it, so that
 	// their output stays compatible. Do not set it for a new kind.
 	AlwaysReported bool
+	// InstanceClock tells that one configured instance dates its records itself.
+	// Two reads of that instance then share one clock. Leave it false when the
+	// client of the instance dates the records.
+	InstanceClock bool
 	// Tools lists the MCP tools that read this kind.
 	Tools []Tool
 	// SummarySeverities lists the severities that the factual summary counts

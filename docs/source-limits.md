@@ -12,7 +12,7 @@ The device then receives the sum of both limits. A source instance has one
 budget for all its requests, whatever headers they carry.
 
 These limits apply to every source kind: gatus, healthchecks, docker, loki,
-beszel, ntfy, and prometheus.
+beszel, ntfy, prometheus, alertmanager, and metrics.
 
 ## Request rate
 

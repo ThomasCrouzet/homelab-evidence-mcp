@@ -83,7 +83,7 @@ release that the live check used.
   Gap: no live topic ACL or token-scope check
 - **Alertmanager**:
   Compatibility: unverified
-  Upstream version: Alertmanager v0.28.1 (OpenAPI v0.35.1)
+  Upstream version: Alertmanager v0.35.1 (API v2)
   Evidence: documented replay of the four files under
   `internal/adapters/upstream/testdata/alertmanager/`, with synthetic coverage
   of a silenced alert, a record whose `endsAt` has passed, and two malformed

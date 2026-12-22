@@ -14,6 +14,7 @@ import (
 func prometheusKind() registry.Kind {
 	return registry.Kind{
 		Name:              prometheus.Kind,
+		InstanceClock:     true,
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityWarning, evidence.SeverityError},
 		Capabilities:      []string{"service_status", "incident_context", "instant_queries", "range_queries", "rules", "alerts"},

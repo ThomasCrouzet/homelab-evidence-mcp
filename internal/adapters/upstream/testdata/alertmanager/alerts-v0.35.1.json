@@ -24,7 +24,7 @@
   {
     "labels": {
       "alertname": "BackupStale",
-      "instance": "minicore.example.internal",
+      "instance": "backup1.example.internal",
       "job": "backup",
       "severity": "warning"
     },

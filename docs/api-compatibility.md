@@ -1,7 +1,7 @@
 # API compatibility
 
 Project support covers the data structures in local `httptest` fixtures.
-The executable E2E suite connects the real stdio binary to all seven adapters.
+The executable E2E suite connects the real stdio binary to every adapter.
 The executable E2E suite connects the real stdio binary to every adapter.
 It uses local fixtures and does not contact live upstream services.
 Other versions can be compatible without project support.

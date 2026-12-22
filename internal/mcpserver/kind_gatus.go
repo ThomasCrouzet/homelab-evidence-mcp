@@ -13,6 +13,7 @@ import (
 func gatusKind() registry.Kind {
 	return registry.Kind{
 		Name:              evidence.SourceGatus,
+		InstanceClock:     true,
 		AlwaysReported:    true,
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityCritical},

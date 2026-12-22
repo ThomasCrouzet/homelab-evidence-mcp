@@ -7,7 +7,7 @@
   </defs>
   <rect width="1120" height="640" rx="24" fill="#f2f8f6"/>
   <text x="40" y="39" class="eyebrow">HOMELAB EVIDENCE / DATA FLOW</text>
-  <text x="40" y="79" class="title">Six sources. One service timeline.</text>
+  <text x="40" y="79" class="title">Many sources. One service timeline.</text>
   <path d="M40 106H1080" stroke="#c7ded9"/>
   <text x="40" y="149" class="eyebrow">SOURCE RESPONSES</text>
   <rect x="40" y="168" width="270" height="50" rx="10" class="box"/><text x="60" y="199" class="body">Gatus / endpoint status</text>

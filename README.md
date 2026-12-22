@@ -18,8 +18,8 @@
 ## Why homelab-evidence-mcp?
 
 For homelab operators investigating an incident, this Go binary collects
-evidence from Gatus, Docker Engine, Loki, Healthchecks, Beszel, ntfy, and
-Prometheus.
+evidence from Gatus, Docker Engine, Loki, Healthchecks, Beszel, ntfy,
+Prometheus, Alertmanager, and metrics endpoints.
 A configured `service_id` connects each service's identities across sources.
 The MCP client receives one redacted timeline with timestamps, source states,
 and collection limits.
@@ -41,7 +41,7 @@ Source requests send credentials and query parameters to configured APIs.
 Redacted results go to the MCP client, which may send them to its model provider.
 The optional audit file persists operation metadata locally.
 
-![Seven GET-only adapters feed a service registry and a redacted evidence timeline.](docs/diagrams/evidence-flow.svg)
+![GET-only adapters feed a service registry and a redacted evidence timeline.](docs/diagrams/evidence-flow.svg)
 
 <!-- readme:section capabilities -->
 ## Source adapters
@@ -425,7 +425,7 @@ Run these commands from the repository root:
 
 ```bash
 make test          # Race tests, then executable stdio E2E tests
-make test-e2e      # Real binary against seven local HTTP fixtures
+make test-e2e      # Real binary against local HTTP fixtures
 make test-quick    # Tests without race detection or executable E2E
 make test-live     # Opt-in live read-only check with an operator config
 make lint-docs     # Markdown checks
@@ -441,7 +441,7 @@ make build
 It downloads markdownlint-cli2 on first use.
 `make lint` needs golangci-lint 2.15.0 and defaults to Go toolchain 1.26.12.
 Tests use local fixtures without live homelab credentials.
-The executable E2E suite covers all seven tools and seven adapters.
+The executable E2E suite covers all seven tools and every adapter.
 Versioned upstream fixtures and their verification levels are in
 [upstream fixtures](docs/upstream-fixtures.md).
 It saves logs and revision, working-tree, fixture, environment, and result
@@ -478,7 +478,7 @@ See [Contributing](CONTRIBUTING.md) for the development and test rules.
 ## Status
 
 **v0.3.0, active development.** Released on 2026-11-30.
-The implemented scope includes seven source families and seven stdio MCP tools.
+The implemented scope includes the source adapters above and seven stdio MCP tools.
 API compatibility claims cover local fixture structures, not every deployed
 upstream version.
 

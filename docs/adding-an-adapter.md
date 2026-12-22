@@ -27,8 +27,11 @@ The server reads the catalog for these outputs and decisions:
 - the doctor checks and the doctor capability words
 - the counts of `factual_summary`
 
-A new kind appears in `coverage` for every service. Its value is `false` when
-the service has no binding of that kind.
+A new kind appears in `coverage` and in the source outcomes only when the
+configuration has a source of that kind. A service without a binding then
+reports `false` and `absent`. Do not set `AlwaysReported`: it keeps the output of
+the first six kinds compatible. Set `InstanceClock` when one instance dates its
+records itself.
 
 ## Steps
 

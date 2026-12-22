@@ -6,8 +6,8 @@ Each evidence item has these fields:
 
 - `id` is an opaque, process-local identifier.
 - `service_id` is the canonical service identifier.
-- `source` is `gatus`, `docker`, `loki`, `healthchecks`, `beszel`, `ntfy`, or
-  `prometheus`.
+- `source` is `gatus`, `docker`, `loki`, `healthchecks`, `beszel`, `ntfy`,
+  `prometheus`, `alertmanager`, or `metrics`.
 - `source_id` is the source-specific identity.
 - `kind` is `endpoint_check`, `container_state`, `log_line`, `cron_check`,
   `metric_sample`, `notification`, or `alert_state`.
@@ -304,7 +304,9 @@ uses MCP `isError: true` with a text envelope that contains `reason`. A valid
 empty log search stays successful.
 
 `absent` and `skipped` sources are outside request coverage. `absent` means the
-service has no binding. `skipped` means the tool does not query that source.
+service has no binding. The first six kinds always report it. A later kind
+reports it only when the configuration has a source of that kind. `skipped`
+means the tool does not query that source.
 
 ## Honesty rules
 
