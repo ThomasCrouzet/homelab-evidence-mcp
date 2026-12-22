@@ -236,7 +236,7 @@ release that the live check used.
   Gap: no live check. The `/apis` annotation path and the `/api/health` body at
   v13.4.0 are unverified. An empty array can also mean a denied dashboard scope,
   because Grafana filters annotations by dashboard permission; an empty array is
-  reported as a real empty result. Alert annotations report the history of a
+  reported as `empty_result` with `complete: false`. Alert annotations report the history of a
   state change, never the current alert state. Only `incident_context` is
   served. The adapter calls no write route.
 - **Gotify**:
@@ -309,9 +309,10 @@ the upstream scope:
   fields. It calls no write route and no local API.
 - UniFi Network: the API key has full controller authority. The console offers
   no read-only role for the integration API. Accept that risk or put a
-  read-only reverse proxy in front that permits `GET` on `/v1/info`, `/v1/sites`,
-  `/v1/sites/{siteId}/devices`, `/v1/sites/{siteId}/devices/{deviceId}/statistics/latest`,
-  and `/v1/sites/{siteId}/clients` only. The adapter reads a local console only
+  read-only reverse proxy in front. The proxy permits `GET` on `/v1/info`,
+  `/v1/sites`, `/v1/sites/{siteId}/devices`,
+  `/v1/sites/{siteId}/devices/{deviceId}/statistics/latest`, and
+  `/v1/sites/{siteId}/clients` only. The adapter reads a local console only
   and refuses the cloud connector host.
 - Uptime Kuma: the public status page is the default read mode and needs no
   credential. When a reverse proxy protects the status page, configure HTTP

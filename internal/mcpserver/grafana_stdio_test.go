@@ -305,7 +305,7 @@ services:
 		}
 	}
 
-	// An empty array is a complete empty result with empty_result.
+	// An empty array can hide a denied dashboard scope, so it is not complete.
 	emptyResult, err := session.CallTool(ctx, &mcp.CallToolParams{
 		Name: "incident_context", Arguments: map[string]any{
 			"service_id": "empty",
@@ -322,7 +322,7 @@ services:
 	for _, source := range emptyBody.Sources {
 		if source.Kind == "grafana" {
 			sawEmpty = true
-			if source.Status != "ok" || source.Reason != "empty_result" || !source.Complete {
+			if source.Status != "ok" || source.Reason != "empty_result" || source.Complete {
 				t.Fatalf("empty source outcome %+v", source)
 			}
 		}

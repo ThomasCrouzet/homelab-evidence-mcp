@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -163,7 +164,9 @@ func TestWindowBoundsAndClampsWindow(t *testing.T) {
 	var gotQuery string
 	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
 		gotQuery = r.URL.RawQuery
-		_, _ = w.Write([]byte(body(records...)))
+		// The server applies the limit, so a full page is the only sign of more.
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		_, _ = w.Write([]byte(body(records[:min(limit, len(records))]...)))
 	})
 	result, err := client.Window(context.Background(), "app", Binding{Tags: []string{"env:prod"}, Limit: 2}, testStart, testEnd, 100)
 	if err != nil {

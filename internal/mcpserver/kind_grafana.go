@@ -75,7 +75,9 @@ func collectGrafanaWindow(ctx context.Context, host registry.Host, serviceID str
 }
 
 // applyGrafanaResult states the coverage of one read. A discarded record, a
-// full page, or a clamped window makes the read incomplete.
+// full page, or a clamped window makes the read incomplete. An empty list is
+// also incomplete, because Grafana hides the annotations of a dashboard that the
+// token cannot read and gives no error.
 func applyGrafanaResult(outcome *evidence.SourceOutcome, result grafana.Result) {
 	if outcome.Status != "ok" {
 		return
@@ -83,7 +85,7 @@ func applyGrafanaResult(outcome *evidence.SourceOutcome, result grafana.Result) 
 	outcome.Discarded = result.Discarded
 	outcome.Truncated = result.Truncated || result.WindowClamped
 	outcome.LocalTruncated = result.Truncated || result.WindowClamped
-	if outcome.Truncated || result.Discarded > 0 {
+	if outcome.Truncated || result.Discarded > 0 || len(result.Items) == 0 {
 		outcome.Complete = false
 	}
 	switch {

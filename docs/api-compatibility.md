@@ -850,9 +850,10 @@ Grafana v13.4.0. The adapter has this behavior:
   that the binding names. Annotation text is opt-in with `include_text`, is
   bounded to 512 characters, and passes the redaction engine. A cut sets
   `truncated` on the item.
-- An empty array is a complete empty result with `empty_result`. It can also
-  mean a denied dashboard scope, because Grafana filters annotations by dashboard
-  permission. The adapter cannot tell the two cases apart.
+- Grafana filters annotations by dashboard permission and gives no error. An
+  empty array can thus mean a denied dashboard scope. The adapter cannot tell the
+  two cases apart, so it reports `empty_result` with `complete: false`. A list
+  with records can also miss the annotations of a denied dashboard.
 - The kind serves `incident_context` only. It has no current state, so
   `service_status` reports the kind as skipped.
 - Responses hold user fields and free text. The adapter stores no response in
