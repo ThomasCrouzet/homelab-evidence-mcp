@@ -793,7 +793,8 @@ output, an error, or a log.
 ## Tailscale
 
 The Tailscale adapter reads device state and key expiry from the control API.
-It is unverified against a live tailnet. It has this behavior:
+It is unverified against a live tailnet. The API has no version, so the field
+names follow `tailscale-client-go-v2` v2.13.0. The adapter has this behavior:
 
 - The source `base_url` ends with `/api/v2`. The adapter sends one
   `GET /tailnet/{tailnet}/devices` request for each read, which is
@@ -818,10 +819,9 @@ It is unverified against a live tailnet. It has this behavior:
   sends no request. The local Tailscale API is out of scope.
 - `connectedToControl: true` gives `state: control_connected`. A false value
   gives `state: control_disconnected` with severity `error`. An absent value
-  gives `state: unknown`. `lastSeen` is an attribute only; the adapter never
-  uses it to claim current connectivity. A connected device with a present
-  `lastSeen` is a contradiction and becomes `state: unknown` with
-  `attributes.last_seen_conflict: true`.
+  gives `state: unknown`. A control connection does not prove that another host
+  can reach the device. `lastSeen` is the attribute `last_seen` only, and it
+  never changes the state. The vendor example shows it on a connected device.
 - Key expiry comes only from `expires` and `keyExpiryDisabled`. The adapter
   reports `key_expiry` as `future`, `expired`, `disabled`, or `unknown`.
   `keyExpiryDisabled: true` gives `disabled` and no duration. A future value
@@ -831,7 +831,8 @@ It is unverified against a live tailnet. It has this behavior:
   `updateAvailable` and `isExternal` are attributes only.
 - The response body holds the personal data of the whole tailnet, so the
   adapter reads each response with the source cache disabled. The adapter
-  bounds the device records and items of one read by the local budget. A list
-  above the budget reports `local_truncated: true`, `truncated: true`, and
+  compares all the device records with the binding, then bounds the items of
+  one read by the local budget. A binding above the budget reports
+  `local_truncated: true`, `truncated: true`, and
   `complete: false`. An invalid record beside valid records is discarded and
   counted; a null or absent `devices` member is an error, not an empty tailnet.

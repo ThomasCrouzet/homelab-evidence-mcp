@@ -50,8 +50,7 @@ type Result struct {
 	Items []evidence.Item
 	// Discarded counts device records that the adapter cannot decode.
 	Discarded int
-	// Truncated reports that the response list or the item list exceeded the
-	// read bound.
+	// Truncated reports that the configured devices exceeded the item bound.
 	Truncated bool
 	// MissingExpected reports a configured device that the complete list did
 	// not contain.
@@ -67,7 +66,7 @@ type Client struct {
 	Headers  map[string]string
 	Redact   *redaction.Engine
 	Now      func() time.Time
-	// MaxItems bounds the device records and the items of one read.
+	// MaxItems bounds the items of one read.
 	MaxItems int
 
 	keyOnce sync.Once
@@ -110,17 +109,13 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 	if err != nil {
 		return Result{}, err
 	}
-	records, total, err := decodeDevices(body)
+	records, err := decodeDevices(body)
 	if err != nil {
 		return Result{}, err
 	}
 	result := Result{}
-	if total > limit {
-		// The tailnet can have more devices than the local budget. Read only
-		// the first records and report the cut.
-		result.Truncated = true
-		records = records[:limit]
-	}
+	// unreadable reports a record that can be a configured device.
+	unreadable := false
 
 	index := make(map[string]int, len(binding.Devices))
 	order := make([]string, 0, len(binding.Devices))
@@ -134,28 +129,32 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 	found := make(map[string]deviceRecord, len(order))
 	for _, raw := range records {
 		var record deviceRecord
-		if err := json.Unmarshal(raw, &record); err != nil {
+		if err := json.Unmarshal(raw, &record); err != nil || (record.NodeID == "" && record.ID == "") {
 			result.Discarded++
 			result.Partial = true
+			unreadable = true
 			continue
 		}
-		configured, ok := matchDevice(index, record.NodeID, record.ID)
-		if !ok {
-			continue
+		// nodeId is the preferred identifier. The binding can also use the
+		// legacy id.
+		for _, configured := range []string{record.NodeID, record.ID} {
+			if _, ok := index[configured]; !ok || configured == "" {
+				continue
+			}
+			if _, seen := found[configured]; seen {
+				// Two records with one identifier must not give two items.
+				result.Discarded++
+				result.Partial = true
+				continue
+			}
+			found[configured] = record
 		}
-		if _, seen := found[configured]; seen {
-			// One device must not give two items.
-			result.Discarded++
-			result.Partial = true
-			continue
-		}
-		found[configured] = record
 	}
 	for _, id := range order {
 		record, ok := found[id]
 		if !ok {
-			if result.Truncated {
-				// A cut list cannot prove that the device is absent.
+			if unreadable {
+				// The list cannot prove that the device is absent.
 				continue
 			}
 			result.MissingExpected = true
@@ -174,7 +173,7 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 	return result, nil
 }
 
-// limit gives the record and item bound of one read.
+// limit gives the item bound of one read.
 func (c *Client) limit(requested int) int {
 	bound := c.MaxItems
 	if bound <= 0 {
@@ -243,46 +242,32 @@ func (c *Client) get(ctx context.Context, path string) ([]byte, time.Time, time.
 
 // decodeDevices gives the raw device records in the envelope. A null list and
 // a missing devices member are errors, not an empty tailnet.
-func decodeDevices(body []byte) ([]json.RawMessage, int, error) {
+func decodeDevices(body []byte) ([]json.RawMessage, error) {
 	raw := bytes.TrimSpace(body)
 	if len(raw) == 0 {
-		return nil, 0, errors.New("empty response")
+		return nil, errors.New("empty response")
 	}
 	if bytes.Equal(raw, []byte("null")) {
-		return nil, 0, errors.New("null device list")
+		return nil, errors.New("null device list")
 	}
 	var envelope struct {
 		Devices json.RawMessage `json:"devices"`
 	}
 	if err := json.Unmarshal(raw, &envelope); err != nil {
-		return nil, 0, fmt.Errorf("tailscale device list decode: %w", err)
+		return nil, fmt.Errorf("tailscale device list decode: %w", err)
 	}
 	if len(envelope.Devices) == 0 {
-		return nil, 0, errors.New("response has no devices member")
+		return nil, errors.New("response has no devices member")
 	}
 	devices := bytes.TrimSpace(envelope.Devices)
 	if bytes.Equal(devices, []byte("null")) {
-		return nil, 0, errors.New("null device list")
+		return nil, errors.New("null device list")
 	}
 	var records []json.RawMessage
 	if err := json.Unmarshal(devices, &records); err != nil {
-		return nil, 0, fmt.Errorf("tailscale device list decode: %w", err)
+		return nil, fmt.Errorf("tailscale device list decode: %w", err)
 	}
-	return records, len(records), nil
-}
-
-// matchDevice gives the configured device id for one record. The nodeId is
-// the preferred identifier; the legacy numeric id is accepted as a fallback.
-func matchDevice(index map[string]int, nodeID, legacyID string) (string, bool) {
-	for _, value := range []string{nodeID, legacyID} {
-		if value == "" {
-			continue
-		}
-		if _, ok := index[value]; ok {
-			return value, true
-		}
-	}
-	return "", false
+	return records, nil
 }
 
 // deviceItem builds the resource_state item of one device. Identity fields of
@@ -306,21 +291,14 @@ func (c *Client) deviceItem(serviceID, deviceID string, record deviceRecord, col
 		}
 	}
 
-	lastSeenPresent := record.LastSeen != nil && strings.TrimSpace(*record.LastSeen) != ""
-	if lastSeenPresent {
+	// The vendor sources disagree about lastSeen on a connected device: the v2
+	// client says nil, and the API example shows a time. The time is therefore
+	// a fact beside the state and never changes the state.
+	if record.LastSeen != nil && strings.TrimSpace(*record.LastSeen) != "" {
 		if parsed, ok := parseTime(*record.LastSeen); ok {
 			attrs["last_seen"] = parsed.Format(time.RFC3339)
 		} else {
 			attrs["last_seen_invalid"] = true
-		}
-		if record.ConnectedToControl != nil && *record.ConnectedToControl {
-			// The upstream client documents lastSeen as nil while the device
-			// is connected to control. A present value is a contradiction.
-			state = "unknown"
-			if severity != evidence.SeverityError {
-				severity = evidence.SeverityUnknown
-			}
-			attrs["last_seen_conflict"] = true
 		}
 	}
 	attrs["state"] = state
@@ -458,10 +436,11 @@ func (c *Client) missingItem(serviceID, deviceID string, collected, retrieved ti
 	}
 }
 
-// parseTime reads the RFC3339 timestamps of the control API.
+// parseTime reads the RFC3339 timestamps of the control API. A zero time is not
+// a date.
 func parseTime(value string) (time.Time, bool) {
 	parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(value))
-	if err != nil {
+	if err != nil || parsed.Unix() <= 0 {
 		return time.Time{}, false
 	}
 	return parsed.UTC(), true

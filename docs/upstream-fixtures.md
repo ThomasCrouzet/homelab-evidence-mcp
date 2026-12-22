@@ -171,7 +171,7 @@ release that the live check used.
   Compatibility: unverified
   Upstream version: tailscale.com/client/tailscale/v2 v2.13.0 (devices list)
   Evidence: documented replay of
-  `internal/adapters/upstream/testdata/tailscale/devices-v1.106.7.json`
+  `internal/adapters/upstream/testdata/tailscale/devices-client-v2.13.0.json`
   Access path: `GET /api/v2/tailnet/{tailnet}/devices` with `bearer` and scope
   `devices:core:read`
   Gap: no live tailnet check. The API has no version marker in the response.

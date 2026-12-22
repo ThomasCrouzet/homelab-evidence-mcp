@@ -16,7 +16,7 @@ func init() {
 			}
 		},
 		Path:                 "/tailnet/-/devices",
-		Fixture:              conformanceFixture("tailscale/devices-v1.106.7.json"),
+		Fixture:              conformanceFixture("tailscale/devices-client-v2.13.0.json"),
 		RequestsPerRead:      1,
 		NoTextReason:         "the adapter emits closed state words, closed key-expiry words, and parsed timestamps only; it drops names, addresses, user, tags, keys, endpoints, and distro",
 		CollectionTimeReason: "the device list is a current snapshot with no collection time; observed_at is the read time",

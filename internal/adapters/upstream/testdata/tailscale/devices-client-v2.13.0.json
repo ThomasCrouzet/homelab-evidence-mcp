@@ -4,26 +4,9 @@
       "addresses": ["198.51.100.11", "2001:db8::11"],
       "authorized": true,
       "blocksIncomingConnections": false,
-      "clientConnectivity": {
-        "clientSupports": {
-          "hairPinning": true,
-          "ipv6": true,
-          "pcp": false,
-          "pmp": true,
-          "udp": true,
-          "upnp": true
-        },
-        "derp": "fra",
-        "endpoints": ["198.51.100.11:41641"],
-        "latency": {
-          "fra": {"preferred": true, "latencyMs": 12.5}
-        },
-        "mappingVariesByDestIP": false
-      },
       "clientVersion": "1.106.7-tabc123",
       "connectedToControl": true,
       "created": "2026-01-15T10:00:00Z",
-      "distro": {"codeName": "trixie", "name": "debian", "version": "13"},
       "expires": "2027-01-15T10:00:00Z",
       "hostname": "media",
       "id": "92960230385",

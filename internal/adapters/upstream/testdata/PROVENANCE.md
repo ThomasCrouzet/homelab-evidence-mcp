@@ -229,15 +229,18 @@ Verification levels:
 - `homeassistant/logbook-2026.12.3.json`: Home Assistant Core 2026.12.3
   `GET /api/logbook/{start}` entry. Level: synthetic-contract. Covers `when`,
   `state`, `entity_id`, `name` and `message`; the adapter reads only `when`.
-- `tailscale/devices-v1.106.7.json`: Tailscale control API
+- `tailscale/devices-client-v2.13.0.json`: Tailscale control API
   `GET /api/v2/tailnet/{tailnet}/devices` with the default fields. Level:
-  documented-replay. Covers an online device with absent `lastSeen`, an offline
+  documented-replay. The API gives no version, so the file name has the version
+  of the client that the field names come from. Covers an online device with absent `lastSeen`, an offline
   device with an old `lastSeen`, a connected device with an old `lastSeen` and
   past `expires`, a device with missing `connectedToControl` and empty
-  `expires`, and an external device. Names, addresses, user, tags, keys, and
-  distro use synthetic example values. The device schema follows
+  `expires`, and an external device. Names, addresses, user, tags, and keys use
+  synthetic example values. The device schema follows
   `tailscale/tailscale-client-go-v2` tag v2.13.0 `devices.go`, read on
-  2026-12-22.
+  2026-12-22. That file says that `lastSeen` is nil on a connected device. The
+  request example on <https://tailscale.com/api> shows a time, so the fixture
+  has both forms.
 
 ## Upstream references
 

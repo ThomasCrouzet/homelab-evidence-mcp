@@ -87,7 +87,8 @@ func TestSnapshotReadsDevicesAndDropsIdentity(t *testing.T) {
 		// Offline device: disconnected with an old lastSeen. lastSeen is not a state.
 		testDeviceJSON("noffline002CNTRL", "nas.tail.example.ts.net", "nas", "owner@example.com",
 			&disconnected, "2026-12-01T00:00:00Z", "2027-01-01T00:00:00Z", false, true),
-		// Contradiction: connected with an old lastSeen. This is unknown.
+		// Connected with an old lastSeen, as in the vendor example. The stated
+		// connection stays a fact, and lastSeen stays beside it.
 		testDeviceJSON("nconflict03CNTRL", "stale.tail.example.ts.net", "stale", "owner@example.com",
 			&connected, "2026-12-01T00:00:00Z", "2026-01-01T00:00:00Z", false, true),
 		// Incomplete expiry and missing connectivity.
@@ -151,10 +152,10 @@ func TestSnapshotReadsDevicesAndDropsIdentity(t *testing.T) {
 		t.Fatalf("last_seen attribute %+v", offline.Attributes["last_seen"])
 	}
 	conflict := items["nconflict03CNTRL"]
-	if conflict.Severity != evidence.SeverityWarning || conflict.Attributes["state"] != "unknown" {
+	if conflict.Severity != evidence.SeverityWarning || conflict.Attributes["state"] != "control_connected" {
 		t.Fatalf("conflict item %+v", conflict.Attributes)
 	}
-	if conflict.Attributes["last_seen_conflict"] != true || conflict.Attributes["key_expiry"] != "expired" {
+	if conflict.Attributes["last_seen"] != "2026-12-01T00:00:00Z" || conflict.Attributes["key_expiry"] != "expired" {
 		t.Fatalf("conflict attributes %+v", conflict.Attributes)
 	}
 	incomplete := items["nincomplete4CNTRL"]
@@ -218,26 +219,73 @@ func TestSnapshotBoundsRecordsAndReportsTruncation(t *testing.T) {
 	client, _ := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(body))
 	})
-	result, err := client.Snapshot(context.Background(), "media", Binding{
-		Tailnet: "-",
-		Devices: []string{"ndevice001CNTRL", "ndevice002CNTRL"},
-	}, 2)
+	for _, test := range []struct {
+		name      string
+		devices   []string
+		limit     int
+		items     int
+		truncated bool
+		missing   bool
+	}{
+		{"last record with a small bound", []string{"ndevice003CNTRL"}, 1, 1, false, false},
+		{"absent device with a small bound", []string{"nabsent0004CNTRL"}, 1, 1, false, true},
+		{"items at the bound", []string{"ndevice001CNTRL", "ndevice003CNTRL"}, 2, 2, false, false},
+		{"items above the bound", []string{"ndevice001CNTRL", "ndevice002CNTRL", "ndevice003CNTRL"}, 2, 2, true, false},
+	} {
+		client.MaxItems = test.limit
+		result, err := client.Snapshot(context.Background(), "media", Binding{Tailnet: "-", Devices: test.devices}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Items) != test.items || result.Truncated != test.truncated || result.MissingExpected != test.missing {
+			t.Fatalf("%s: %d items, truncated=%t, missing=%t", test.name, len(result.Items), result.Truncated, result.MissingExpected)
+		}
+	}
+}
+
+// A record that does not decode can be the configured device, so the list
+// cannot prove that the device is absent.
+func TestSnapshotInvalidRecordDoesNotProveAbsence(t *testing.T) {
+	client, _ := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(devicesBody(`{"nodeId":"ndevice001CNTRL","connectedToControl":"yes"}`)))
+	})
+	result, err := client.Snapshot(context.Background(), "media", Binding{Tailnet: "-", Devices: []string{"ndevice001CNTRL"}}, 200)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Items) != 2 || !result.Truncated || result.MissingExpected {
-		t.Fatalf("bounded result %+v", result)
+	if result.MissingExpected || len(result.Items) != 0 || result.Discarded != 1 {
+		t.Fatalf("an unreadable device is not an absent device: %+v", result)
 	}
-	client.MaxItems = 2
-	result, err = (&Client{HTTP: client.HTTP, DestName: client.DestName, Now: client.Now, MaxItems: 2}).Snapshot(context.Background(), "media", Binding{
-		Tailnet: "-",
-		Devices: []string{"ndevice001CNTRL", "ndevice002CNTRL", "ndevice003CNTRL"},
-	}, 2)
+}
+
+// A zero time is not a date, so it is not an expired key.
+func TestSnapshotZeroTimesAreUnknown(t *testing.T) {
+	connected := true
+	client, _ := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(devicesBody(testDeviceJSON("ndevice001CNTRL", "n", "h", "u@example.com", &connected, "0001-01-01T00:00:00Z", "0001-01-01T00:00:00Z", false, true))))
+	})
+	result, err := client.Snapshot(context.Background(), "media", Binding{Tailnet: "-", Devices: []string{"ndevice001CNTRL"}}, 200)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Items) != 2 || !result.Truncated {
-		t.Fatalf("record bound result %+v", result)
+	attrs := result.Items[0].Attributes
+	if attrs["key_expiry"] != "unknown" || attrs["last_seen"] != nil || attrs["expires_at"] != nil {
+		t.Fatalf("a zero time became a date: %+v", attrs)
+	}
+}
+
+// A binding can name one device with its two identifiers.
+func TestSnapshotMatchesBothIdentifiers(t *testing.T) {
+	connected := true
+	client, _ := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(devicesBody(testDeviceJSON("ndevice001CNTRL", "n", "h", "u@example.com", &connected, "", "2027-01-01T00:00:00Z", false, true))))
+	})
+	result, err := client.Snapshot(context.Background(), "media", Binding{Tailnet: "-", Devices: []string{"ndevice001CNTRL", "92960230385"}}, 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.MissingExpected || len(result.Items) != 2 {
+		t.Fatalf("a present device is reported absent: %+v", result)
 	}
 }
 

@@ -221,8 +221,8 @@ func TestReplayNtfyV2_37(t *testing.T) {
 	}
 }
 
-func TestReplayTailscaleV1_1067(t *testing.T) {
-	client, engine := serveFixture(t, "/tailnet/-/devices", "tailscale/devices-v1.106.7.json")
+func TestReplayTailscaleClientV2_13(t *testing.T) {
+	client, engine := serveFixture(t, "/tailnet/-/devices", "tailscale/devices-client-v2.13.0.json")
 	cli := &tailscale.Client{HTTP: client, DestName: "upstream", Redact: engine, MaxItems: 200}
 	result, err := cli.Snapshot(context.Background(), "svc", tailscale.Binding{
 		Tailnet: "-",
@@ -245,7 +245,7 @@ func TestReplayTailscaleV1_1067(t *testing.T) {
 	if states["noffline002CNTRL"].Attributes["state"] != "control_disconnected" || states["noffline002CNTRL"].Severity != evidence.SeverityError {
 		t.Fatalf("offline=%+v", states["noffline002CNTRL"].Attributes)
 	}
-	if states["nconflict03CNTRL"].Attributes["state"] != "unknown" || states["nconflict03CNTRL"].Attributes["last_seen_conflict"] != true {
+	if states["nconflict03CNTRL"].Attributes["state"] != "control_connected" || states["nconflict03CNTRL"].Attributes["last_seen"] != "2026-12-01T00:00:00Z" {
 		t.Fatalf("stale=%+v", states["nconflict03CNTRL"].Attributes)
 	}
 	if states["nconflict03CNTRL"].Attributes["key_expiry"] != "expired" || states["nconflict03CNTRL"].Severity != evidence.SeverityWarning {

@@ -25,7 +25,7 @@ func TestStdioTailscaleEvidence(t *testing.T) {
 
 	token := "ts" + "fixture" + "token" + "value"
 	wantHeader := "Bearer " + token
-	fixture, err := os.ReadFile(filepath.Join("..", "adapters", "upstream", "testdata", "tailscale", "devices-v1.106.7.json"))
+	fixture, err := os.ReadFile(filepath.Join("..", "adapters", "upstream", "testdata", "tailscale", "devices-client-v2.13.0.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
