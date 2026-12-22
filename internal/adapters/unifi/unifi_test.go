@@ -507,3 +507,46 @@ func TestUnifiSharedNameIsAmbiguous(t *testing.T) {
 		t.Errorf("two devices with one name: %+v", got)
 	}
 }
+
+// Another site can have the same name on the part of the list that the read did
+// not get. A device that this site does not hold is then unknown, not missing.
+func TestUnifiUnprovenSiteGivesNoMissingItem(t *testing.T) {
+	const site = `{"id":"` + testSiteID + `","name":"home","internalReference":"ref"}`
+	first := `{"count":1,"data":[` + site + `],"limit":200,"offset":0,"totalCount":2}`
+	for name, tc := range map[string]struct {
+		page     string
+		selector string
+		pages    int
+		missing  bool
+	}{
+		"page bound":         {first, "home", 1, false},
+		"failed later page":  {first, "home", 10, false},
+		"invalid record":     {`{"count":2,"data":[` + site + `,{"id":"x"}],"limit":200,"offset":0,"totalCount":2}`, "home", 10, false},
+		"inconsistent count": {`{"count":5,"data":[` + site + `],"limit":200,"offset":0,"totalCount":1}`, "home", 10, false},
+		"internal reference": {first, "ref", 1, true},
+	} {
+		client, _, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.URL.Path == SitesPath && r.URL.Query().Get("offset") != "0":
+				w.WriteHeader(http.StatusInternalServerError)
+			case r.URL.Path == SitesPath:
+				_, _ = w.Write([]byte(tc.page))
+			case r.URL.Path == DevicesPath(testSiteID):
+				_, _ = w.Write([]byte(`{"count":1,"data":[` + deviceJSON(testDev1, "ap", "OFFLINE") + `],"limit":200,"offset":0,"totalCount":1}`))
+			case !writeFixtureRoutes(w, r, t):
+				http.NotFound(w, r)
+			}
+		})
+		client.MaxPages = tc.pages
+		result, err := client.Snapshot(context.Background(), "edge", Binding{Site: tc.selector, Devices: []string{"ap", "absent"}}, 200)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Items) == 0 || result.Items[0].Attributes["state"] != "offline" || !(result.Partial || result.Truncated) {
+			t.Errorf("%s: the found device is lost or the read looks complete: %+v", name, result)
+		}
+		if result.MissingExpected != tc.missing {
+			t.Errorf("%s: missing=%v, want %v", name, result.MissingExpected, tc.missing)
+		}
+	}
+}

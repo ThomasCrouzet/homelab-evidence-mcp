@@ -416,12 +416,14 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 		}
 		if !meta.consistent {
 			result.Partial = true
+			sitesComplete = false
 		}
 		for _, raw := range rows {
 			var row siteRow
 			if err := json.Unmarshal(raw, &row); err != nil || row.ID == nil || row.Name == nil || row.InternalReference == nil {
 				result.Discarded++
 				result.Partial = true
+				sitesComplete = false
 				continue
 			}
 			if *row.InternalReference == binding.Site {
@@ -447,13 +449,17 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 		result.Items = append(result.Items, c.ambiguousItem(serviceID, "site", binding.Site, c.now()))
 		return result, nil
 	}
+	// A name match on an incomplete site list does not prove the site: a lost
+	// record can hold the same name. The devices that the site holds stay
+	// evidence, but a device that it does not hold is not proved missing.
+	siteProved := siteFound || sitesComplete
 	if !siteFound {
 		for id := range sitesByName {
 			siteFound, siteID = true, id
 		}
 	}
 	if !siteFound {
-		if sitesComplete && result.Discarded == 0 && !result.Partial {
+		if sitesComplete && !result.Partial {
 			result.Items = append(result.Items, c.missingItem(serviceID, "site", binding.Site, c.now()))
 			result.MissingExpected = true
 		}
@@ -464,7 +470,7 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 	// on a later page is found. A lost later page never turns into a missing
 	// item, because the list is incomplete.
 	var records []deviceRow
-	devicesComplete := true
+	devicesComplete := siteProved
 	devicesUnreadable := false
 	offset = 0
 	for page := 0; ; page++ {

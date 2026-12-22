@@ -927,7 +927,8 @@ is refused. The adapter reads a local console only and has this behavior:
 - An internal reference and a device id are unique, so they win over a name. A
   name of two sites or of two devices gives one item with `state: ambiguous`,
   severity `unknown`, and a partial read. Configure the internal reference or the
-  device id then.
+  device id then. When the site list is incomplete, a site that a name selects
+  gives no missing item for a device, because another site can have that name.
 - The adapter walks every page of `GET /v1/sites/{siteId}/devices` with
   `limit=200`, compares every record with the binding device names or ids, and
   then bounds the items of the read by the local budget. A configured device
