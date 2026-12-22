@@ -26,6 +26,7 @@ import (
 
 type mutantClient struct {
 	env     registry.AdapterEnv
+	kind    evidence.SourceKind
 	defects []string
 	// collectedAt is the time of the first response.
 	collectedAt time.Time
@@ -211,8 +212,19 @@ func (c *mutantClient) read(ctx context.Context, serviceID string, limit int) (m
 		if c.has("text not shown") {
 			text = "state record"
 		}
-		result.items = append(result.items, evidence.Item{ID: evidence.NewOpaqueID("ev"), ServiceID: serviceID,
-			Source: "mutant", SourceID: "state", Kind: evidence.KindMetricSample, ObservedAt: at, RetrievedAt: retrieved,
+		id := evidence.NewOpaqueID("ev")
+		if c.has("fixed item id") {
+			id = "ev-fixed"
+		}
+		if c.has("member attribution lost") {
+			serviceID = "mutant"
+		}
+		source := c.kind
+		if source == "" {
+			source = "mutant"
+		}
+		result.items = append(result.items, evidence.Item{ID: id, ServiceID: serviceID,
+			Source: source, SourceID: "state", Kind: evidence.KindMetricSample, ObservedAt: at, RetrievedAt: retrieved,
 			Severity: evidence.SeverityInfo, Summary: text, Freshness: evidence.FreshnessLive, Truncated: cut || ownerCut,
 			RedactionsApplied: redactions + ownerRedactions,
 			Order:             len(result.items),
@@ -228,29 +240,72 @@ func (c *mutantClient) read(ctx context.Context, serviceID string, limit int) (m
 	return result, nil
 }
 
+// mutantRead reads the mutant source for one read function. The kind name
+// keys the adapters of the source, so the read names its own kind.
+func mutantRead(name string, defects ...string) func(ctx context.Context, host registry.Host, serviceID string, binding config.Binding, window registry.Window) (evidence.SourceOutcome, []evidence.Item) {
+	kind := evidence.SourceKind(name)
+	return func(ctx context.Context, host registry.Host, serviceID string, binding config.Binding, window registry.Window) (evidence.SourceOutcome, []evidence.Item) {
+		var result mutantResult
+		limit := window.Limit
+		if limit <= 0 {
+			limit = window.LogLimit
+		}
+		outcome, items := host.RunSource(ctx, binding.SourceName(), kind, func(ctx context.Context) ([]evidence.Item, error) {
+			client, err := adapterOf[mutantClient](host, kind, binding.SourceName())
+			if err != nil {
+				return nil, err
+			}
+			result, err = client.read(ctx, serviceID, limit)
+			return result.items, err
+		})
+		markTruncated(&outcome, false, result.truncated)
+		markDiscarded(&outcome, result.discarded)
+		return outcome, items
+	}
+}
+
 // mutantKind describes the synthetic kind of the mutant table.
 func mutantKind(defects ...string) registry.Kind {
+	read := mutantRead("mutant", defects...)
 	return registry.Kind{
 		Name:  "mutant",
 		Tools: []registry.Tool{registry.ToolSearchLogs},
 		Binding: config.BindingCodec{Kind: "mutant", Rank: 71, NewFileBinding: func() any { return &struct{}{} },
 			Validate: func(any, string, map[string]config.Source) (config.Binding, config.ValidationErrors) { return nil, nil }},
 		NewAdapter: func(env registry.AdapterEnv) (any, error) { return &mutantClient{env: env, defects: defects}, nil },
-		Collector: registry.Collector{Logs: func(ctx context.Context, host registry.Host, serviceID string, binding config.Binding, window registry.Window) (evidence.SourceOutcome, []evidence.Item) {
-			var result mutantResult
-			outcome, items := host.RunSource(ctx, binding.SourceName(), "mutant", func(ctx context.Context) ([]evidence.Item, error) {
-				client, err := adapterOf[mutantClient](host, "mutant", binding.SourceName())
-				if err != nil {
-					return nil, err
-				}
-				result, err = client.read(ctx, serviceID, window.LogLimit)
-				return result.items, err
-			})
-			markTruncated(&outcome, false, result.truncated)
-			markDiscarded(&outcome, result.discarded)
-			return outcome, items
-		}},
+		Collector:  registry.Collector{Logs: read, Window: read},
 	}
+}
+
+// mutantScopeBinding is the binding of the scope mutant kind. The kind name
+// of the binding finds the binding of a service, so it names the kind.
+type mutantScopeBinding struct{ source string }
+
+func (b mutantScopeBinding) Kind() string       { return "mutantscope" }
+func (b mutantScopeBinding) SourceName() string { return b.source }
+
+// mutantScopeKind describes a synthetic kind that serves incident_context, so
+// the scope checks run on a source that the mutant table controls.
+func mutantScopeKind(defects ...string) registry.Kind {
+	read := mutantRead("mutantscope", defects...)
+	return registry.Kind{
+		Name:  "mutantscope",
+		Tools: []registry.Tool{registry.ToolIncidentContext},
+		Binding: config.BindingCodec{Kind: "mutantscope", Rank: 72, NewFileBinding: func() any { return &struct{}{} },
+			Validate: func(any, string, map[string]config.Source) (config.Binding, config.ValidationErrors) { return nil, nil }},
+		NewAdapter: func(env registry.AdapterEnv) (any, error) {
+			return &mutantClient{env: env, kind: "mutantscope", defects: defects}, nil
+		},
+		Collector: registry.Collector{Logs: read, Window: read},
+	}
+}
+
+// mutantScopeCase gives the case of the scope mutant kind.
+func mutantScopeCase() conformanceCase {
+	c := mutantCase()
+	c.Kind = "mutantscope"
+	c.Binding = func(source string) config.Binding { return mutantScopeBinding{source: source} }
+	return c
 }
 
 // mutantCase gives a complete case for the synthetic kind.
@@ -326,6 +381,11 @@ func TestConformanceChecksRejectBadAdapters(t *testing.T) {
 		{"source-time", "wrong case time", "newest observed_at", func(c *conformanceCase) { c.SourceTime = c.SourceTime.Add(-time.Minute) }},
 		{"source-cache", "collection time as read time", "before the current read", nil},
 		{"source-cache", "read time as source time", "moves observed_at", nil},
+		{"scope-cache", "read time as source time", "moves observed_at", nil},
+		{"scope", "member attribution lost", "wrong member attribution", nil},
+		{"scope-cache", "collection time as read time", "before the current read", nil},
+		{"scope-cache", "response not stored", "comes from the source cache", nil},
+		{"scope", "fixed item id", "two items with the identifier", nil},
 		{"source-cache", "no second read", "the second read gives status", nil},
 		{"source-cache", "response not stored", "comes from the source cache", nil},
 		{"hostile", "raw control characters", "control character", nil},
@@ -374,11 +434,16 @@ func TestConformanceChecksRejectBadAdapters(t *testing.T) {
 		covered[row.check] = true
 		t.Run(row.check+"/"+row.defect, func(t *testing.T) {
 			t.Parallel()
-			c := mutantCase()
+			// The scope checks need a kind that serves incident_context.
+			kind, makeCase := mutantKind, mutantCase
+			if strings.HasPrefix(row.check, "scope") {
+				kind, makeCase = mutantScopeKind, mutantScopeCase
+			}
+			c := makeCase()
 			if row.tune != nil {
 				row.tune(&c)
 			}
-			problems := conformanceProblems(t, mutantKind(row.defect), c, row.check)
+			problems := conformanceProblems(t, kind(row.defect), c, row.check)
 			if !strings.Contains(strings.Join(problems, "\n"), row.want) {
 				t.Fatalf("the check does not report %q: %q", row.want, problems)
 			}
@@ -389,4 +454,155 @@ func TestConformanceChecksRejectBadAdapters(t *testing.T) {
 			t.Errorf("no bad adapter proves the check %s", check.name)
 		}
 	}
+}
+
+// scopeCopy copies one scope read, so a mutant changes its own evidence.
+func scopeCopy(ev conformanceScopeRead) conformanceScopeRead {
+	out := ev
+	out.bundle = ev.bundle
+	out.bundle.Items = slices.Clone(ev.bundle.Items)
+	out.bundle.Sources = slices.Clone(ev.bundle.Sources)
+	if ev.bundle.Scope != nil {
+		scope := *ev.bundle.Scope
+		scope.Members = slices.Clone(ev.bundle.Scope.Members)
+		out.bundle.Scope = &scope
+	}
+	out.requests = slices.Clone(ev.requests)
+	return out
+}
+
+// TestConformanceScopeRejectsMutatedEvidence proves that each rule of the scope
+// checks fails on a changed copy of one real scope read. A read without a
+// change passes, so a row cannot fail for another reason.
+func TestConformanceScopeRejectsMutatedEvidence(t *testing.T) {
+	run := newConformanceRun(mutantScopeKind(), readWindow, mutantScopeCase())
+	run.t = t
+	probe := run.probe(conformanceOptions{Scope: true})
+	service := probe.readService()
+	got := probe.readScope(conformanceGroupID)
+	if len(service.bundle.Items) == 0 || len(got.bundle.Items) == 0 {
+		t.Fatalf("the synthetic kind gives %d items in the service read and %d in the scope read",
+			len(service.bundle.Items), len(got.bundle.Items))
+	}
+	want := scopeWantOf(run, service, scopeKindGroup, conformanceGroupID, conformanceServiceID)
+	if problems := scopeProblems(run, got, want); len(problems) > 0 {
+		t.Fatalf("the scope read without a change fails:\n%s", strings.Join(problems, "\n"))
+	}
+
+	table := []struct {
+		name, want string
+		change     func(*conformanceScopeRead)
+	}{
+		{"wrong member attribution", "wrong member attribution", func(ev *conformanceScopeRead) {
+			for index := range ev.bundle.Items {
+				if ev.bundle.Items[index].ServiceID == conformanceServiceID {
+					ev.bundle.Items[index].ServiceID = conformanceMemberOther
+					return
+				}
+			}
+		}},
+		{"one identifier for two members", "share the identifier", func(ev *conformanceScopeRead) {
+			shared, other := -1, -1
+			for index, item := range ev.bundle.Items {
+				if shared < 0 && item.ServiceID == conformanceServiceID {
+					shared = index
+				}
+				if other < 0 && item.ServiceID == conformanceMemberSame {
+					other = index
+				}
+			}
+			if shared < 0 || other < 0 {
+				t.Fatalf("the scope read does not hold one item for each shared member")
+			}
+			ev.bundle.Items[other].ID = ev.bundle.Items[shared].ID
+		}},
+		{"two upstream reads for a shared binding", "need one read each", func(ev *conformanceScopeRead) {
+			ev.requests = append(ev.requests, ev.requests...)
+		}},
+		{"wrong scope kind", "the scope has the kind", func(ev *conformanceScopeRead) {
+			ev.bundle.Scope.Kind = scopeKindHost
+		}},
+		{"wrong member item count", "and one service read gives", func(ev *conformanceScopeRead) {
+			ev.bundle.Scope.Members[0].ItemCount++
+		}},
+		{"wrong member outcome", "has the outcome", func(ev *conformanceScopeRead) {
+			ev.bundle.Scope.Members[0].Outcome = evidence.ScopeOutcomeFailed
+		}},
+		{"stale retrieved_at in the scope", "which is not the time of the scope read", func(ev *conformanceScopeRead) {
+			ev.bundle.Items[0].RetrievedAt = ev.bundle.Items[0].RetrievedAt.Add(-time.Hour)
+		}},
+		{"read of another member", "needs a copied read=false", func(ev *conformanceScopeRead) {
+			for index := range ev.bundle.Sources {
+				if ev.bundle.Sources[index].ServiceID == conformanceMemberOther {
+					ev.bundle.Sources[index].CacheState = "coalesced"
+				}
+			}
+		}},
+		{"source outcome of another member", "source outcomes, not one", func(ev *conformanceScopeRead) {
+			for index := range ev.bundle.Sources {
+				ev.bundle.Sources[index].ServiceID = conformanceServiceID
+			}
+		}},
+		{"collection time of another read", "has the collection time", func(ev *conformanceScopeRead) {
+			ev.bundle.Items[0].Attributes = nil
+			ev.bundle.Items[0].ObservedAt = ev.started.Add(-time.Millisecond)
+		}},
+		{"wrong order confidence", "the scope states order_confidence", func(ev *conformanceScopeRead) {
+			if ev.bundle.OrderConfidence == evidence.OrderConfidenceExact {
+				ev.bundle.OrderConfidence, ev.bundle.ApproximateOrderPairs = evidence.OrderConfidenceApproximate, 3
+				return
+			}
+			ev.bundle.OrderConfidence, ev.bundle.ApproximateOrderPairs = evidence.OrderConfidenceExact, 0
+		}},
+		{"wrong observed_at in the scope", "which the service read does not give", func(ev *conformanceScopeRead) {
+			ev.bundle.Items[0].ObservedAt = ev.bundle.Items[0].ObservedAt.Add(time.Minute)
+		}},
+	}
+	for _, row := range table {
+		t.Run(row.name, func(t *testing.T) {
+			ev := scopeCopy(got)
+			row.change(&ev)
+			problems := scopeProblems(run, ev, want)
+			if !strings.Contains(strings.Join(problems, "\n"), row.want) {
+				t.Fatalf("the scope check does not report %q: %q", row.want, problems)
+			}
+		})
+	}
+
+	// The source cache answers the second scope read.
+	cacheRun := newConformanceRun(mutantScopeKind(), readWindow, mutantScopeCase())
+	cacheRun.t = t
+	cacheProbe := cacheRun.probe(conformanceOptions{Scope: true, SourceCache: true})
+	first := cacheProbe.readScope(conformanceGroupID)
+	second := cacheProbe.readScope(conformanceGroupID)
+	if problems := scopeCacheProblems(first, second, true); len(problems) > 0 {
+		t.Fatalf("the cached scope read without a change fails:\n%s", strings.Join(problems, "\n"))
+	}
+	if len(second.requests) != 0 {
+		t.Fatalf("the second scope read sends %d request(s), so the source cache answers none", len(second.requests))
+	}
+	t.Run("wrong time origin after the cache", func(t *testing.T) {
+		ev := scopeCopy(second)
+		ev.bundle.Items[0].ObservedAt = ev.bundle.Items[0].ObservedAt.Add(time.Minute)
+		problems := scopeCacheProblems(first, ev, true)
+		if !strings.Contains(strings.Join(problems, "\n"), "moves observed_at") {
+			t.Fatalf("the scope cache check does not report the moved observed_at: %q", problems)
+		}
+	})
+	t.Run("item lost after the cache", func(t *testing.T) {
+		ev := scopeCopy(second)
+		ev.bundle.Items = ev.bundle.Items[1:]
+		problems := scopeCacheProblems(first, ev, true)
+		if !strings.Contains(strings.Join(problems, "\n"), "and the first read gives") {
+			t.Fatalf("the scope cache check does not report the lost item: %q", problems)
+		}
+	})
+	t.Run("stale retrieved_at after the cache", func(t *testing.T) {
+		ev := scopeCopy(second)
+		ev.bundle.Items[0].RetrievedAt = first.started.Add(-time.Minute)
+		problems := scopeCacheProblems(first, ev, true)
+		if !strings.Contains(strings.Join(problems, "\n"), "before the current read") {
+			t.Fatalf("the scope cache check does not report the old read time: %q", problems)
+		}
+	})
 }
