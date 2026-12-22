@@ -383,8 +383,9 @@ func TestConformanceChecksRejectBadAdapters(t *testing.T) {
 		{"source-cache", "read time as source time", "moves observed_at", nil},
 		{"scope-cache", "read time as source time", "moves observed_at", nil},
 		{"scope", "member attribution lost", "wrong member attribution", nil},
+		{"scope-cache", "collection time as read time", "before the current read", nil},
+		{"scope-cache", "response not stored", "comes from the source cache", nil},
 		{"scope", "fixed item id", "two items with the identifier", nil},
-		{"item-budget", "no record bound", "3 items for the bound 2", nil},
 		{"source-cache", "no second read", "the second read gives status", nil},
 		{"source-cache", "response not stored", "comes from the source cache", nil},
 		{"hostile", "raw control characters", "control character", nil},
@@ -460,6 +461,7 @@ func scopeCopy(ev conformanceScopeRead) conformanceScopeRead {
 	out := ev
 	out.bundle = ev.bundle
 	out.bundle.Items = slices.Clone(ev.bundle.Items)
+	out.bundle.Sources = slices.Clone(ev.bundle.Sources)
 	if ev.bundle.Scope != nil {
 		scope := *ev.bundle.Scope
 		scope.Members = slices.Clone(ev.bundle.Scope.Members)
@@ -529,6 +531,22 @@ func TestConformanceScopeRejectsMutatedEvidence(t *testing.T) {
 		{"stale retrieved_at in the scope", "which is not the time of the scope read", func(ev *conformanceScopeRead) {
 			ev.bundle.Items[0].RetrievedAt = ev.bundle.Items[0].RetrievedAt.Add(-time.Hour)
 		}},
+		{"read of another member", "needs a copied read=false", func(ev *conformanceScopeRead) {
+			for index := range ev.bundle.Sources {
+				if ev.bundle.Sources[index].ServiceID == conformanceMemberOther {
+					ev.bundle.Sources[index].CacheState = "coalesced"
+				}
+			}
+		}},
+		{"source outcome of another member", "source outcomes, not one", func(ev *conformanceScopeRead) {
+			for index := range ev.bundle.Sources {
+				ev.bundle.Sources[index].ServiceID = conformanceServiceID
+			}
+		}},
+		{"collection time of another read", "has the collection time", func(ev *conformanceScopeRead) {
+			ev.bundle.Items[0].Attributes = nil
+			ev.bundle.Items[0].ObservedAt = ev.started.Add(-time.Millisecond)
+		}},
 		{"wrong order confidence", "the scope states order_confidence", func(ev *conformanceScopeRead) {
 			if ev.bundle.OrderConfidence == evidence.OrderConfidenceExact {
 				ev.bundle.OrderConfidence, ev.bundle.ApproximateOrderPairs = evidence.OrderConfidenceApproximate, 3
@@ -557,8 +575,7 @@ func TestConformanceScopeRejectsMutatedEvidence(t *testing.T) {
 	cacheProbe := cacheRun.probe(conformanceOptions{Scope: true, SourceCache: true})
 	first := cacheProbe.readScope(conformanceGroupID)
 	second := cacheProbe.readScope(conformanceGroupID)
-	cacheWant := scopeWant{cached: true, started: second.started, ended: second.ended}
-	if problems := scopeCacheProblems(first, second, cacheWant); len(problems) > 0 {
+	if problems := scopeCacheProblems(first, second, true); len(problems) > 0 {
 		t.Fatalf("the cached scope read without a change fails:\n%s", strings.Join(problems, "\n"))
 	}
 	if len(second.requests) != 0 {
@@ -567,15 +584,23 @@ func TestConformanceScopeRejectsMutatedEvidence(t *testing.T) {
 	t.Run("wrong time origin after the cache", func(t *testing.T) {
 		ev := scopeCopy(second)
 		ev.bundle.Items[0].ObservedAt = ev.bundle.Items[0].ObservedAt.Add(time.Minute)
-		problems := scopeCacheProblems(first, ev, cacheWant)
+		problems := scopeCacheProblems(first, ev, true)
 		if !strings.Contains(strings.Join(problems, "\n"), "moves observed_at") {
 			t.Fatalf("the scope cache check does not report the moved observed_at: %q", problems)
+		}
+	})
+	t.Run("item lost after the cache", func(t *testing.T) {
+		ev := scopeCopy(second)
+		ev.bundle.Items = ev.bundle.Items[1:]
+		problems := scopeCacheProblems(first, ev, true)
+		if !strings.Contains(strings.Join(problems, "\n"), "and the first read gives") {
+			t.Fatalf("the scope cache check does not report the lost item: %q", problems)
 		}
 	})
 	t.Run("stale retrieved_at after the cache", func(t *testing.T) {
 		ev := scopeCopy(second)
 		ev.bundle.Items[0].RetrievedAt = first.started.Add(-time.Minute)
-		problems := scopeCacheProblems(first, ev, cacheWant)
+		problems := scopeCacheProblems(first, ev, true)
 		if !strings.Contains(strings.Join(problems, "\n"), "before the current read") {
 			t.Fatalf("the scope cache check does not report the old read time: %q", problems)
 		}

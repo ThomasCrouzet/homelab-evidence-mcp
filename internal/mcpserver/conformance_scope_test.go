@@ -86,16 +86,8 @@ type scopeWant struct {
 	// outcome and complete are the member state that one service read gives.
 	outcome  string
 	complete bool
-	// sourceTime is the newest event time of the case. A case without a
-	// source time dates each item with the read time.
-	sourceTime time.Time
 	// times holds the observed_at and the time quality of the service read.
 	times map[string]int
-	// started and ended bound the read time of the call.
-	started time.Time
-	ended   time.Time
-	// cached reports that a kind keeps each response in the source cache.
-	cached bool
 }
 
 // scopeProblems compares one scope read with the service read of one member.
@@ -148,6 +140,21 @@ func scopeProblems(r *conformanceRun, ev conformanceScopeRead, want scopeWant) [
 		}
 	}
 
+	// Each member has the outcome of its own binding. Only the second member of
+	// the shared binding gets a copy of another read.
+	outcomes := map[string]int{}
+	for _, source := range ev.bundle.Sources {
+		outcomes[source.ServiceID]++
+		if copied, shared := source.CacheState == "coalesced", source.ServiceID == conformanceMemberSame; copied != shared {
+			fail("member %s has a copied read=%t, and its binding needs a copied read=%t", source.ServiceID, copied, shared)
+		}
+	}
+	for _, member := range want.members {
+		if outcomes[member] != 1 {
+			fail("member %s has %d source outcomes, not one", member, outcomes[member])
+		}
+	}
+
 	// Each item belongs to one member, and no identifier serves two members.
 	owners := map[string]string{}
 	counts := map[string]int{}
@@ -177,12 +184,12 @@ func scopeProblems(r *conformanceRun, ev conformanceScopeRead, want scopeWant) [
 	// only needs a time inside the read.
 	times := map[string]int{}
 	for _, item := range ev.bundle.Items {
-		if item.RetrievedAt.Before(want.started.Add(-time.Second)) || item.RetrievedAt.After(want.ended.Add(time.Second)) {
+		if item.RetrievedAt.Before(ev.started) || item.RetrievedAt.After(ev.ended) {
 			fail("the item %q has retrieved_at %s, which is not the time of the scope read", item.Summary, item.RetrievedAt)
 		}
 		quality, _ := evidence.ItemTimeQuality(item)
 		if quality == evidence.TimeQualityCollectionDerived {
-			if item.ObservedAt.Before(want.started.Add(-time.Second)) || item.ObservedAt.After(want.ended.Add(time.Second)) {
+			if item.ObservedAt.Before(ev.started) || item.ObservedAt.After(ev.ended) {
 				fail("the item %q has the collection time %s, which is not the time of the scope read", item.Summary, item.ObservedAt)
 			}
 			continue
@@ -254,8 +261,7 @@ func scopeWantOf(r *conformanceRun, read conformanceScopeRead, kind, id, depende
 		members:  []string{conformanceServiceID, conformanceMemberSame, conformanceMemberOther},
 		requests: 2 * len(read.requests), items: len(read.bundle.Items),
 		outcome: scopeMemberOutcome(read), complete: read.bundle.Complete,
-		sourceTime: r.c.SourceTime, times: map[string]int{},
-		started: read.started, ended: read.ended,
+		times: map[string]int{},
 	}
 	for _, item := range read.bundle.Items {
 		// A read time is not a source time: the next read has its own.
@@ -308,15 +314,19 @@ func scopeCacheKey(item evidence.Item) string {
 // scopeCacheProblems compares the second scope read with the first one. The
 // source cache answers it, so the evidence is the same and the read time is the
 // time of the current read.
-func scopeCacheProblems(first, second conformanceScopeRead, want scopeWant) []string {
+func scopeCacheProblems(first, second conformanceScopeRead, stored bool) []string {
 	var problems []string
 	fail := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
 	a, b := first.bundle, second.bundle
 	if len(a.Items) == 0 {
 		return []string{"the first scope read gives no evidence"}
 	}
-	if len(second.requests) >= len(first.requests) && want.cached {
+	switch {
+	case stored && len(second.requests) >= len(first.requests):
 		fail("no response of the second scope read comes from the source cache: %d of %d requests",
+			len(second.requests), len(first.requests))
+	case !stored && len(second.requests) != len(first.requests):
+		fail("the case says that no response is stored, but the second scope read sends %d of %d requests",
 			len(second.requests), len(first.requests))
 	}
 	if a.Complete != b.Complete || a.Truncated != b.Truncated || a.Reason != b.Reason {
@@ -350,7 +360,7 @@ func scopeCacheProblems(first, second conformanceScopeRead, want scopeWant) []st
 			fail("the item %q of member %s moves observed_at from %s to %s, and the cached read keeps the source time",
 				item.Summary, item.ServiceID, old[0].ObservedAt, item.ObservedAt)
 		}
-		if item.RetrievedAt.Before(second.started.Add(-time.Second)) {
+		if item.RetrievedAt.Before(second.started) {
 			fail("the item %q has retrieved_at %s, before the current read at %s",
 				item.Summary, item.RetrievedAt, second.started.UTC())
 		}
@@ -381,10 +391,10 @@ func checkScopeCache(r *conformanceRun) {
 	}
 	probe := r.probe(conformanceOptions{Scope: true, SourceCache: true})
 	first := probe.readScope(conformanceGroupID)
+	time.Sleep(5 * time.Millisecond)
 	second := probe.readScope(conformanceGroupID)
-	want := scopeWant{cached: r.c.NoSourceCacheReason == "", started: second.started, ended: second.ended}
 	r.t.Logf("scope cache: %d then %d request(s)", len(first.requests), len(second.requests))
-	for _, problem := range scopeCacheProblems(first, second, want) {
+	for _, problem := range scopeCacheProblems(first, second, r.c.NoSourceCacheReason == "") {
 		r.fail("%s", problem)
 	}
 }
