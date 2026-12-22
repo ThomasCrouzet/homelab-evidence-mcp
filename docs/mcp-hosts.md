@@ -47,7 +47,8 @@ homelab-evidence-mcp --version
 ```
 
 On Windows, use an ACL in place of `chmod 600`. Give access only to the account
-that starts the MCP client. The binary does not examine Windows ACLs.
+that starts the MCP client. The binary does not examine the ACL of
+this file.
 
 After startup, use standard output only for JSON-RPC. Do not send logs to
 standard output. The binary writes logs to standard error.
