@@ -74,6 +74,17 @@ This file records project changes. Its format uses
   Server datastore and its bounded task history. `failed_crons` also gives the
   failed tasks that started in the window.
 - Add the evidence kinds `event` and `resource_state`.
+- Add the read-only `opnsense` adapter for the firmware state, and for the state
+  of the gateways, interfaces, and services that the binding names.
+- Add the read-only `adguard_home` adapter for the DNS protection state and the
+  statistics. The bounded query log is off by default, and its domains and
+  clients are keyed identifiers.
+- Add the read-only `home_assistant` adapter for the state of the entities that
+  the binding names. Bounded history and logbook reads are off by default. The
+  binding refuses `person`, `device_tracker`, and `zone` entities.
+- Add the read-only `tailscale` adapter for the control connection and the key
+  expiry of the devices that the binding names. This state is not proof that a
+  device is reachable.
 - Document why this GET-only server cannot read Pi-hole v6 or TrueNAS 26 and
   later. See `docs/transport-blocked-sources.md`.
 
