@@ -550,3 +550,47 @@ func TestUnifiUnprovenSiteGivesNoMissingItem(t *testing.T) {
 		}
 	}
 }
+
+// A device that joins during the walk moves the last record of a page to the next
+// page. One device in two pages is not two devices.
+func TestUnifiRepeatedRecordIsOneDevice(t *testing.T) {
+	client, _, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == DevicesPath(testSiteID) && r.URL.Query().Get("offset") == "0":
+			_, _ = w.Write([]byte(`{"count":1,"data":[` + deviceJSON(testDev1, "ap", "OFFLINE") + `],"limit":200,"offset":0,"totalCount":3}`))
+		case r.URL.Path == DevicesPath(testSiteID):
+			_, _ = w.Write([]byte(`{"count":2,"data":[` + deviceJSON(testDev1, "ap", "OFFLINE") + `,` + deviceJSON(testDev2, "other", "ONLINE") + `],"limit":200,"offset":1,"totalCount":3}`))
+		case !writeFixtureRoutes(w, r, t):
+			http.NotFound(w, r)
+		}
+	})
+	result, err := client.Snapshot(context.Background(), "edge", Binding{Site: "example.internal", Devices: []string{"ap"}}, 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 1 || result.Items[0].Attributes["state"] != "offline" || !result.Partial {
+		t.Fatalf("result %+v", result)
+	}
+}
+
+// One name match on an incomplete device list keeps the state of the device, and
+// the read is not complete.
+func TestUnifiOneMatchOnAnIncompleteDeviceList(t *testing.T) {
+	client, _, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == DevicesPath(testSiteID) && r.URL.Query().Get("offset") == "0":
+			_, _ = w.Write([]byte(`{"count":1,"data":[` + deviceJSON(testDev1, "ap", "OFFLINE") + `],"limit":200,"offset":0,"totalCount":2}`))
+		case r.URL.Path == DevicesPath(testSiteID):
+			w.WriteHeader(http.StatusInternalServerError)
+		case !writeFixtureRoutes(w, r, t):
+			http.NotFound(w, r)
+		}
+	})
+	result, err := client.Snapshot(context.Background(), "edge", Binding{Site: "example.internal", Devices: []string{"ap", "absent"}}, 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 1 || result.Items[0].Attributes["state"] != "offline" || !result.Partial || result.MissingExpected {
+		t.Fatalf("result %+v", result)
+	}
+}

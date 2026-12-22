@@ -547,6 +547,11 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 				break
 			}
 			if selector == *record.Name {
+				if matched >= 0 && *record.ID == *records[matched].ID {
+					// The list changed during the walk and repeats a device.
+					result.Partial = true
+					continue
+				}
 				matches++
 				if matched < 0 {
 					matched = index
