@@ -95,6 +95,36 @@ func TestWriteExclusiveFallsBackWithoutHardLinks(t *testing.T) {
 	}
 }
 
+// TestWriteExclusiveFallbackKeepsALateTarget proves that the exclusive create
+// refuses a file that appears during the write. The link function makes the
+// target, then reports a file system without hard links.
+func TestWriteExclusiveFallbackKeepsALateTarget(t *testing.T) {
+	template, ok := Lookup("containers")
+	if !ok {
+		t.Fatal("containers template is absent")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	const late = "written by another process"
+	unsupported := func(old, new string) error {
+		if err := os.WriteFile(new, []byte(late), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return &os.LinkError{Op: "link", Old: old, New: new, Err: syscall.EPERM}
+	}
+	if err := writeExclusiveWith(template, path, unsupported, os.Remove); !errors.Is(err, ErrExists) {
+		t.Fatalf("error=%v, want ErrExists", err)
+	}
+	content, err := os.ReadFile(path)
+	if err != nil || string(content) != late {
+		t.Fatalf("the fallback changed the late target: %q, error=%v", content, err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("the refused write left entries %v, error=%v", entries, err)
+	}
+}
+
 // TestWriteExclusiveKeepsTheFileWhenTheTemporaryFileStays proves that a
 // successful publish is a success even when the temporary file cannot be
 // removed. The output file is complete, so an error would send the operator to
