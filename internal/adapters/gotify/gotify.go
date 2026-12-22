@@ -41,8 +41,6 @@ const (
 	defaultMaxLineBytes = 2048
 	defaultMaxItems     = 200
 	summaryMaxRunes     = 200
-	priorityMin         = 0
-	priorityMax         = 10
 )
 
 // Binding is the resolved configuration of one read.
@@ -144,19 +142,16 @@ func (c *Client) redact(s string) (string, int) {
 // severityForPriority maps the stored integer priority of one message.
 //
 // Gotify stores the integer that the sender supplied, or the application
-// default. The Gotify clients present priorities 0 to 10. Bands: 0 to 3 gives
-// info, 4 to 8 gives warning, and 9 to 10 gives error. A value outside 0 to 10
-// gives unknown with priority_valid false.
-func severityForPriority(priority int) (evidence.Severity, bool) {
+// default, and sets no bound. Bands: 3 and lower gives info, 4 to 8 gives
+// warning, and 9 and higher gives error.
+func severityForPriority(priority int64) evidence.Severity {
 	switch {
-	case priority < priorityMin || priority > priorityMax:
-		return evidence.SeverityUnknown, false
 	case priority <= 3:
-		return evidence.SeverityInfo, true
+		return evidence.SeverityInfo
 	case priority <= 8:
-		return evidence.SeverityWarning, true
+		return evidence.SeverityWarning
 	default:
-		return evidence.SeverityError, true
+		return evidence.SeverityError
 	}
 }
 
@@ -236,8 +231,7 @@ type record struct {
 	ts            time.Time
 	title         string
 	message       string
-	priority      int
-	priorityOK    bool
+	priority      int64
 	priorityGiven bool
 }
 
@@ -259,7 +253,6 @@ func (c *Client) Window(ctx context.Context, serviceID string, binding Binding, 
 	seen := make(map[uint64]bool)
 	var items []evidence.Item
 	var since uint64
-	order := 0
 	pageIndex := 0
 
 pages:
@@ -386,18 +379,10 @@ pages:
 				result.UnknownTime++
 				continue
 			}
-			priority := 0
-			priorityGiven := false
-			priorityOK := false
-			if m.Priority != nil {
-				priorityGiven = true
-				value, okPriority := intFrom(m.Priority)
-				if !okPriority || value < -1<<31 || value > 1<<31-1 {
-					result.Discarded++
-					continue
-				}
-				priority = int(value)
-				_, priorityOK = severityForPriority(priority)
+			priority, priorityGiven := intFrom(m.Priority)
+			if m.Priority != nil && !priorityGiven {
+				result.Discarded++
+				continue
 			}
 			if since > 0 && id >= since {
 				result.Discarded++
@@ -424,11 +409,9 @@ pages:
 				title:         title,
 				message:       *m.Message,
 				priority:      priority,
-				priorityOK:    priorityOK,
 				priorityGiven: priorityGiven,
-			}, now, maxLineBytes, order)
+			}, c.now(), maxLineBytes)
 			items = append(items, item)
-			order++
 		}
 
 		stop := false
@@ -463,6 +446,11 @@ pages:
 		pageIndex++
 	}
 
+	// The server answers with the newest id first. The order of two equal times
+	// is the stored order, so the last record comes first.
+	for index := range items {
+		items[index].Order = len(items) - 1 - index
+	}
 	if max := c.maxItems(); len(items) > max {
 		kept, cut := evidence.KeepNewest(items, max)
 		items = kept
@@ -474,7 +462,7 @@ pages:
 
 // itemFrom builds one notification item. Free text stays out unless the
 // binding opts in.
-func (c *Client) itemFrom(serviceID string, binding Binding, r record, now time.Time, maxLineBytes, order int) evidence.Item {
+func (c *Client) itemFrom(serviceID string, binding Binding, r record, now time.Time, maxLineBytes int) evidence.Item {
 	attrs := map[string]any{
 		"application_id":    binding.ApplicationID,
 		"source_time_known": true,
@@ -482,8 +470,7 @@ func (c *Client) itemFrom(serviceID string, binding Binding, r record, now time.
 	}
 	if r.priorityGiven {
 		attrs["priority"] = r.priority
-	}
-	if !r.priorityOK {
+	} else {
 		attrs["priority_valid"] = false
 	}
 	titleText, titleRedactions, titleCut := "", 0, false
@@ -514,8 +501,8 @@ func (c *Client) itemFrom(serviceID string, binding Binding, r record, now time.
 		summary, summaryCut = redaction.Truncate(summary, summaryMaxRunes)
 	}
 	severity := evidence.SeverityUnknown
-	if r.priorityOK {
-		severity, _ = severityForPriority(r.priority)
+	if r.priorityGiven {
+		severity = severityForPriority(r.priority)
 	}
 	return evidence.Item{
 		ID:                evidence.NewOpaqueID("ev"),
@@ -531,7 +518,6 @@ func (c *Client) itemFrom(serviceID string, binding Binding, r record, now time.
 		Truncated:         titleCut || messageCut || summaryCut,
 		RedactionsApplied: titleRedactions + messageRedactions,
 		Freshness:         evidence.ComputeFreshness(r.ts, now),
-		Order:             order,
 	}
 }
 

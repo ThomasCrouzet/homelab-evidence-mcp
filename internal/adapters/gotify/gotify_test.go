@@ -163,7 +163,7 @@ func TestWindowReadsTwoPagesAndStopsAtEnd(t *testing.T) {
 		if item.Summary == "" || item.ID == "" || item.SourceID == "" {
 			t.Fatalf("item %d empty fields %+v", index, item)
 		}
-		if item.Order != index {
+		if item.Order != len(items)-1-index {
 			t.Fatalf("item %d order %d", index, item.Order)
 		}
 		if !item.RetrievedAt.Equal(testNow) {
@@ -208,8 +208,6 @@ func TestWindowSeverityMapping(t *testing.T) {
 		{"8", evidence.SeverityWarning, true},
 		{"9", evidence.SeverityError, true},
 		{"10", evidence.SeverityError, true},
-		{"-1", evidence.SeverityUnknown, false},
-		{"11", evidence.SeverityUnknown, false},
 		{"", evidence.SeverityUnknown, false},
 	}
 	for _, tc := range cases {
@@ -702,5 +700,69 @@ func TestReplayFixtureLosses(t *testing.T) {
 		if strings.Contains(string(raw), bad) {
 			t.Fatalf("hostile fixture keeps %q in the evidence: %s", bad, raw)
 		}
+	}
+}
+
+// The server stores an unbounded integer (model/message.go). A sender uses a
+// value above 10 for an urgent message.
+func TestWindowPriorityHasNoUpstreamBound(t *testing.T) {
+	date := testNow.Add(-time.Minute).Format(time.RFC3339Nano)
+	for priority, want := range map[string]evidence.Severity{
+		"11": evidence.SeverityError, "100": evidence.SeverityError, "4294967296": evidence.SeverityError,
+		"-1": evidence.SeverityInfo,
+	} {
+		ts := newTestServer(t, func(w http.ResponseWriter, _ *http.Request, _ int) {
+			_, _ = w.Write([]byte(pageJSON(0, "", 200, msgJSON(1, 7, "T", "M", priority, date, ""))))
+		})
+		client, binding := newTestClient(t, ts, 200)
+		result, err := client.Window(context.Background(), "app", binding, testNow.Add(-time.Hour), testNow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Items) != 1 || result.Discarded != 0 || result.Items[0].Severity != want ||
+			fmt.Sprint(result.Items[0].Attributes["priority"]) != priority || result.Items[0].Attributes["priority_valid"] != nil {
+			t.Errorf("priority %s: result %+v", priority, result)
+		}
+	}
+}
+
+// The server answers with the newest id first. Two messages of one time keep
+// the order in which the server stored them.
+func TestWindowEqualTimesKeepTheStoredOrder(t *testing.T) {
+	date := testNow.Add(-time.Minute).Format(time.RFC3339Nano)
+	ts := newTestServer(t, func(w http.ResponseWriter, _ *http.Request, _ int) {
+		_, _ = w.Write([]byte(pageJSON(0, "", 200, msgJSON(2, 7, "second", "", "1", date, ""), msgJSON(1, 7, "first", "", "1", date, ""))))
+	})
+	client, binding := newTestClient(t, ts, 200)
+	result, err := client.Window(context.Background(), "app", binding, testNow.Add(-time.Hour), testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evidence.SortItems(result.Items)
+	if len(result.Items) != 2 || result.Items[0].Attributes["title"] != "first" {
+		t.Fatalf("items %+v", result.Items)
+	}
+}
+
+func TestWindowRetrievedAtFollowsTheResponse(t *testing.T) {
+	date := testNow.Add(-time.Minute).Format(time.RFC3339Nano)
+	answered := false
+	ts := newTestServer(t, func(w http.ResponseWriter, _ *http.Request, _ int) {
+		answered = true
+		_, _ = w.Write([]byte(pageJSON(0, "", 200, msgJSON(1, 7, "T", "M", "1", date, ""))))
+	})
+	client, binding := newTestClient(t, ts, 200)
+	client.Now = func() time.Time {
+		if answered {
+			return testNow.Add(time.Second)
+		}
+		return testNow
+	}
+	result, err := client.Window(context.Background(), "app", binding, testNow.Add(-time.Hour), testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 1 || !result.Items[0].RetrievedAt.Equal(testNow.Add(time.Second)) {
+		t.Fatalf("items %+v", result.Items)
 	}
 }

@@ -1112,7 +1112,8 @@ message body holds notification text. The adapter has this behavior:
   client token. Gotify has no token scopes, so a client token can also delete
   messages. An application token can only send messages and does not read.
 - HTTP 404 for the configured application is an explicit source outcome with
-  reason `unmatched_binding`. HTTP 401 and 403 give `authentication_failed`.
+  reason `unmatched_binding`. The server gives the same answer for an absent
+  application and for an application of another user. HTTP 401 and 403 give `authentication_failed`.
   Another status gives `upstream_error`. A failure after the first page keeps
   the validated records and reports `partial_fetch`.
 - The adapter requests `limit=200` on every page and reads at most five pages.
@@ -1143,12 +1144,11 @@ message body holds notification text. The adapter has this behavior:
   control-character removal, redaction, instruction-like text neutralization,
   and a byte bound of `limits.max_log_line_bytes`. A cut gives
   `truncated: true` on the item.
-- The priority is an integer from 0 to 10. The adapter maps 0 to 3 to
-  `info`, 4 to 8 to `warning`, and 9 to 10 to `error`. A missing priority
-  gives severity `unknown` and no `priority` attribute. A priority outside
-  the range gives severity `unknown` and `attributes.priority_valid: false`.
-  The priority is an attribute only; the summary states the application id,
-  the priority, and the title or body when the binding opts in.
+- The priority is an integer without an upstream bound. The adapter maps 3 and
+  lower to `info`, 4 to 8 to `warning`, and 9 and higher to `error`. A missing
+  priority gives severity `unknown` and `attributes.priority_valid: false`, and
+  no `priority` attribute. The sender selects the priority. The summary states
+  the priority, or the title and the body when the binding opts in.
 - A message proves that the server stored it. It does not prove delivery or
   display on a client. Messages can be deleted from the server, so an empty
   window does not prove that no notification existed. Every Gotify source
