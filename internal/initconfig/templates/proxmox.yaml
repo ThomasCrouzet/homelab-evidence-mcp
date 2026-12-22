@@ -3,7 +3,7 @@
 # Set the environment variables and replace each base_url value, then run
 # --validate. The file needs owner-only access on Unix.
 # The default redaction engine is active. Every resolved credential becomes an
-# exact redaction rule. Source-derived text is redacted and keeps untrusted=true.
+# exact redaction rule. Built-in redaction applies to source-derived text.
 # Optional sections such as audit, retry, and custom redact rules are not set.
 version: 1
 
@@ -56,9 +56,10 @@ sources:
       scheme: pbs_api_token
       token_id: backup-reader@pbs!evidence
       secret_env: PBS_TOKEN_SECRET
-    # The adapter redacts source-derived text. The datastore comment, task
-    # status text, UPID, user, and worker id stay out of the evidence. Every
-    # task read reports retention_limited because the task log rotates.
+    # The adapter applies built-in redaction to source-derived text. The
+    # datastore comment, source error text, task status text, UPID, user, and
+    # worker id stay out of the evidence. Every task read reports
+    # retention_limited because the task log rotates.
 
 services:
   - id: proxmox

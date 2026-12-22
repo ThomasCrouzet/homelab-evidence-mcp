@@ -3,7 +3,7 @@
 # Set the environment variables and replace each base_url value, then run
 # --validate. The file needs owner-only access on Unix.
 # The default redaction engine is active. Every resolved credential becomes an
-# exact redaction rule. Source-derived text is redacted and keeps untrusted=true.
+# exact redaction rule. Built-in redaction applies to source-derived text.
 # Optional sections such as audit, retry, and custom redact rules are not set.
 version: 1
 
@@ -30,10 +30,10 @@ sources:
   prometheus:
     kind: prometheus
     base_url: https://prometheus.example.invalid
-    # Prometheus has basic authentication only and no roles: each user can
-    # read every series. Use a dedicated read-only user if the upstream has
-    # one. The adapter sends GET /api/v1/query, /api/v1/query_range,
-    # /api/v1/rules, and /api/v1/alerts only.
+    # This template uses basic authentication. Prometheus has no roles: each
+    # user can read every series. Use a dedicated read-only user if the
+    # upstream has one. The adapter sends GET /api/v1/query,
+    # /api/v1/query_range, /api/v1/rules, and /api/v1/alerts only.
     auth:
       scheme: basic
       username: evidence-reader
@@ -45,8 +45,9 @@ sources:
   alertmanager:
     kind: alertmanager
     base_url: https://alertmanager.example.invalid
-    # Add credentials only when the deployment protects the v2 routes. Use a
-    # dedicated read-only user if the upstream has one. The adapter sends GET
+    # Use these basic credentials when the deployment protects the v2 routes,
+    # and remove the auth block if the routes are open. Use a dedicated
+    # read-only user if the upstream has one. The adapter sends GET
     # /api/v2/status, /api/v2/alerts, and /api/v2/silences only, with the
     # matcher filters from the binding.
     auth:
