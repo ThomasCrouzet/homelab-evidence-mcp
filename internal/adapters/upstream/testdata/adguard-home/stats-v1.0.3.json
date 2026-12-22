@@ -1,0 +1,18 @@
+{
+  "time_units": "hours",
+  "num_dns_queries": 42,
+  "num_blocked_filtering": 7,
+  "num_replaced_safebrowsing": 1,
+  "num_replaced_safesearch": 2,
+  "num_replaced_parental": 0,
+  "avg_processing_time": 0.0125,
+  "top_queried_domains": [{"example.invalid": 12}],
+  "top_clients": [{"192.0.2.10": 20}],
+  "top_blocked_domains": [{"ads.example.invalid": 5}],
+  "top_upstreams_responses": [{"tcp://192.0.2.54": 30}],
+  "top_upstreams_avg_time": [{"tcp://192.0.2.54": 0.02}],
+  "dns_queries": [10, 12, 20],
+  "blocked_filtering": [1, 2, 4],
+  "replaced_safebrowsing": [0, 0, 1],
+  "replaced_parental": [0, 0, 0]
+}

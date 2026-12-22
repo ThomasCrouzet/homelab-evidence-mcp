@@ -9,7 +9,8 @@ This example has this topology:
 - The MCP client host runs `homelab-evidence-mcp` as a stdio process.
 - The monitoring host gives access to Gatus, Loki, Healthchecks, Beszel, ntfy,
   Prometheus, Alertmanager, the metrics endpoints, the Kubernetes API, Proxmox
-  VE, and Proxmox Backup Server.
+  VE, Proxmox Backup Server, OPNsense, AdGuard Home, Home Assistant, and the
+  Tailscale API.
 - Each Docker host gives access through a read-limited socket proxy.
 
 ## Pilot services
@@ -88,6 +89,32 @@ sources:
       scheme: pbs_api_token
       token_id: backup-reader@pbs!evidence
       secret_env: PBS_API_TOKEN_SECRET
+  opnsense:
+    kind: opnsense
+    base_url: https://opnsense.example.internal
+    auth:
+      scheme: basic
+      username: evidence-reader-key
+      password_env: OPNSENSE_API_SECRET
+  adguard-home:
+    kind: adguard_home
+    base_url: http://adguard.example.internal:3000
+    # auth:
+    #   scheme: basic
+    #   username: evidence-reader
+    #   password_file: /run/secrets/adguard_password
+  home-assistant:
+    kind: home_assistant
+    base_url: http://homeassistant.example.internal:8123
+    auth:
+      scheme: bearer
+      token_env: HOME_ASSISTANT_TOKEN
+  tailscale:
+    kind: tailscale
+    base_url: https://api.tailscale.com/api/v2
+    auth:
+      scheme: bearer
+      token_env: TAILSCALE_API_TOKEN
 services:
   - id: media
     display_name: Media
@@ -116,6 +143,16 @@ services:
         guests: [101]
         storages: [local]
       proxmox_backup: { source: proxmox-backup, datastore: store-a }
+      opnsense:
+        source: opnsense
+        gateways: [WAN_GW]
+        interfaces: [wan]
+        services: [openssh, unbound]
+      adguard_home: { source: adguard-home, query_log: false }
+      home_assistant:
+        source: home-assistant
+        entities: [sensor.media_cpu_temperature]
+      tailscale: { source: tailscale, tailnet: "-", devices: [nmedia0001CNTRL] }
 ```
 
 On Unix, store the configuration file in a directory that is not in the

@@ -7,8 +7,9 @@ Each evidence item has these fields:
 - `id` is an opaque, process-local identifier.
 - `service_id` is the canonical service identifier.
 - `source` is `gatus`, `docker`, `loki`, `healthchecks`, `beszel`, `ntfy`,
-  `prometheus`, `alertmanager`, `metrics`, `kubernetes`, `proxmox`, or
-  `proxmox_backup`.
+  `prometheus`, `alertmanager`, `metrics`, `kubernetes`, `proxmox`,
+  `proxmox_backup`, `opnsense`, `adguard_home`, `home_assistant`, or
+  `tailscale`.
 - `source_id` is the source-specific identity.
 - `kind` is `endpoint_check`, `container_state`, `log_line`, `cron_check`,
   `metric_sample`, `notification`, `alert_state`, `event`, or `resource_state`.
@@ -95,6 +96,15 @@ The sources set `observed_at` as follows:
   or a storage, and the start time of a task.
 - **Proxmox Backup Server**: `observed_at` contains the collection time of a
   datastore and the start time of a task.
+- **OPNsense**: `observed_at` contains the collection time of each state. The
+  firmware state can be older, because it comes from the last stored check.
+- **AdGuard Home**: `observed_at` contains the collection time of the DNS state,
+  and the request time of a query-log record. Every query-log read reports
+  `retention_limited: true` and `complete: false`.
+- **Home Assistant**: `observed_at` contains the collection time of an entity
+  state, the time of a state change, or the time of a logbook entry.
+- **Tailscale**: `observed_at` contains the collection time of the device list.
+  `attributes.last_seen` contains the time that the control API reports.
 
 When the source response cache supplies a current snapshot, `observed_at`
 keeps its initial time, and `retrieved_at` contains the time of the current

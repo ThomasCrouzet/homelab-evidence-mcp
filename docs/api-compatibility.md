@@ -507,6 +507,84 @@ The metrics adapter has this behavior:
   complete lines before the cut, sets `local_truncated: true`, and reports the
   partial result. It does not report a complete body.
 
+## AdGuard Home
+
+The AdGuard Home adapter reads DNS state, statistics, and an optional query log
+from AdGuard Home v1.0.3. It has this behavior:
+
+- `service_status` sends `GET /control/status` and `GET /control/stats`. It
+  gives one `resource_state` item with the collection time.
+- The item contains the DNS state, the protection state, and counters. It never
+  contains a domain, a client, or an upstream name from the statistics.
+- A DNS server that does not run has severity `error`. Protection that is
+  paused or disabled has severity `warning`. A status without one of these two
+  fields has severity `unknown` and makes the read partial.
+- The query log is off by default, because it is a browsing history. With
+  `query_log: true`, `incident_context` sends `GET /control/querylog` for two
+  pages at most. The binding fixes the page size and the reason filter.
+- A query-log item contains the DNS status, the filtering reason, and keyed
+  identifiers of the domain and the client. The key changes at each start of
+  the server. The domain, the client address, and the answer stay out.
+- Each query-log read sets `retention_limited: true` and stays incomplete. A
+  window above `query_log_window` also reports `truncated`.
+- With the query log off, a current window gives the snapshot. A past window
+  reports `unsupported_history` and sends no request.
+- The credential can also change the configuration, because AdGuard Home has no
+  read-only role. The adapter sends `GET` only. A reverse proxy that permits
+  only the three `GET` routes gives a narrower limit.
+- The response bodies stay out of the source response cache.
+- `search_logs` does not use this kind.
+
+## Home Assistant
+
+The Home Assistant adapter reads entity state, bounded history and bounded
+logbook entries from Home Assistant Core 2026.12.3. It has this behavior:
+
+- The source `base_url` is the Home Assistant base URL without `/api`. The
+  adapter sends `GET /api/states/{entity_id}` for each allowlisted entity. It
+  never sends `GET /api/states`, a write route, or a service call.
+- The binding gives an entity allowlist of one to 64 entity ids. It refuses
+  `person`, `device_tracker` and `zone` entities because their state is a
+  location. An entity of another domain can also have a location as its state.
+  Do not select such an entity. No tool argument can change the entity list or
+  path.
+- An entity state row reports only the entity id, the state string, and the
+  attributes `unit_of_measurement` and `device_class`. The adapter redacts and
+  bounds all text. Other attributes and metadata never enter the evidence.
+- A `404` for one entity gives an explicit `resource_state` item with
+  `found: false` and `freshness: missing`. It does not hide the other entities
+  and makes the read partial. If every configured entity is absent, the read
+  fails with `unmatched_binding`.
+- Home Assistant answers HTTP 401 for a bad token, and also for an entity that
+  the user cannot read. After one good answer, the adapter keeps its items,
+  sends no more state requests, and reports a partial read.
+- One read sends one request for each entity. The source request limit can end
+  a read of many entities. The adapter then keeps the items that it has and
+  reports a partial read.
+- The response bodies stay out of the source response cache.
+- `unavailable` and `unknown` are plain state strings. They give severity
+  `error` and `unknown` with the normal item shape.
+- With history and logbook off, `incident_context` gives the entity state for a
+  current window. A past window reports `unsupported_history` and sends no
+  request.
+- History and logbook reads are opt-in on the binding. `incident_context` uses
+  `GET /api/history/period/{start}` with `filter_entity_id`, `end_time`,
+  `skip_initial_state`, `minimal_response`, `no_attributes` and
+  `significant_changes_only=0`. The state at the window start is not a change,
+  so the evidence does not contain it. The adapter uses
+  `GET /api/logbook/{start}` with `entity` and `end_time`. It sends an explicit
+  time offset in each path and query value.
+- The adapter clamps a window to `max_window` and reports `truncated`. It
+  reports `retention_limited` when the window starts before `history_retention`.
+- An empty history or logbook array does not prove that nothing changed. The
+  recorder removes old records, and the history route omits an entity that the
+  user cannot read. The read reports
+  `unknown_history_coverage` and stays incomplete.
+- A logbook entry reports only its time, its domain and the configured entity.
+  It never reports the text, name, message, state or entity id of the entry.
+  The logbook limit bounds the entries of one entity.
+- `search_logs` does not use this kind.
+
 ## Kubernetes
 
 The Kubernetes adapter reads pod state and core v1 events from the API server of
@@ -673,3 +751,111 @@ The Proxmox VE adapter has this behavior:
 - The adapter bounds the nodes of one read, the guests, the storages, the
   tasks, the task type text, and the total items. Each cut is visible in
   `omitted` or `truncated`. A null or absent data list is an error.
+
+## OPNsense
+
+The adapter reads four fixed GET routes of OPNsense 26.7.11:
+
+- `GET /api/core/firmware/status` returns the stored firmware status. A GET
+  never runs the probe. The adapter reads `status`, `status_reboot`,
+  `needs_reboot`, `product.product_version`, and `product.product_check`.
+- `GET /api/routes/gateway/status` returns the gateway list with `status`,
+  `delay`, `loss`, and `stddev`.
+- `GET /api/interfaces/overview/interfacesInfo` returns the recordset of
+  interfaces with `identifier`, `status`, and `enabled`.
+- `GET /api/core/service/search` returns the recordset of services with `id`,
+  `running`, and `locked`.
+
+The binding names the gateways, interfaces, and services to read. An empty list
+reads no object of that kind. A listed object that the response omits is an
+explicit missing item with `attributes.found: false` and
+`freshness: missing`. The read reports `complete: false` with
+`unmatched_binding`.
+
+The firmware `status` word is `none`, `error`, `update`, or `upgrade`. The word
+`none` has two meanings. With `product.product_check` null, the adapter reports
+`state: no_check` and severity `unknown`, because no version check has run.
+With a non-null `product.product_check`, it reports `state: none` and severity
+`info`. An `update` or `upgrade` state, and an `error` state, have severity
+`warning`. The firmware evidence is as fresh as the last stored check, and
+`attributes.firmware_check_age_unknown` is `true`.
+
+A gateway state is `none`, `force_down`, `down`, `delay`, `loss`, `delay+loss`,
+or `unknown`. `down` and `force_down` have severity `error`. `delay`, `loss`,
+and `delay+loss` have severity `warning`. The adapter reads `delay_ms`,
+`loss_percent`, and `stddev_ms` only from a value with a known unit. A `~`
+value is unknown. OPNsense also sends `none` for a gateway that it does not
+monitor. A `none` state without a measurement thus has severity `unknown`.
+
+An interface state is `up`, `not_up`, or `unknown`. A `not_up` interface has
+severity `warning`, or `info` if the configuration disables it. A service with
+`running` equal to 1 is `running` with severity `info`. A service with `running`
+equal to 0 is `not_reported_running` with severity `unknown` and
+`attributes.reported_running: false`; a zero does not prove that the service is
+stopped.
+
+The adapter drops addresses, MAC addresses, descriptions, routes, gateway
+monitor, firmware mirror, and licence data. It emits closed state words,
+configured object names, and bounded numeric values. A gateway, interface, or
+service identifier becomes a keyed opaque `source_id`. Each response holds
+configuration data, so the adapter stores no response in the source cache.
+Current state uses `observed_at` equal to the collection time, with the
+collection-derived time quality. A past window answers `unsupported_history`.
+
+The adapter never calls `/api/core/system/status`, a log route, or a route that
+needs `POST`. A route that fails marks the read partial and keeps the items of
+the other routes. This rule includes HTTP 403, because OPNsense grants a
+privilege for each page. If no route answers, the read fails. HTTP 401 stops
+the read. The adapter compares all the rows with the binding, then bounds the
+items of one read. Each cut reports `truncated`. A list with fewer rows than
+its `total`, or with a row that does not decode, never reports a missing
+object. The adapter drops a version text above 64 characters. The API key is the
+basic-auth user name and the secret is the password. Neither appears in an
+output, an error, or a log.
+
+## Tailscale
+
+The Tailscale adapter reads device state and key expiry from the control API.
+It is unverified against a live tailnet. The API has no version, so the field
+names follow `tailscale-client-go-v2` v2.13.0. The adapter has this behavior:
+
+- The source `base_url` ends with `/api/v2`. The adapter sends one
+  `GET /tailnet/{tailnet}/devices` request for each read, which is
+  `GET /api/v2/tailnet/{tailnet}/devices` on the default host. It sends no
+  `fields` query value, so the API returns the default fields. It never sends
+  `fields=all` and never sends a write request.
+- The `tailnet` key names the tailnet or uses `-` for the default tailnet of
+  the credential. The adapter filters the returned list locally to the device
+  identifiers in `devices`. A named device that the complete list does not
+  hold gives an explicit missing item with `attributes.found: false`,
+  severity `unknown`, and `freshness: missing`. The read reports
+  `complete: false` with `unmatched_binding`.
+- The adapter drops every identity and free-text field: name, hostname,
+  addresses, user, tags, node key, machine key, serial numbers, endpoints,
+  distro, and client version. The item holds the configured device
+  identifier, closed state words, closed key-expiry words, parsed timestamps,
+  `attributes.os` from a closed set, and `attributes.source_time_known: false`.
+  The source id is a keyed opaque identifier of the configured device.
+- One binding reads a snapshot. The evidence kind is `resource_state`.
+  `observed_at` is the collection time of the response and `retrieved_at` is
+  the read time. A past incident window reports `unsupported_history` and
+  sends no request. The local Tailscale API is out of scope.
+- `connectedToControl: true` gives `state: control_connected`. A false value
+  gives `state: control_disconnected` with severity `error`. An absent value
+  gives `state: unknown`. A control connection does not prove that another host
+  can reach the device. `lastSeen` is the attribute `last_seen` only, and it
+  never changes the state. The vendor example shows it on a connected device.
+- Key expiry comes only from `expires` and `keyExpiryDisabled`. The adapter
+  reports `key_expiry` as `future`, `expired`, `disabled`, or `unknown`.
+  `keyExpiryDisabled: true` gives `disabled` and no duration. A future value
+  gives `expires_at` and `expires_in_seconds`. A past value gives `expired`
+  with severity `warning`. Absent, empty, null, zero, or invalid values give
+  `unknown`. An unaccepted `authorized: false` gives severity `warning`;
+  `updateAvailable` and `isExternal` are attributes only.
+- The response body holds the personal data of the whole tailnet, so the
+  adapter reads each response with the source cache disabled. The adapter
+  compares all the device records with the binding, then bounds the items of
+  one read by the local budget. A binding above the budget reports
+  `local_truncated: true`, `truncated: true`, and
+  `complete: false`. An invalid record beside valid records is discarded and
+  counted; a null or absent `devices` member is an error, not an empty tailnet.

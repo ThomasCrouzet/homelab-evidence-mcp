@@ -12,8 +12,8 @@ The device then receives the sum of both limits. A source instance has one
 budget for all its requests, whatever headers they carry.
 
 These limits apply to every source kind: gatus, healthchecks, docker, loki,
-beszel, ntfy, prometheus, alertmanager, metrics, kubernetes, proxmox, and
-proxmox_backup.
+beszel, ntfy, prometheus, alertmanager, metrics, kubernetes, proxmox,
+proxmox_backup, opnsense, adguard_home, home_assistant, and tailscale.
 
 ## Request rate
 

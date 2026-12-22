@@ -178,6 +178,44 @@ sources:
       token_id: backup-reader@pbs!evidence
       secret_env: PBS_API_TOKEN_SECRET
 
+  opnsense:
+    kind: opnsense
+    base_url: https://opnsense.example.internal
+    # The API key is the basic-auth user name. The secret is the password.
+    # The key cannot be limited to read operations. Use a separate user with
+    # only the read privileges of the four routes.
+    # auth:
+    #   scheme: basic
+    #   username: evidence-reader-key
+    #   password_env: OPNSENSE_API_SECRET
+
+  adguard-home:
+    kind: adguard_home
+    base_url: http://adguard.example.internal:3000
+    # AdGuard Home has no roles. A web user that reads can change the
+    # configuration. Use a read-only proxy or accept that risk.
+    # auth:
+    #   scheme: basic
+    #   username: evidence-reader
+    #   password_file: /run/secrets/adguard_password
+
+  home-assistant:
+    kind: home_assistant
+    base_url: http://homeassistant.example.internal:8123
+    # Create a dedicated non-admin user and a long-lived access token for it.
+    # The adapter reads state, history and logbook only.
+    auth:
+      scheme: bearer
+      token_env: HOME_ASSISTANT_TOKEN
+
+  tailscale:
+    kind: tailscale
+    base_url: https://api.tailscale.com/api/v2
+    # Use a bearer credential with the devices:core:read scope.
+    auth:
+      scheme: bearer
+      token_env: TAILSCALE_API_TOKEN
+
 # The auth block supports five schemes. Each one maps to one request header:
 #   bearer:        Authorization: Bearer TOKEN
 #   basic:         Authorization: Basic BASE64(USER_NAME:PASSWORD)
@@ -250,6 +288,23 @@ services:
         # The node defaults to localhost. Task reads use one bounded window.
         task_limit: 100
         task_window: 168h
+      adguard_home:
+        source: adguard-home
+        # The query log is off by default. When enabled it is bounded to two
+        # pages and always reports retention_limited. The filter is fixed here.
+        query_log: false
+        query_log_limit: 100
+        query_log_window: 24h
+      home_assistant:
+        source: home-assistant
+        # Each read uses GET /api/states/{entity_id} for these ids only.
+        # Do not select person, device_tracker or zone entities.
+        entities: [sensor.reverse_proxy_cpu_temperature]
+        history: true
+        logbook: false
+        history_retention: 24h
+        max_window: 6h
+        logbook_limit: 100
 
   - id: media
     display_name: Media Server
@@ -278,6 +333,11 @@ services:
         include_message: false
         # Set the --event-ttl value of the API server. Its default is 1h.
         event_retention: 1h
+      tailscale:
+        source: tailscale
+        # Use - for the default tailnet of the credential.
+        tailnet: "-"
+        devices: [nmedia0001CNTRL]
 
   - id: git-forge
     display_name: Git Forge
@@ -321,6 +381,14 @@ services:
         # max_storages: 32
         # task_limit: 50
         # task_retention: 168h
+      opnsense:
+        source: opnsense
+        # Name the objects that the binding reads. A listed object that the
+        # response omits is an explicit missing item. Without a list, the
+        # adapter reads no object of that kind.
+        gateways: [WAN_GW]
+        interfaces: [wan]
+        services: [openssh, unbound]
 
 # Optional incident scopes. A host names a fixed set of member services.
 hosts:

@@ -1,0 +1,18 @@
+{
+  "entity_id": "sensor.boiler_room_temperature",
+  "state": "21.5",
+  "attributes": {
+    "friendly_name": "Boiler Room Temperature",
+    "unit_of_measurement": "C",
+    "device_class": "temperature",
+    "access_token": "synthetic-attribute-value"
+  },
+  "last_changed": "2026-12-20T08:30:00.123456+00:00",
+  "last_reported": "2026-12-20T09:15:00.000001+00:00",
+  "last_updated": "2026-12-20T09:15:00.000001+00:00",
+  "context": {
+    "id": "01J9Z7K1M3S8TQ0Y6E4H2B5N7C",
+    "parent_id": null,
+    "user_id": null
+  }
+}

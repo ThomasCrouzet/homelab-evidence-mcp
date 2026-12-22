@@ -134,6 +134,113 @@ Verification levels:
   with free status text, and an active task with status `RUNNING` and without an
   end time. The status texts follow `PVE/API2/Tasks.pm` and `PVE/UPID.pm` on the
   master branch, read on 2026-12-22.
+- `opnsense/firmware-status-26.7.11.json`: OPNsense 26.7.11
+  `/api/core/firmware/status` response with `status: none` and a non-null
+  `product_check`. Level: documented-replay. Field names follow
+  `src/opnsense/mvc/app/controllers/OPNsense/Core/Api/FirmwareController.php`
+  lines 109 to 125 and 320 to 328 at tag 26.7.11, and the product keys follow
+  `src/opnsense/scripts/firmware/product.php` lines 32 to 56. The selected
+  fields are `status`, `product.product_version`, and
+  `product.product_check`. The mirror, licence, and message text are dropped.
+- `opnsense/firmware-status-no-check-26.7.11.json`: OPNsense 26.7.11
+  `/api/core/firmware/status` response with `status: none` and
+  `product_check: null`. Level: documented-replay. This is the first meaning of
+  `none`: no version check has run
+  (`FirmwareController.php` lines 115 to 120).
+- `opnsense/firmware-status-update-26.7.11.json`: OPNsense 26.7.11
+  `/api/core/firmware/status` response with `status: update`,
+  `status_reboot: "1"`, and the pass-through fields of
+  `/tmp/pkg_upgrade.json`. Level: documented-replay. Field names follow
+  `FirmwareController.php` lines 122 to 320 and the package arrays in lines
+  131 to 205. The adapter reads only `status`, `status_reboot`,
+  `needs_reboot`, `product.product_version`, and `product.product_check`.
+- `opnsense/gateway-status-26.7.11.json`: OPNsense 26.7.11
+  `/api/routes/gateway/status` response with `status: ok` and two gateway
+  records. Level: documented-replay. The envelope follows
+  `src/opnsense/mvc/app/controllers/OPNsense/Routes/Api/GatewayController.php`
+  lines 40 to 52. The record fields `name`, `status`, `loss`, `delay`, and
+  `stddev` follow `src/opnsense/scripts/routes/gateway_status.php` lines 38 to
+  79. The units and the `~` unknown value follow
+  `src/etc/inc/plugins.inc.d/dpinger.inc` lines 331 to 333 and 372 to 376.
+  Address, monitor, and translated text are dropped.
+- `opnsense/interfaces-info-26.7.11.json`: OPNsense 26.7.11
+  `/api/interfaces/overview/interfacesInfo` response with an up interface and a
+  not-up interface. Level: documented-replay. The recordset envelope follows
+  `src/opnsense/mvc/app/controllers/OPNsense/Base/ApiControllerBase.php` lines
+  185 to 189 and the route follows
+  `src/opnsense/mvc/app/controllers/OPNsense/Interfaces/Api/OverviewController.php`
+  lines 246 to 253. The fields `identifier`, `status`, and `enabled` follow
+  lines 164 to 183. Device, description, address, MAC, link type, and routes
+  are dropped.
+- `opnsense/service-search-26.7.11.json`: OPNsense 26.7.11
+  `/api/core/service/search` response with a running and a not-running service.
+  Level: documented-replay. The record fields `id`, `locked`, `running`,
+  `description`, and `name` follow
+  `src/opnsense/mvc/app/controllers/OPNsense/Core/Api/ServiceController.php`
+  lines 44 to 62. The recordset envelope follows `ApiControllerBase.php` lines
+  185 to 189. The adapter reads only `id`, `running`, and `locked`.
+- `adguard-home/status-v1.0.3.json`: AdGuard Home v1.0.3 `GET /control/status`
+  route. Level: documented-replay. Field names and types follow
+  `internal/home/control.go:100-119` at tag `v1.0.3`, read on 2026-12-22.
+  `start_time` is a number of milliseconds with a decimal part, as
+  `JSONTime.MarshalJSON` in `internal/aghhttp/json.go` writes it. The values are
+  synthetic.
+- `adguard-home/stats-v1.0.3.json`: AdGuard Home v1.0.3 `GET /control/stats`
+  route. Level: documented-replay. Field names, types, and units follow
+  `internal/stats/http.go:33-55` at tag `v1.0.3`, read on 2026-12-22. The values
+  are synthetic.
+- `adguard-home/status-not-running-v1.0.3.json` and
+  `adguard-home/stats-empty-v1.0.3.json`: AdGuard Home v1.0.3 coverage for a
+  stopped DNS server with protection off and for an empty statistics window.
+  Level: synthetic coverage of the same documented fields. The values are
+  synthetic.
+- `adguard-home/querylog-page1-v1.0.3.json` and
+  `adguard-home/querylog-page2-v1.0.3.json`: AdGuard Home v1.0.3
+  `GET /control/querylog` pages. Level: documented-replay. Field names and
+  types follow `internal/querylog/json.go:15-67` at tag `v1.0.3`, read on
+  2026-12-22. The dropped fields (answers, upstream, ECS, rules, client and
+  service names) appear only to prove that the adapter does not report them.
+  Every hostname and address is an example value in the `invalid` domain or
+  the documentation ranges.
+
+- `homeassistant/state-available-2026.12.3.json`: Home Assistant Core
+  2026.12.3 `GET /api/states/{entity_id}`. Level: documented-replay. Fields
+  follow `State.as_dict` in `homeassistant/core.py`; the `last_reported`,
+  `last_updated`, `context` and free-form attributes are present. The sensor
+  state and attribute values are synthetic.
+- `homeassistant/state-unavailable-2026.12.3.json`: Home Assistant Core
+  2026.12.3 `GET /api/states/{entity_id}` with the plain state string
+  `unavailable`. Level: documented-replay.
+- `homeassistant/state-unknown-2026.12.3.json`: Home Assistant Core 2026.12.3
+  `GET /api/states/{entity_id}` with the plain state string `unknown`.
+  Level: documented-replay.
+- `homeassistant/entity-not-found-2026.12.3.json`: Home Assistant Core
+  2026.12.3 HTTP 404 body of the entity state view, from
+  `components/api/__init__.py`. Level: documented-replay.
+- `homeassistant/history-minimal-2026.12.3.json`: Home Assistant Core 2026.12.3
+  `GET /api/history/period/{start}` with `skip_initial_state`,
+  `minimal_response` and `no_attributes`. Level: documented-replay. The first
+  inner row follows the 5-key `LazyState.as_dict` shape in
+  `components/recorder/models/state.py`. Reduced rows carry `state` and
+  `last_changed`, as `_sorted_significant_states_json` returns them in
+  `components/recorder/history/__init__.py`.
+- `homeassistant/history-empty-2026.12.3.json`: Home Assistant Core 2026.12.3
+  history response with no state rows. Level: synthetic-contract.
+- `homeassistant/logbook-2026.12.3.json`: Home Assistant Core 2026.12.3
+  `GET /api/logbook/{start}` entry. Level: synthetic-contract. Covers `when`,
+  `state`, `entity_id`, `name` and `message`; the adapter reads only `when`.
+- `tailscale/devices-client-v2.13.0.json`: Tailscale control API
+  `GET /api/v2/tailnet/{tailnet}/devices` with the default fields. Level:
+  documented-replay. The API gives no version, so the file name has the version
+  of the client that the field names come from. Covers an online device with
+  absent `lastSeen`, an offline device with an old `lastSeen`, a connected
+  device with an old `lastSeen` and past `expires`, a device with missing
+  `connectedToControl` and empty `expires`, and an external device. Names,
+  addresses, user, tags, and keys use synthetic example values. The device
+  schema follows `tailscale/tailscale-client-go-v2` tag v2.13.0 `devices.go`,
+  read on 2026-12-22. That file says that `lastSeen` is nil on a connected
+  device. The request example on <https://tailscale.com/api> shows a time, so
+  the fixture has both forms.
 
 ## Upstream references
 
@@ -157,6 +264,19 @@ Verification levels:
   and the core v1 PodList and EventList API documents
 - Proxmox VE: <https://pve.proxmox.com/wiki/Proxmox_VE_API> and
   <https://pve.proxmox.com/pve-docs/api-viewer/apidoc.js>
+- OPNsense: <https://github.com/opnsense/core/tree/26.7.11> and
+  <https://docs.opnsense.org/development/how-tos/api.html>
+- AdGuard Home: <https://github.com/AdguardTeam/AdGuardHome/releases/tag/v1.0.3>
+  and <https://github.com/AdguardTeam/AdGuardHome/blob/v1.0.3/openapi/openapi.yaml>
+- Home Assistant Core:
+  <https://github.com/home-assistant/core/releases/tag/2026.12.3> and the REST
+  API views in `homeassistant/components/api/__init__.py`,
+  `homeassistant/components/history/__init__.py`,
+  `homeassistant/components/recorder/history/__init__.py` and
+  `homeassistant/components/logbook/rest_api.py` at that tag
+- Tailscale: <https://tailscale.com/api> and
+  <https://github.com/tailscale/tailscale-client-go-v2/releases/tag/v2.13.0>
+  (`devices.go` device schema)
 
 ## Review
 

@@ -1,0 +1,13 @@
+{
+  "entity_id": "sensor.garden",
+  "state": "unknown",
+  "attributes": {},
+  "last_changed": "2026-12-20T09:05:00+00:00",
+  "last_reported": "2026-12-20T09:05:00+00:00",
+  "last_updated": "2026-12-20T09:05:00+00:00",
+  "context": {
+    "id": "01J9Z7K1M3S8TQ0Y6E4H2B5N7E",
+    "parent_id": null,
+    "user_id": null
+  }
+}

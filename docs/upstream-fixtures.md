@@ -130,6 +130,51 @@ release that the live check used.
   Gap: no live check. `GET /version` is documented but the adapter does not call
   it. The task ACL needs `Sys.Audit` on `/system/tasks` to see tasks of other
   users. The adapter never calls `stop_task`.
+- **OPNsense**:
+  Compatibility: unverified
+  Upstream version: OPNsense 26.7.11
+  Evidence: documented replay of the six files under
+  `internal/adapters/upstream/testdata/opnsense/`, with synthetic coverage of a
+  failed route, an absent object, and a window that ends in the past
+  Access path: `GET /api/core/firmware/status`,
+  `GET /api/routes/gateway/status`,
+  `GET /api/interfaces/overview/interfacesInfo`, and
+  `GET /api/core/service/search` with basic authentication
+  Gap: no live check. The adapter never calls `/api/core/system/status`, a log
+  route, or a route that needs `POST`. The firmware state is as fresh as the
+  last `firmware check`
+- **AdGuardHome**:
+  Compatibility: unverified
+  Upstream version: AdGuard Home v1.0.3
+  Evidence: documented replay of the files under
+  `internal/adapters/upstream/testdata/adguard-home/` (status, statistics,
+  and query-log pages), with synthetic coverage of an invalid query-log record
+  Access path: `GET /control/status` and `GET /control/stats`, with an
+  optional `GET /control/querylog` read on the fixed binding filter
+  Gap: no live check. The web user database has no roles, so a credential
+  that reads can also change the configuration. Versions `0.107.x` and
+  `0.108.0-b.x` were not read and are not claimed
+- **HomeAssistant**:
+  Compatibility: unverified
+  Upstream version: Home Assistant Core 2026.12.3
+  Evidence: documented replay of the state, unavailable, unknown, 404, history
+  and logbook fixtures under `internal/adapters/upstream/testdata/homeassistant/`
+  Access path: `GET /api/states/{entity_id}` for each allowlisted entity, and
+  opt-in `GET /api/history/period/{start}` and `GET /api/logbook/{start}`
+  Gap: no live check. The adapter never calls `GET /api/states`, a write route,
+  or a service call. The binding refuses `person`, `device_tracker` and `zone`
+  entities because their state is a location. History and logbook need the
+  recorder. Logbook entries report only time, domain and configured entity.
+- **Tailscale**:
+  Compatibility: unverified
+  Upstream version: tailscale.com/client/tailscale/v2 v2.13.0 (devices list)
+  Evidence: documented replay of
+  `internal/adapters/upstream/testdata/tailscale/devices-client-v2.13.0.json`
+  Access path: `GET /api/v2/tailnet/{tailnet}/devices` with `bearer` and scope
+  `devices:core:read`
+  Gap: no live tailnet check. The API has no version marker in the response.
+  Headscale and older `fields` variants are not verified. The adapter reads no
+  local API and calls no write route.
 
 ## Read-only scopes
 
@@ -154,6 +199,10 @@ the upstream scope:
 - Alertmanager: use a basic authentication user. Alertmanager has no roles, so
   this user can also create a silence. The narrowest scope is a proxy rule that
   permits `GET` on the three routes of the adapter.
+- Home Assistant: create a dedicated non-admin user and a long-lived access
+  token for that user. Home Assistant applies the read permission of the user to
+  state and history reads. The logbook route has no such check. The adapter
+  reads state, history and logbook only and never calls a service.
 - Kubernetes: use a ServiceAccount with a Role and RoleBinding in each
   allowlisted namespace. Grant `list` on `pods` and `events` only. Do not grant
   `pods/log`, `pods/exec`, `secrets`, or a cluster-wide list. See the Role and
@@ -167,6 +216,21 @@ the upstream scope:
   other users. Token permissions cannot exceed the user permissions. The
   narrowest scope is a proxy rule that permits `GET` on `/status/datastore-usage`,
   `/admin/datastore`, and `/nodes/{node}/tasks`.
+- OPNsense: an API key inherits the privileges of its user. The server cannot
+  limit the key to read operations. Use a separate user with only the Web GUI
+  privileges that grant read access to the Firmware Status, Interfaces Overview,
+  Gateway Status, and Services pages. Do not use the root or an administrator
+  user. The narrowest scope is a proxy rule that permits `GET` on
+  `/api/core/firmware/status`, `/api/routes/gateway/status`,
+  `/api/interfaces/overview/interfacesInfo`, and `/api/core/service/search`.
+- AdGuard Home: the web user database has no roles. A credential that reads
+  the API can also change the configuration. Accept that risk or put a
+  read-only reverse proxy in front that permits `GET` on `/control/status`,
+  `/control/stats`, and `/control/querylog` only. An instance with no web user
+  answers without a credential and still has that exposure.
+- Tailscale: use a bearer credential with the `devices:core:read` scope. The
+  adapter sends only `GET /api/v2/tailnet/{tailnet}/devices` with the default
+  fields. It calls no write route and no local API.
 
 The server does not refresh, rotate, or create credentials. Provision and rotate
 them outside the server. A restart reads the new value from `token_env` or

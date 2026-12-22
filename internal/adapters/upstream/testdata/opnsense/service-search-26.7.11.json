@@ -1,0 +1,21 @@
+{
+  "total": 2,
+  "rowCount": 2,
+  "current": 1,
+  "rows": [
+    {
+      "id": "openssh",
+      "locked": 0,
+      "running": 1,
+      "description": "Secure Shell",
+      "name": "openssh"
+    },
+    {
+      "id": "unbound",
+      "locked": 0,
+      "running": 0,
+      "description": "Unbound DNS Resolver",
+      "name": "unbound"
+    }
+  ]
+}

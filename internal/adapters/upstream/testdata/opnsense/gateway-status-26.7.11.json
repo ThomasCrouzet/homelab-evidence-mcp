@@ -1,0 +1,25 @@
+{
+  "status": "ok",
+  "items": [
+    {
+      "name": "WAN_GW",
+      "address": "203.0.113.1",
+      "status": "none",
+      "loss": "0.0 %",
+      "delay": "12.3 ms",
+      "stddev": "1.2 ms",
+      "monitor": "203.0.113.1",
+      "status_translated": "Online"
+    },
+    {
+      "name": "OTHER_GW",
+      "address": "198.51.100.1",
+      "status": "down",
+      "loss": "100.0 %",
+      "delay": "0.0 ms",
+      "stddev": "0.0 ms",
+      "monitor": "198.51.100.1",
+      "status_translated": "Offline"
+    }
+  ]
+}

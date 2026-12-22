@@ -1,0 +1,18 @@
+{
+  "time_units": "hours",
+  "num_dns_queries": 0,
+  "num_blocked_filtering": 0,
+  "num_replaced_safebrowsing": 0,
+  "num_replaced_safesearch": 0,
+  "num_replaced_parental": 0,
+  "avg_processing_time": 0,
+  "top_queried_domains": [],
+  "top_clients": [],
+  "top_blocked_domains": [],
+  "top_upstreams_responses": [],
+  "top_upstreams_avg_time": [],
+  "dns_queries": [],
+  "blocked_filtering": [],
+  "replaced_safebrowsing": [],
+  "replaced_parental": []
+}
