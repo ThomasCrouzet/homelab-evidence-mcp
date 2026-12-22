@@ -1,0 +1,65 @@
+# Stack template: containers.
+# A local configuration for a container host with Gatus, Docker, and Loki.
+# Set the environment variables and replace each base_url value, then run
+# --validate. The file needs owner-only access on Unix.
+# The default redaction engine is active. Every resolved credential becomes an
+# exact redaction rule. Source-derived text is redacted and keeps untrusted=true.
+# Optional sections such as audit, retry, and custom redact rules are not set.
+version: 1
+
+limits:
+  default_window: 1h
+  max_incident_window: 24h
+  max_cron_window: 24h
+  max_log_lines: 20
+  max_evidence_items: 50
+  per_source_timeout: 2s
+  total_timeout: 5s
+  max_tool_calls_per_minute: 60
+  max_concurrent_tools: 2
+
+sources:
+  gatus:
+    kind: gatus
+    base_url: https://gatus.example.invalid
+    # No credential is set. Add an auth block only if the Gatus route requires
+    # authentication. The adapter sends GET /api/v1/endpoints/statuses only.
+    # Source-derived endpoint text is redacted. Gatus keeps a bounded result
+    # count for each endpoint, so a windowed read reports retention_limited.
+
+  docker:
+    kind: docker
+    base_url: https://docker-proxy.example.invalid
+    # Use a Docker socket proxy that permits only GET routes. The adapter sends
+    # GET /containers/json?all=true only, and it cannot use a unix socket
+    # directly. A proxy with write routes does not limit this source.
+    # Source-derived container text and labels are redacted. Container
+    # commands, environment values, and mounts never reach the evidence.
+    # Optional: set api_version: v1.56 to use a versioned route, and permit
+    # that exact read route in the proxy.
+
+  loki:
+    kind: loki
+    base_url: https://loki.example.invalid
+    # Use a dedicated read-only subject with access to the bound log streams
+    # only. The upstream gives a bearer token the full permissions of its
+    # subject. The adapter sends GET /loki/api/v1/query_range only.
+    auth:
+      scheme: bearer
+      token_env: LOKI_TOKEN
+    # The adapter redacts labels and log text, and keeps labels outside the
+    # allowlist out of the evidence. Log lines are untrusted and size limited.
+
+services:
+  - id: containers
+    display_name: Containers
+    sources:
+      gatus:
+        source: gatus
+        endpoint_key: example-app
+      docker:
+        source: docker
+        container_name: example-app
+      loki:
+        source: loki
+        selector: '{container="example-app"}'

@@ -1,0 +1,84 @@
+# Stack template: metrics.
+# A local configuration for metrics with Gatus, Prometheus, and Alertmanager.
+# Set the environment variables and replace each base_url value, then run
+# --validate. The file needs owner-only access on Unix.
+# The default redaction engine is active. Every resolved credential becomes an
+# exact redaction rule. Source-derived text is redacted and keeps untrusted=true.
+# Optional sections such as audit, retry, and custom redact rules are not set.
+version: 1
+
+limits:
+  default_window: 1h
+  max_incident_window: 24h
+  max_cron_window: 24h
+  max_log_lines: 20
+  max_evidence_items: 50
+  per_source_timeout: 2s
+  total_timeout: 5s
+  max_tool_calls_per_minute: 60
+  max_concurrent_tools: 2
+
+sources:
+  gatus:
+    kind: gatus
+    base_url: https://gatus.example.invalid
+    # No credential is set. Add an auth block only if the Gatus route requires
+    # authentication. The adapter sends GET /api/v1/endpoints/statuses only.
+    # Source-derived endpoint text is redacted. Gatus keeps a bounded result
+    # count for each endpoint, so a windowed read reports retention_limited.
+
+  prometheus:
+    kind: prometheus
+    base_url: https://prometheus.example.invalid
+    # Prometheus has basic authentication only and no roles: each user can
+    # read every series. Use a dedicated read-only user if the upstream has
+    # one. The adapter sends GET /api/v1/query, /api/v1/query_range,
+    # /api/v1/rules, and /api/v1/alerts only.
+    auth:
+      scheme: basic
+      username: evidence-reader
+      password_env: PROMETHEUS_PASSWORD
+    # Source-derived labels and rule names are redacted. Annotations never
+    # reach the evidence, and only metrics and labels named in the binding
+    # reach it.
+
+  alertmanager:
+    kind: alertmanager
+    base_url: https://alertmanager.example.invalid
+    # Add credentials only when the deployment protects the v2 routes. Use a
+    # dedicated read-only user if the upstream has one. The adapter sends GET
+    # /api/v2/status, /api/v2/alerts, and /api/v2/silences only, with the
+    # matcher filters from the binding.
+    auth:
+      scheme: basic
+      username: am-reader
+      password_env: ALERTMANAGER_PASSWORD
+    # The adapter redacts the alertname value. Other label names and values,
+    # annotations, receivers, the generator URL, the silence comment, and the
+    # creator stay out of the evidence. Every windowed read reports
+    # retention_limited because the API cannot return a resolved alert.
+
+services:
+  - id: metrics
+    display_name: Metrics
+    sources:
+      gatus:
+        source: gatus
+        endpoint_key: example-app
+      prometheus:
+        source: prometheus
+        queries:
+          - name: service_up
+            query: 'up{job="example"}'
+            warning_below: 1
+        metrics: [up]
+        labels: [job]
+        rules: [ExampleDown]
+        step: 1m
+        retention: 720h
+        series_limit: 100
+        sample_limit: 100
+      alertmanager:
+        source: alertmanager
+        alert_filter: ['alertname=~"Example.+"']
+        silence_filter: ['alertname=~"Example.+"']

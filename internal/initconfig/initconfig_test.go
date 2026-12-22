@@ -1,0 +1,402 @@
+package initconfig_test
+
+import (
+	"errors"
+	"fmt"
+	"go/parser"
+	"go/token"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/config"
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/initconfig"
+)
+
+func templateNames(t *testing.T) []string {
+	t.Helper()
+	var names []string
+	for _, template := range initconfig.Templates() {
+		names = append(names, template.Name)
+	}
+	return names
+}
+
+func TestTemplatesListIsSortedAndComplete(t *testing.T) {
+	got := templateNames(t)
+	want := []string{"containers", "metrics", "proxmox"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("templates=%v, want %v", got, want)
+	}
+	for _, template := range initconfig.Templates() {
+		if strings.TrimSpace(template.Description) == "" {
+			t.Errorf("template %s has no description", template.Name)
+		}
+		if strings.ContainsAny(template.Description, "\r\n") {
+			t.Errorf("template %s description is not one line", template.Name)
+		}
+		if template.Content == "" {
+			t.Errorf("template %s has no content", template.Name)
+		}
+		if _, ok := initconfig.Lookup(template.Name); !ok {
+			t.Errorf("Lookup(%q) failed", template.Name)
+		}
+	}
+	if _, ok := initconfig.Lookup("absent"); ok {
+		t.Error("Lookup accepted an unknown template")
+	}
+}
+
+// TestPackageImportsStayOffline proves on the package import list that the
+// package cannot make a network request.
+func TestPackageImportsStayOffline(t *testing.T) {
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, name, nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatalf("parse %s: %v", name, err)
+		}
+		for _, spec := range file.Imports {
+			imported := strings.Trim(spec.Path.Value, `"`)
+			if imported == "net" || imported == "net/http" || imported == "net/http/httptest" ||
+				imported == "github.com/ThomasCrouzet/homelab-evidence-mcp/internal/httpx" ||
+				strings.HasSuffix(imported, "/internal/httpx") {
+				t.Errorf("%s imports %s", name, imported)
+			}
+		}
+	}
+}
+
+// TestTemplatesValidateAndResolve covers every template in the embedded list.
+func TestTemplatesValidateAndResolve(t *testing.T) {
+	templates := initconfig.Templates()
+	if len(templates) == 0 {
+		t.Fatal("the embedded list is empty")
+	}
+	for _, template := range templates {
+		t.Run(template.Name, func(t *testing.T) {
+			cfg, err := config.Parse([]byte(template.Content))
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			if cfg.Version != 1 {
+				t.Fatalf("version=%d", cfg.Version)
+			}
+			if len(cfg.Sources) == 0 {
+				t.Fatal("template has no sources")
+			}
+			if len(cfg.Services) == 0 {
+				t.Fatal("template has no example service")
+			}
+			envVars := initconfig.EnvVars(template)
+			if len(envVars) == 0 {
+				t.Fatal("template has no environment variable")
+			}
+			for index, name := range envVars {
+				value := strings.Repeat("f", 8) + fmt.Sprintf("%d", index)
+				t.Setenv(name, value)
+			}
+			for name, source := range cfg.Sources {
+				if _, _, err := config.SourceAuth(source); err != nil {
+					t.Fatalf("source %s auth: %v", name, err)
+				}
+			}
+			for _, entry := range initconfig.BaseURLs(template) {
+				if !strings.HasPrefix(entry.URL, "https://") || !strings.Contains(entry.URL, ".example.invalid") {
+					t.Errorf("source %s base_url %q is not a placeholder HTTPS url", entry.Source, entry.URL)
+				}
+			}
+		})
+	}
+}
+
+// TestTemplateScalarValuesPassTheSecretCheck checks every scalar value of every
+// template against the static header secret rule of the configuration parser.
+func TestTemplateScalarValuesPassTheSecretCheck(t *testing.T) {
+	for _, template := range initconfig.Templates() {
+		t.Run(template.Name, func(t *testing.T) {
+			var document yaml.Node
+			if err := yaml.Unmarshal([]byte(template.Content), &document); err != nil {
+				t.Fatalf("decode YAML: %v", err)
+			}
+			var values []string
+			var walk func(node *yaml.Node)
+			walk = func(node *yaml.Node) {
+				switch node.Kind {
+				case yaml.MappingNode:
+					for index := 1; index < len(node.Content); index += 2 {
+						walk(node.Content[index])
+					}
+				case yaml.SequenceNode:
+					for _, child := range node.Content {
+						walk(child)
+					}
+				case yaml.ScalarNode:
+					if node.Tag == "!!str" && node.Value != "" {
+						values = append(values, node.Value)
+					}
+				}
+			}
+			walk(&document)
+			for _, value := range values {
+				raw := "version: 1\nsources:\n  gatus:\n    kind: gatus\n    base_url: https://gatus.example.invalid\n    headers:\n      X-Note: " + fmt.Sprintf("%q", value) + "\n"
+				if _, err := config.Parse([]byte(raw)); err != nil {
+					t.Errorf("value %q is refused by the parser: %v", value, err)
+				}
+			}
+		})
+	}
+}
+
+// TestTemplatePlaceholderFailsClearly proves that a credential value left as a
+// placeholder fails and names the credential path, not the value.
+func TestTemplatePlaceholderFailsClearly(t *testing.T) {
+	for _, template := range initconfig.Templates() {
+		t.Run(template.Name, func(t *testing.T) {
+			cfg, err := config.Parse([]byte(template.Content))
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			envVars := initconfig.EnvVars(template)
+			if len(envVars) == 0 {
+				t.Fatal("template has no environment variable")
+			}
+			const placeholder = "<SET_THIS_VALUE>"
+			for _, name := range envVars {
+				t.Setenv(name, placeholder)
+			}
+			for name, source := range cfg.Sources {
+				if source.Auth == nil {
+					continue
+				}
+				if _, _, err := config.SourceAuth(source); err == nil {
+					t.Fatalf("source %s accepted a placeholder", name)
+				} else if !strings.Contains(err.Error(), "template placeholder") || !strings.Contains(err.Error(), "_env") {
+					t.Fatalf("source %s error %q is not clear", name, err)
+				} else if strings.Contains(err.Error(), placeholder) {
+					t.Fatalf("error disclosed the placeholder: %v", err)
+				}
+			}
+		})
+	}
+}
+
+// TestTemplateExistingRefusalsWithTemplate proves that existing checks already
+// refuse an empty variable, a short secret, an unknown key, and an inline
+// secret on generated template text.
+func TestTemplateExistingRefusalsWithTemplate(t *testing.T) {
+	template, ok := initconfig.Lookup("containers")
+	if !ok {
+		t.Fatal("containers template is absent")
+	}
+	cfg, err := config.Parse([]byte(template.Content))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	source := cfg.Sources["loki"]
+	envName := ""
+	if source.Auth != nil {
+		envName = source.Auth.Secret.Env
+	}
+	if envName == "" {
+		t.Fatal("containers template has no loki environment variable")
+	}
+
+	t.Run("empty variable", func(t *testing.T) {
+		t.Setenv(envName, "")
+		if _, _, err := config.SourceAuth(source); err == nil || !strings.Contains(err.Error(), "is empty") {
+			t.Fatalf("error=%v", err)
+		}
+	})
+	t.Run("short secret", func(t *testing.T) {
+		t.Setenv(envName, strings.Repeat("s", 7))
+		if _, _, err := config.SourceAuth(source); err == nil || !strings.Contains(err.Error(), "at least 8") {
+			t.Fatalf("error=%v", err)
+		}
+	})
+	t.Run("unknown key", func(t *testing.T) {
+		raw := strings.Replace(template.Content, "  gatus:\n    kind: gatus\n", "  gatus:\n    kind: gatus\n    unexpected_key: true\n", 1)
+		if raw == template.Content {
+			t.Fatal("unknown key was not added")
+		}
+		_, err := config.Parse([]byte(raw))
+		if err == nil {
+			t.Fatal("unknown key accepted")
+		}
+		if !strings.Contains(err.Error(), "unknown key") || !strings.Contains(err.Error(), "sources.gatus") ||
+			!strings.Contains(err.Error(), "permitted keys") {
+			t.Fatalf("error %q does not name the block and the permitted keys", err)
+		}
+		if strings.Contains(err.Error(), "unexpected_key") {
+			t.Fatalf("error repeats an unknown key: %v", err)
+		}
+	})
+	t.Run("inline secret", func(t *testing.T) {
+		raw := strings.Replace(template.Content, "      token_env: LOKI_TOKEN\n", "      token: inline-value\n", 1)
+		if raw == template.Content {
+			t.Fatal("inline secret was not added")
+		}
+		_, err := config.Parse([]byte(raw))
+		if err == nil || !strings.Contains(err.Error(), "literal secrets are not allowed") {
+			t.Fatalf("error=%v", err)
+		}
+	})
+}
+
+func TestWriteCreatesOwnerOnlyFile(t *testing.T) {
+	template, ok := initconfig.Lookup("containers")
+	if !ok {
+		t.Fatal("containers template is absent")
+	}
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := initconfig.Write(template, path, false); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode=%v", info.Mode())
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(content) != template.Content {
+		t.Fatal("content differs")
+	}
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "config.yaml" {
+		t.Fatalf("unexpected directory entries: %v", entries)
+	}
+}
+
+func TestWriteRefusesExistingWithoutForce(t *testing.T) {
+	template, ok := initconfig.Lookup("containers")
+	if !ok {
+		t.Fatal("containers template is absent")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(path, []byte("old content\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := initconfig.Write(template, path, false)
+	if !errors.Is(err, initconfig.ErrExists) {
+		t.Fatalf("error=%v", err)
+	}
+	content, err := os.ReadFile(path)
+	if err != nil || string(content) != "old content\n" {
+		t.Fatalf("existing file changed: %q %v", content, err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("unexpected directory entries: %v %v", entries, err)
+	}
+}
+
+func TestWriteForceReplacesRegularFile(t *testing.T) {
+	template, ok := initconfig.Lookup("containers")
+	if !ok {
+		t.Fatal("containers template is absent")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(path, []byte("old content\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := initconfig.Write(template, path, true); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	content, err := os.ReadFile(path)
+	if err != nil || string(content) != template.Content {
+		t.Fatalf("content not replaced: %v", err)
+	}
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode=%v err=%v", info, err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "config.yaml" {
+		t.Fatalf("temporary file left behind: %v %v", entries, err)
+	}
+}
+
+func TestWriteRefusesSymlinkDirectoryAndNonRegular(t *testing.T) {
+	template, ok := initconfig.Lookup("containers")
+	if !ok {
+		t.Fatal("containers template is absent")
+	}
+	t.Run("symlink", func(t *testing.T) {
+		dir := t.TempDir()
+		target := filepath.Join(dir, "target.yaml")
+		if err := os.WriteFile(target, []byte("target content\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(dir, "link.yaml")
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+		for _, force := range []bool{false, true} {
+			err := initconfig.Write(template, link, force)
+			if !errors.Is(err, initconfig.ErrSymlink) {
+				t.Fatalf("force=%v error=%v", force, err)
+			}
+		}
+		content, err := os.ReadFile(target)
+		if err != nil || string(content) != "target content\n" {
+			t.Fatalf("symlink target changed: %q %v", content, err)
+		}
+		info, err := os.Lstat(link)
+		if err != nil || info.Mode()&os.ModeSymlink == 0 {
+			t.Fatalf("symlink replaced: %v %v", info, err)
+		}
+	})
+	t.Run("directory", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "config.yaml")
+		if err := os.Mkdir(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for _, force := range []bool{false, true} {
+			if err := initconfig.Write(template, path, force); !errors.Is(err, initconfig.ErrDirectory) {
+				t.Fatalf("force=%v error=%v", force, err)
+			}
+		}
+		info, err := os.Lstat(path)
+		if err != nil || !info.IsDir() {
+			t.Fatalf("directory changed: %v %v", info, err)
+		}
+	})
+}
+
+func TestWriteMissingParentIsAnError(t *testing.T) {
+	template, ok := initconfig.Lookup("containers")
+	if !ok {
+		t.Fatal("containers template is absent")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "missing", "config.yaml")
+	err := initconfig.Write(template, path, false)
+	if !errors.Is(err, initconfig.ErrMissingParent) {
+		t.Fatalf("error=%v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(dir, "missing")); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("parent directory was created: %v", statErr)
+	}
+}
