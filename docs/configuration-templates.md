@@ -35,7 +35,7 @@ these next steps on standard output:
 - The example names to change under `services`, and each `username` and
   `token_id`.
 - The `--validate` command for the written file. The path has quotes when the
-  shell needs them.
+  shell needs them. On Windows, run this command in PowerShell.
 
 `--init` refuses `--config`, `--validate`, `--doctor`, `--json`, and
 `--redact-test` with exit code `2`.
@@ -51,8 +51,19 @@ their sources need.
 
 ### Existing files and file mode
 
-Without `--force`, the command refuses an existing output file with exit code
-`2` and does not change it.
+Without `--force`, the command refuses an existing file with exit code `2` and
+does not change it. It writes a temporary file with mode `0600` in the same
+directory and syncs it, then makes a hard link from the temporary file to the
+output path. The link fails if the output path exists, so a target that
+appears during the write is not replaced. An interrupted write leaves no
+partial file at the output path. The command removes the temporary file after
+a failure and after a success.
+If the removal fails after a success, the command still succeeds, because the
+output file is complete. The leftover file keeps mode `0600` and the name
+`.homelab-evidence-mcp-*.tmp`. On a file system without hard links, the
+command uses an exclusive create instead. That create removes a partial file
+after a failure.
+
 With `--force`, the command writes a temporary file in the same directory,
 syncs it, and renames it over the old file.
 A failure leaves the old file in place and removes the temporary file.
@@ -62,9 +73,12 @@ both cases.
 It does not create a missing parent directory.
 
 On Unix, the new file has mode `0600` at creation.
-On Windows, the new file takes the access control list of its directory.
-The initializer does not restrict the Windows access control list.
-Set a user-only access control list after creation if the directory is shared.
+On Windows, the initializer sets a protected access control list on the new
+file. The list has one allow entry for the current user with full control. The
+file inherits no entry from its directory, so a shared directory cannot grant
+access to another account. The credential file check trusts the owner, SYSTEM,
+and Administrators. SYSTEM and Administrators can take ownership of the file,
+so the list needs no entry for them.
 
 ## Template content
 
@@ -98,11 +112,19 @@ environment that starts the server.
 
 ## Template placeholder check
 
-The binary refuses a resolved credential that is a template placeholder.
-The rule covers two shapes:
+A template names each credential by an environment variable.
+The binary refuses a resolved credential that is the literal name of one of
+these variables, or the same name in angle brackets.
+The names are `ALERTMANAGER_PASSWORD`, `LOKI_TOKEN`, `PBS_TOKEN_SECRET`,
+`PROMETHEUS_PASSWORD`, and `PROXMOX_TOKEN_SECRET`.
+A test reads the names from the templates and fails when the command accepts
+one.
+The check also looks behind a leading `Bearer` or `Basic` scheme.
 
-- A value in angle brackets, for example `<AUTH_TOKEN>`.
-- `REPLACE_ME` or `REPLACE-ME` in any letter case.
+The match is case sensitive.
+Any other value is a real credential, also a value in angle brackets.
+For example, `<AUTH_TOKEN>`, `<abc12345>`, and `<loki_token>` are accepted.
+The binary also refuses `REPLACE_ME` and `REPLACE-ME` in any letter case.
 
 The error names the source and the credential key, for example
 `source loki auth: token_env`, and never prints the value.

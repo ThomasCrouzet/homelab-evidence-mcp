@@ -158,8 +158,10 @@ func TestTemplateScalarValuesPassTheSecretCheck(t *testing.T) {
 	}
 }
 
-// TestTemplatePlaceholderFailsClearly proves that a credential value left as a
-// placeholder fails and names the credential path, not the value.
+// TestTemplatePlaceholderFailsClearly proves that each placeholder of an
+// embedded template fails and names the credential path, not the value. The
+// test derives the placeholder list from the templates, so a new template
+// cannot add a placeholder that the check misses.
 func TestTemplatePlaceholderFailsClearly(t *testing.T) {
 	for _, template := range initconfig.Templates() {
 		t.Run(template.Name, func(t *testing.T) {
@@ -171,21 +173,30 @@ func TestTemplatePlaceholderFailsClearly(t *testing.T) {
 			if len(envVars) == 0 {
 				t.Fatal("template has no environment variable")
 			}
-			const placeholder = "<SET_THIS_VALUE>"
 			for _, name := range envVars {
-				t.Setenv(name, placeholder)
+				t.Setenv(name, name)
 			}
 			for name, source := range cfg.Sources {
-				if source.Auth == nil {
+				if source.Auth == nil || source.Auth.Secret.Env == "" {
 					continue
 				}
-				if _, _, err := config.SourceAuth(source); err == nil {
-					t.Fatalf("source %s accepted a placeholder", name)
-				} else if !strings.Contains(err.Error(), "template placeholder") || !strings.Contains(err.Error(), "_env") {
-					t.Fatalf("source %s error %q is not clear", name, err)
-				} else if strings.Contains(err.Error(), placeholder) {
-					t.Fatalf("error disclosed the placeholder: %v", err)
+				envName := source.Auth.Secret.Env
+				for _, placeholder := range []string{
+					envName,
+					"<" + envName + ">",
+					"Bearer " + envName,
+					"Bearer <" + envName + ">",
+				} {
+					t.Setenv(envName, placeholder)
+					if _, _, err := config.SourceAuth(source); err == nil {
+						t.Fatalf("source %s accepted placeholder %q", name, placeholder)
+					} else if !strings.Contains(err.Error(), "template placeholder") || !strings.Contains(err.Error(), "_env") {
+						t.Fatalf("source %s error %q is not clear", name, err)
+					} else if strings.Contains(err.Error(), placeholder) {
+						t.Fatalf("error disclosed the placeholder: %v", err)
+					}
 				}
+				t.Setenv(envName, envName)
 			}
 		})
 	}

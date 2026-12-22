@@ -152,7 +152,8 @@ func BaseURLs(t Template) []BaseURL {
 	return out
 }
 
-// Write creates the configuration file with mode 0600. Without force it
+// Write creates the configuration file with mode 0600. On Windows it sets a
+// protected access control list for the current user. Without force it
 // refuses an existing file. With force it replaces a regular file by an
 // atomic rename. It does not make a parent directory.
 func Write(t Template, path string, force bool) error {
@@ -201,8 +202,95 @@ func classifyExisting(info os.FileInfo) error {
 	}
 }
 
-// writeExclusive creates a new file and never replaces an existing path.
+// tempPattern names the temporary file of a write. The file stays in the
+// output directory, so a rename or a link stays on one file system.
+const tempPattern = ".homelab-evidence-mcp-*.tmp"
+
+// publishExclusive makes one new name for an existing file. The operation
+// refuses a name that exists, so it never replaces a file and never follows a
+// symbolic link at the new name.
+func publishExclusive(temp, path string, link func(old, new string) error) error {
+	if err := link(temp, path); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			if info, lstatErr := os.Lstat(path); lstatErr == nil {
+				if classifyErr := classifyExisting(info); classifyErr != nil {
+					return classifyErr
+				}
+			}
+			return ErrExists
+		}
+		return err
+	}
+	return nil
+}
+
+// writeExclusive is writeExclusiveWith with the operating system link call.
 func writeExclusive(t Template, path string) error {
+	return writeExclusiveWith(t, path, os.Link, os.Remove)
+}
+
+// writeExclusiveWith creates a new file and never replaces an existing path.
+// It writes a temporary file with mode 0600 in the same directory, syncs it,
+// and publishes it with a hard link, which fails if the target exists. An
+// interrupted write therefore leaves no partial file at the output path. A
+// file system without hard links gets the exclusive create instead. When the
+// publish succeeds, a temporary file that the removal cannot delete stays
+// behind and the write still reports success.
+func writeExclusiveWith(t Template, path string, link func(old, new string) error, remove func(string) error) error {
+	dir := filepath.Dir(path)
+	f, err := os.CreateTemp(dir, tempPattern)
+	if err != nil {
+		return fmt.Errorf("create temporary output file: %s", pathErrorText(err))
+	}
+	temp := f.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = f.Close()
+			_ = os.Remove(temp)
+		}
+	}()
+	if err := f.Chmod(fileMode); err != nil {
+		return fmt.Errorf("set output file mode: %s", pathErrorText(err))
+	}
+	if err := restrictFileAccess(temp); err != nil {
+		return err
+	}
+	if _, err := f.WriteString(t.Content); err != nil {
+		return fmt.Errorf("write output file: %s", pathErrorText(err))
+	}
+	if err := f.Sync(); err != nil {
+		return fmt.Errorf("sync output file: %s", pathErrorText(err))
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("close output file: %s", pathErrorText(err))
+	}
+	if err := publishExclusive(temp, path, link); err != nil {
+		if errors.Is(err, ErrExists) || errors.Is(err, ErrSymlink) ||
+			errors.Is(err, ErrDirectory) || errors.Is(err, ErrNotRegular) {
+			return err
+		}
+		if !hardLinkUnsupported(err) {
+			return fmt.Errorf("publish output file: %s", pathErrorText(err))
+		}
+		if removeErr := remove(temp); removeErr != nil {
+			return fmt.Errorf("remove temporary output file: %s", pathErrorText(removeErr))
+		}
+		cleanup = false
+		return writeExclusiveCreate(t, path)
+	}
+	cleanup = false
+	// The output file is complete. A temporary file that stays has mode 0600,
+	// so it cannot weaken the output. A failure to remove it does not fail the
+	// write, because an error would send the operator to --force for a file
+	// that needs no repair.
+	_ = remove(temp)
+	return nil
+}
+
+// writeExclusiveCreate creates the file with an exclusive create. It is the
+// fallback for a file system that cannot make a hard link.
+func writeExclusiveCreate(t Template, path string) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
 	if err != nil {
 		if errors.Is(err, os.ErrExist) {
@@ -225,6 +313,9 @@ func writeExclusive(t Template, path string) error {
 	if err := f.Chmod(fileMode); err != nil {
 		return fmt.Errorf("set output file mode: %s", pathErrorText(err))
 	}
+	if err := restrictFileAccess(path); err != nil {
+		return err
+	}
 	if _, err := f.WriteString(t.Content); err != nil {
 		return fmt.Errorf("write output file: %s", pathErrorText(err))
 	}
@@ -242,7 +333,7 @@ func writeExclusive(t Template, path string) error {
 // over the target. A failure leaves the old file and removes the temporary file.
 func writeReplace(t Template, path string) error {
 	dir := filepath.Dir(path)
-	f, err := os.CreateTemp(dir, ".homelab-evidence-mcp-*.tmp")
+	f, err := os.CreateTemp(dir, tempPattern)
 	if err != nil {
 		return fmt.Errorf("create temporary output file: %s", pathErrorText(err))
 	}
@@ -256,6 +347,9 @@ func writeReplace(t Template, path string) error {
 	}()
 	if err := f.Chmod(fileMode); err != nil {
 		return fmt.Errorf("set temporary output file mode: %s", pathErrorText(err))
+	}
+	if err := restrictFileAccess(temp); err != nil {
+		return err
 	}
 	if _, err := f.WriteString(t.Content); err != nil {
 		return fmt.Errorf("write temporary output file: %s", pathErrorText(err))

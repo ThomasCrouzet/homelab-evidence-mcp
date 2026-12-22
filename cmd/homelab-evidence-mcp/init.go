@@ -75,7 +75,7 @@ func runInit(args initArgs, stdout, stderr io.Writer) int {
 		}
 		return 1
 	}
-	writeInitNextSteps(stdout, template, args.output)
+	writeInitNextSteps(stdout, template, args.output, runtime.GOOS)
 	return 0
 }
 
@@ -85,7 +85,7 @@ func initError(stderr io.Writer, err error) {
 	_, _ = fmt.Fprintf(stderr, "error: %s\n", sanitizeStartupError(err))
 }
 
-func writeInitNextSteps(stdout io.Writer, template initconfig.Template, output string) {
+func writeInitNextSteps(stdout io.Writer, template initconfig.Template, output, goos string) {
 	_, _ = fmt.Fprintf(stdout, "Wrote %s\n", output)
 	_, _ = fmt.Fprintln(stdout, "Next steps:")
 	if envVars := initconfig.EnvVars(template); len(envVars) > 0 {
@@ -98,9 +98,9 @@ func writeInitNextSteps(stdout io.Writer, template initconfig.Template, output s
 		_, _ = fmt.Fprintf(stdout, "       source %s: %s\n", entry.Source, entry.URL)
 	}
 	_, _ = fmt.Fprintln(stdout, "  3. Change the example names under services, and each username and token_id, to the names in your sources.")
-	_, _ = fmt.Fprintf(stdout, "  4. Validate: homelab-evidence-mcp --config %s --validate\n", shellArgument(runtime.GOOS, output))
-	if runtime.GOOS == "windows" {
-		_, _ = fmt.Fprintln(stdout, "On Windows, the file takes the access control list of its directory. The initializer does not restrict it.")
+	_, _ = fmt.Fprintf(stdout, "  4. Validate: homelab-evidence-mcp --config %s --validate\n", shellArgument(goos, output))
+	if goos == "windows" {
+		_, _ = fmt.Fprintln(stdout, "On Windows, the file has a protected access control list for your user only.")
 	} else {
 		_, _ = fmt.Fprintln(stdout, "The file has mode 0600.")
 	}

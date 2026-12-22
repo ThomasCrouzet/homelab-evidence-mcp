@@ -288,10 +288,11 @@ cannot verify the binary.
    repository.
    `config.example.yaml` is the complete reference for every section.
 3. On Unix, restrict configuration access with `chmod 600 /path/config.yaml`.
-4. On Windows, set a user-only ACL on the configuration file. The binary does
-   not inspect the ACL of the configuration file. For a `token_file`, it
-   refuses an allow entry for an identity other than the current user, SYSTEM,
-   or Administrators.
+4. On Windows, `--init` sets a user-only access control list on the file that
+   it writes. Set the same list on a file that you create by hand. The binary
+   does not examine the access control list of the configuration file. For a
+   `token_file`, it refuses an allow entry for an identity other than the
+   current user, SYSTEM, or Administrators.
 5. Set source URLs and service bindings for your environment.
 6. Supply tokens through `token_env` or an owner-only `token_file`. For another
    scheme, use an `auth` block. See [authentication](docs/authentication.md).
@@ -419,7 +420,8 @@ Tool calls cannot supply URLs, container names, selectors, or topics.
 TLS verification remains active; `tls.ca_file` adds trusted CA certificates.
 
 Use owner-only configuration and token files, with mode `0600` on Unix.
-Use user-only ACLs on Windows.
+Use user-only access control lists on Windows. `--init` sets this list on the
+file that it writes, and a file that you create by hand needs the same list.
 The server rejects symbolic links for configuration and token files.
 Log lines, notification bodies, and upstream identifiers receive redaction and
 size limits. Built-in redaction remains active with optional `redact` rules.

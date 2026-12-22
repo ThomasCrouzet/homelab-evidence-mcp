@@ -152,21 +152,21 @@
               },
               "base_delay": {
                 "type": "string",
-                "pattern": "^[0-9]+(ms|s)$",
+                "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",
                 "default": "200ms",
-                "description": "Wait before the second attempt. Each later wait doubles, with jitter. Use 10ms through 5s. The default is 200ms."
+                "description": "Wait before the second attempt. Use a Go duration, for example 1.5s. Each later wait doubles, with jitter. Use 10ms through 5s. The default is 200ms."
               },
               "max_delay": {
                 "type": "string",
-                "pattern": "^[0-9]+(ms|s)$",
+                "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",
                 "default": "1500ms",
-                "description": "Cap one wait, and cap a Retry-After value. Use 10ms through 30s and at least base_delay. The default is 1500ms."
+                "description": "Cap one wait, and cap a Retry-After value. Use a Go duration, for example 1.5s. Use 10ms through 30s and at least base_delay. The default is 1500ms."
               },
               "total_timeout": {
                 "type": "string",
-                "pattern": "^[0-9]+(ms|s)$",
+                "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",
                 "default": "2s",
-                "description": "Bound the waits and the repeated attempts, measured from the start of the first attempt. Use 100ms through 30s. The default is 2s. The source timeout bounds the complete read."
+                "description": "Bound the waits and the repeated attempts, measured from the start of the first attempt. Use a Go duration, for example 1.5s. Use 100ms through 30s. The default is 2s. The source timeout bounds the complete read."
               }
             }
           },
@@ -439,8 +439,8 @@
                     "items": { "type": "string", "minLength": 1, "maxLength": 128 },
                     "description": "Name the alerting and recording rules of the service. The adapter reads no rule and no alert without this list."
                   },
-                  "step": { "type": "string", "pattern": "^[0-9]+(ns|us|ms|s|m|h)$" },
-                  "retention": { "type": "string", "pattern": "^[0-9]+(ns|us|ms|s|m|h)$" },
+                  "step": { "type": "string", "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$" },
+                  "retention": { "type": "string", "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$" },
                   "series_limit": { "type": "integer", "minimum": 1, "maximum": 1000 },
                   "sample_limit": { "type": "integer", "minimum": 1, "maximum": 1000 }
                 }
@@ -515,7 +515,7 @@
                   "include_message": { "type": "boolean" },
                   "event_retention": {
                     "type": "string",
-                    "pattern": "^[0-9]+(ns|us|ms|s|m|h)$",
+                    "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",
                     "description": "Configured event history bound, from 1h to 168h. A window that starts before this bound is retention_limited."
                   }
                 }
@@ -550,7 +550,7 @@
                   "max_guests": { "type": "integer", "minimum": 1, "maximum": 1000, "description": "Bound the guest records of one read. The default is 100." },
                   "max_storages": { "type": "integer", "minimum": 1, "maximum": 128, "description": "Bound the storage records of one read. The default is 32." },
                   "task_limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Bound the task records of one window read. The default is 50." },
-                  "task_retention": { "type": "string", "pattern": "^[0-9]+(ns|us|ms|s|m|h)$", "description": "Set the task history retention of the cluster. Use 1h through 8760h. The default is 168h. A task window always reports retention_limited, because the API does not publish its retention." }
+                  "task_retention": { "type": "string", "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$", "description": "Set the task history retention of the cluster. Use 1h through 8760h. The default is 168h. A task window always reports retention_limited, because the API does not publish its retention." }
                 }
               },
               "proxmox_backup": {
@@ -576,7 +576,7 @@
                   "task_limit": { "type": "integer", "minimum": 1, "maximum": 200 },
                   "task_window": {
                     "type": "string",
-                    "pattern": "^[0-9]+(ns|us|ms|s|m|h)$",
+                    "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",
                     "description": "Cap the time span of one task read. Use 1m through 720h. The default is 168h."
                   }
                 }
@@ -628,7 +628,7 @@
                   },
                   "query_log_window": {
                     "type": "string",
-                    "pattern": "^[0-9]+(ns|us|ms|s|m|h)$",
+                    "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",
                     "description": "Cap the time span of one query-log read. Use 1m through 168h. The default is 24h."
                   },
                   "query_log_reason": {
@@ -667,12 +667,12 @@
                   },
                   "history_retention": {
                     "type": "string",
-                    "pattern": "^[0-9]+(ns|us|ms|s|m|h)$",
+                    "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",
                     "description": "Set the history retention that the recorder keeps. Use 1h through 720h. The default is 24h. A window that starts before the retention reports retention_limited."
                   },
                   "max_window": {
                     "type": "string",
-                    "pattern": "^[0-9]+(ns|us|ms|s|m|h)$",
+                    "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",
                     "description": "Cap the time span of one history or logbook read. Use 1m through 720h. The default is 24h."
                   },
                   "logbook_limit": {
@@ -791,7 +791,7 @@
                   },
                   "timeout": {
                     "type": "string",
-                    "pattern": "^[0-9]+(ns|us|ms|s|m|h)$",
+                    "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",
                     "description": "Server timeout of the search. Use 100ms through 10s. The default is 1s."
                   },
                   "terminate_after": {
@@ -802,7 +802,7 @@
                   },
                   "max_window": {
                     "type": "string",
-                    "pattern": "^[0-9]+(ns|us|ms|s|m|h)$",
+                    "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",
                     "description": "Cap the time span of one search. Use 1m through 168h. The default is 24h."
                   }
                 }
@@ -834,7 +834,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
-                  "stale_after": { "type": "string", "pattern": "^[0-9]+(ns|us|ms|s|m|h)$", "description": "Set the collector-date threshold. Use 1m through 720h. The default is 24h. A stale sample gives a warning and removes the healthy state." },
+                  "stale_after": { "type": "string", "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$", "description": "Set the collector-date threshold. Use 1m through 720h. The default is 24h. A stale sample gives a warning and removes the healthy state." },
                   "disks": {
                     "type": "array",
                     "minItems": 1,
@@ -894,7 +894,7 @@
                   },
                   "max_window": {
                     "type": "string",
-                    "pattern": "^[0-9]+(ns|us|ms|s|m|h)$",
+                    "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",
                     "description": "Cap the time span of one annotations read. Use 1m through 720h. The default is 168h. A clamped window reports truncated."
                   }
                 }
@@ -921,7 +921,7 @@
                   },
                   "retention": {
                     "type": "string",
-                    "pattern": "^[0-9]+(ns|us|ms|s|m|h)$",
+                    "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",
                     "description": "The retention span that the operator states for the server. A window that starts before this span reports retention_limited. A missing value marks every read retention_limited."
                   }
                 }

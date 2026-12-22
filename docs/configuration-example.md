@@ -230,8 +230,10 @@ protects the page, use source `auth` with `scheme: basic` or
 `scheme: header`; the adapter does not log in to Uptime Kuma.
 
 On Unix, store the configuration file in a directory that is not in the
-repository. Set its mode to `0600`. On Windows, set a user-only ACL. The
-binary does not examine the ACL of the configuration file.
+repository. Set its mode to `0600`. On Windows, the `--init` command sets a
+protected access control list with one allow entry for the current user. For a
+file that you write yourself, set the same list. The binary does not examine
+the ACL of the configuration file.
 
 ## Source request rate
 
