@@ -98,7 +98,7 @@
         "properties": {
           "kind": {
             "type": "string",
-            "enum": ["gatus", "docker", "loki", "healthchecks", "beszel", "ntfy", "prometheus", "alertmanager", "metrics"]
+            "enum": ["gatus", "docker", "loki", "healthchecks", "beszel", "ntfy", "prometheus", "alertmanager", "metrics", "kubernetes"]
           },
           "base_url": {
             "type": "string",
@@ -485,6 +485,31 @@
                     "maxItems": 16,
                     "uniqueItems": true,
                     "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,199}$" }
+                  }
+                }
+              },
+              "kubernetes": {
+                "type": "object",
+                "required": ["source", "namespaces"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "namespaces": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 16,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "maxLength": 63, "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" },
+                    "description": "Allowlist of namespaces. The adapter reads one pod list and one event list for each namespace and never a cluster-wide list."
+                  },
+                  "label_selector": { "type": "string", "maxLength": 256 },
+                  "page_limit": { "type": "integer", "minimum": 1, "maximum": 500 },
+                  "restart_warning": { "type": "integer", "minimum": 1, "maximum": 1000 },
+                  "include_message": { "type": "boolean" },
+                  "event_retention": {
+                    "type": "string",
+                    "pattern": "^[0-9]+(ns|us|ms|s|m|h)$",
+                    "description": "Configured event history bound, from 1h to 168h. A window that starts before this bound is retention_limited."
                   }
                 }
               }

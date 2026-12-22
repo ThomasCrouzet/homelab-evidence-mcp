@@ -83,6 +83,14 @@ Verification levels:
   release tag, licence Apache License 2.0.
   Level: documented-replay. Covers `# UNIT`, the `_total` and `_created`
   suffix, and the `# EOF` marker.
+- `kubernetes/pods-v1.36.8.json`: Kubernetes v1.36.8 core v1 PodList.
+  Level: documented-replay. Covers running, pending, failed, restarting, and
+  terminating pods. The deleted pod `media-worker-2` is absent from this list,
+  because a list cannot show a deleted object.
+- `kubernetes/events-v1.36.8.json`: Kubernetes v1.36.8 core v1 EventList.
+  Level: documented-replay. Covers Normal and Warning events, a series count,
+  and a `Killing` event for the deleted pod `media-worker-2` that is absent from
+  the pod list.
 
 ## Upstream references
 
@@ -102,6 +110,8 @@ Verification levels:
   <https://prometheus.io/docs/instrumenting/exposition_formats/>
 - OpenMetrics 1.0.0: <https://github.com/prometheus/OpenMetrics/tree/v1.0.0> and
   <https://raw.githubusercontent.com/prometheus/OpenMetrics/v1.0.0/tests/testdata/parsers/counter_unit/metrics.txt>
+- Kubernetes: <https://github.com/kubernetes/kubernetes/releases/tag/v1.36.8>
+  and the core v1 PodList and EventList API documents
 
 ## Review
 

@@ -19,7 +19,7 @@
 
 For homelab operators investigating an incident, this Go binary collects
 evidence from Gatus, Docker Engine, Loki, Healthchecks, Beszel, ntfy,
-Prometheus, Alertmanager, and metrics endpoints.
+Prometheus, Alertmanager, metrics endpoints, and Kubernetes clusters.
 A configured `service_id` connects each service's identities across sources.
 The MCP client receives one redacted timeline with timestamps, source states,
 and collection limits.
@@ -60,6 +60,7 @@ All routes below use `GET`.
 | Prometheus | `/api/v1/query` and others | Metric samples, alerts |
 | Alertmanager | `/api/v2/alerts` and `/api/v2/silences` | Alert and silence |
 | Metrics | `/metrics` | Numeric samples |
+| Kubernetes | `/api/v1/namespaces/{ns}/pods` | Pod state, events |
 
 Gatus selects the latest status by the greatest valid timestamp. An undated
 record or a record without a success field makes the snapshot coverage
@@ -74,6 +75,8 @@ Loki selectors, ntfy topics, and PromQL expressions come from configuration,
 not tool arguments.
 Prometheus also reads `/api/v1/query_range`, `/api/v1/rules`, and
 `/api/v1/alerts`.
+Kubernetes reads pods and core v1 events for each allowlisted namespace and
+never sends a cluster-wide list. It reads no secret, log, or exec route.
 See [tested API contracts](docs/api-compatibility.md) for formats and limits.
 
 ### Evidence model

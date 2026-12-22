@@ -100,6 +100,16 @@ release that the live check used.
   Access path: `GET /metrics` on one fixed URL for each source, with an optional
   token
   Gap: no live exporter check and no token-scope check
+- **Kubernetes**:
+  Compatibility: unverified
+  Upstream version: Kubernetes v1.36.8 (core v1)
+  Evidence: documented replay of the pod and event lists under
+  `internal/adapters/upstream/testdata/kubernetes/`, with synthetic coverage of
+  an absent deleted pod, a series count, and hostile text
+  Access path: `GET /api/v1/namespaces/{namespace}/pods` and
+  `GET /api/v1/namespaces/{namespace}/events` for each allowlisted namespace
+  Gap: no live RBAC scope check. A deleted pod is absent from a list and the
+  corpus does not prove its deletion
 
 ## Read-only scopes
 
@@ -124,6 +134,10 @@ the upstream scope:
 - Alertmanager: use a basic authentication user. Alertmanager has no roles, so
   this user can also create a silence. The narrowest scope is a proxy rule that
   permits `GET` on the three routes of the adapter.
+- Kubernetes: use a ServiceAccount with a Role and RoleBinding in each
+  allowlisted namespace. Grant `list` on `pods` and `events` only. Do not grant
+  `pods/log`, `pods/exec`, `secrets`, or a cluster-wide list. See the Role and
+  RoleBinding example in [api-compatibility.md](api-compatibility.md).
 
 The server does not refresh, rotate, or create credentials. Provision and rotate
 them outside the server. A restart reads the new value from `token_env` or

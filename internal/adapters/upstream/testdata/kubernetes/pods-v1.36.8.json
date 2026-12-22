@@ -1,0 +1,172 @@
+{
+  "kind": "PodList",
+  "apiVersion": "v1",
+  "metadata": {
+    "resourceVersion": "48120"
+  },
+  "items": [
+    {
+      "metadata": {
+        "name": "media-api-6f8c-abc12",
+        "namespace": "media",
+        "uid": "7e0c1a52-4a70-4b1e-9a51-1f5d2c7b1001",
+        "creationTimestamp": "2026-12-21T09:00:00Z",
+        "labels": {
+          "app": "media",
+          "tier": "frontend"
+        },
+        "annotations": {
+          "owner.example.internal/team": "platform"
+        }
+      },
+      "status": {
+        "phase": "Running",
+        "conditions": [
+          { "type": "Ready", "status": "True" }
+        ],
+        "containerStatuses": [
+          {
+            "name": "api",
+            "ready": true,
+            "restartCount": 0,
+            "state": {
+              "running": { "startedAt": "2026-12-21T09:00:05Z" }
+            },
+            "lastState": {}
+          }
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "name": "media-cache-0",
+        "namespace": "media",
+        "uid": "7e0c1a52-4a70-4b1e-9a51-1f5d2c7b1002",
+        "creationTimestamp": "2026-12-22T11:55:00Z",
+        "labels": {
+          "app": "media",
+          "tier": "cache"
+        },
+        "annotations": {
+          "owner.example.internal/team": "platform"
+        }
+      },
+      "status": {
+        "phase": "Pending",
+        "conditions": [
+          { "type": "Ready", "status": "False" }
+        ],
+        "containerStatuses": [
+          {
+            "name": "cache",
+            "ready": false,
+            "restartCount": 0,
+            "state": {
+              "waiting": { "reason": "ContainerCreating" }
+            },
+            "lastState": {}
+          }
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "name": "media-worker-0",
+        "namespace": "media",
+        "uid": "7e0c1a52-4a70-4b1e-9a51-1f5d2c7b1003",
+        "creationTimestamp": "2026-12-22T10:30:00Z",
+        "labels": {
+          "app": "media",
+          "tier": "worker"
+        },
+        "annotations": {
+          "owner.example.internal/team": "platform"
+        }
+      },
+      "status": {
+        "phase": "Failed",
+        "conditions": [
+          { "type": "Ready", "status": "False" }
+        ],
+        "containerStatuses": [
+          {
+            "name": "worker",
+            "ready": false,
+            "restartCount": 0,
+            "state": {
+              "terminated": { "reason": "Error", "exitCode": 1 }
+            },
+            "lastState": {}
+          }
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "name": "media-worker-1",
+        "namespace": "media",
+        "uid": "7e0c1a52-4a70-4b1e-9a51-1f5d2c7b1004",
+        "creationTimestamp": "2026-12-22T10:00:00Z",
+        "labels": {
+          "app": "media",
+          "tier": "worker"
+        },
+        "annotations": {
+          "owner.example.internal/team": "platform"
+        }
+      },
+      "status": {
+        "phase": "Running",
+        "conditions": [
+          { "type": "Ready", "status": "True" }
+        ],
+        "containerStatuses": [
+          {
+            "name": "worker",
+            "ready": true,
+            "restartCount": 2,
+            "state": {
+              "running": { "startedAt": "2026-12-22T11:58:00Z" }
+            },
+            "lastState": {
+              "terminated": { "reason": "OOMKilled", "exitCode": 137 }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "name": "media-api-old-5d7b-def34",
+        "namespace": "media",
+        "uid": "7e0c1a52-4a70-4b1e-9a51-1f5d2c7b1005",
+        "creationTimestamp": "2026-12-20T08:00:00Z",
+        "deletionTimestamp": "2026-12-22T11:59:30Z",
+        "labels": {
+          "app": "media",
+          "tier": "frontend"
+        },
+        "annotations": {
+          "owner.example.internal/team": "platform"
+        }
+      },
+      "status": {
+        "phase": "Running",
+        "conditions": [
+          { "type": "Ready", "status": "True" }
+        ],
+        "containerStatuses": [
+          {
+            "name": "api",
+            "ready": true,
+            "restartCount": 0,
+            "state": {
+              "running": { "startedAt": "2026-12-20T08:00:05Z" }
+            },
+            "lastState": {}
+          }
+        ]
+      }
+    }
+  ]
+}

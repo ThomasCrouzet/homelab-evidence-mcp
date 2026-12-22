@@ -148,6 +148,16 @@ sources:
     #   scheme: bearer
     #   token_env: METRICS_TOKEN
 
+  kubernetes:
+    kind: kubernetes
+    base_url: https://kubernetes.example.internal:6443
+    # Use a ServiceAccount with a Role and RoleBinding in each allowlisted
+    # namespace. Grant list on pods and events only. Do not grant secret, log,
+    # or exec access.
+    # auth:
+    #   scheme: bearer
+    #   token_file: /run/secrets/kubernetes_reader_token
+
 # The auth block supports five schemes. Each one maps to one request header:
 #   bearer:        Authorization: Bearer TOKEN
 #   basic:         Authorization: Basic BASE64(USER_NAME:PASSWORD)
@@ -231,6 +241,14 @@ services:
         source: healthchecks
         check_tags: [media]
         # status_filter: down
+      kubernetes:
+        source: kubernetes
+        namespaces: [media]
+        label_selector: app=media
+        page_limit: 200
+        restart_warning: 5
+        include_message: false
+        event_retention: 24h
 
   - id: git-forge
     display_name: Git Forge

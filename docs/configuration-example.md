@@ -8,7 +8,7 @@ This example has this topology:
 
 - The MCP client host runs `homelab-evidence-mcp` as a stdio process.
 - The monitoring host gives access to Gatus, Loki, Healthchecks, Beszel, ntfy,
-  Prometheus, Alertmanager, and the metrics endpoints.
+  Prometheus, Alertmanager, the metrics endpoints, and the Kubernetes API.
 - Each Docker host gives access through a read-limited socket proxy.
 
 ## Pilot services
@@ -70,6 +70,9 @@ sources:
   alertmanager:
     kind: alertmanager
     base_url: https://alertmanager.example.internal
+  kubernetes:
+    kind: kubernetes
+    base_url: https://kubernetes.example.internal:6443
 services:
   - id: media
     display_name: Media
@@ -84,6 +87,14 @@ services:
         source: alertmanager
         alert_filter: ['alertname="ServiceDown"']
         silence_filter: ['alertname="ServiceDown"']
+      kubernetes:
+        source: kubernetes
+        namespaces: [media]
+        label_selector: app=media
+        page_limit: 200
+        restart_warning: 5
+        include_message: false
+        event_retention: 24h
 ```
 
 On Unix, store the configuration file in a directory that is not in the
