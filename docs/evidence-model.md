@@ -11,6 +11,7 @@ Each evidence item has these fields:
   `proxmox_backup`, `opnsense`, `adguard_home`, `home_assistant`, `tailscale`,
   or `unifi`.
   or `uptime_kuma`.
+  or `scrutiny`.
 - `source_id` is the source-specific identity.
 - `kind` is `endpoint_check`, `container_state`, `log_line`, `cron_check`,
   `metric_sample`, `notification`, `alert_state`, `event`, or `resource_state`.
@@ -118,6 +119,9 @@ The sources set `observed_at` as follows:
   window reports only heartbeats inside the window and sets `attributes.change`
   on a state change. When the oldest returned heartbeat is later than the
   window start, the read reports `retention_limited` and `complete: false`.
+- **Scrutiny**: `observed_at` contains the collector date of the sample when
+  the summary holds one. An item without a valid collector date contains the
+  collection time and reports `source_time_known: false`.
 
 When the source response cache supplies a current snapshot, `observed_at`
 keeps its initial time, and `retrieved_at` contains the time of the current

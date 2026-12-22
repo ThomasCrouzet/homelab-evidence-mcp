@@ -131,6 +131,11 @@ sources:
     #   scheme: header
     #   header: X-Proxy-Key
     #   token_env: UPTIME_KUMA_PROXY_KEY
+  scrutiny:
+    kind: scrutiny
+    base_url: http://scrutiny.example.internal:8080
+    # Scrutiny has no authentication. Use a loopback address or an
+    # authenticating read-only proxy.
 services:
   - id: media
     display_name: Media
@@ -178,6 +183,12 @@ services:
         source: uptime-kuma
         slug: public-status
         monitors: [api, "2"]
+      scrutiny:
+        source: scrutiny
+        stale_after: 24h
+        disks:
+          - scrutiny_uuid: "00000000-0000-4000-8000-000000000001"
+            label: pool-a
 ```
 
 The Uptime Kuma public status page is the default read mode. If a reverse proxy

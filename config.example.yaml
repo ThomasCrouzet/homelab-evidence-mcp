@@ -244,6 +244,13 @@ sources:
     #   header: X-Proxy-Key
     #   token_env: UPTIME_KUMA_PROXY_KEY
 
+  scrutiny:
+    kind: scrutiny
+    base_url: http://scrutiny.example.internal:8080
+    # Scrutiny has no authentication. Use a loopback address, or put an
+    # authenticating read-only proxy in front of the server.
+    # Put no write route behind this base_url.
+
 # The auth block supports five schemes. Each one maps to one request header:
 #   bearer:        Authorization: Bearer TOKEN
 #   basic:         Authorization: Basic BASE64(USER_NAME:PASSWORD)
@@ -388,6 +395,13 @@ services:
         source: uptime-kuma
         slug: public-status
         monitors: [api, "2"]
+      scrutiny:
+        source: scrutiny
+        # Collector dates older than this value give a warning.
+        stale_after: 24h
+        disks:
+          - scrutiny_uuid: "00000000-0000-4000-8000-000000000001"
+            label: "pool-a"
 
   - id: git-forge
     display_name: Git Forge

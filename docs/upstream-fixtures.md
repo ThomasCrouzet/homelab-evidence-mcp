@@ -214,6 +214,18 @@ release that the live check used.
   Gap: no live check. The adapter reads no Socket.IO stream, no `/metrics`
   route, no badge, and no write route. The server keeps at most 100
   heartbeats for each monitor and gives no total.
+- **Scrutiny**:
+  Compatibility: unverified
+  Upstream version: Scrutiny v0.11.0
+  Evidence: documented replay of the summary and health fixtures under
+  `internal/adapters/upstream/testdata/scrutiny/`, with synthetic coverage of
+  passed, failed, unknown, stale, missing, archived, override, and future dates
+  Access path: `GET /api/summary` and `GET /api/health` with no authentication
+  Gap: no live check. The server has no authentication, so bind it to loopback
+  or an authenticating read-only proxy. The adapter reads no history route,
+  device detail route, or write route. The summary wrapper has no error object
+  in the handler, and a failed health route holds raw driver text that the
+  adapter never reports.
 
 ## Read-only scopes
 

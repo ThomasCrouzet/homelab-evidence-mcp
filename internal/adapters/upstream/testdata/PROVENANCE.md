@@ -304,9 +304,39 @@ Verification levels:
   `YYYY-MM-DD HH:mm:ss.SSS` in UTC from `R.isoDateTimeMillis(dayjs.utc())` in
   `server/model/monitor.js` and `server/routers/api-router.js`, with
   `server/jobs/clear-old-data.js` for retention. The values are synthetic.
+- `scrutiny/summary-v0.11.0.json`: Scrutiny v0.11.0 `GET /api/summary`
+  response. Level: documented-replay. The wrapper follows
+  `webapp/backend/pkg/web/handler/get_devices_summary.go:22-29`; the map value
+  follows `DeviceSummary` and `SmartSummary` in
+  `webapp/backend/pkg/models/device_summary.go:18-29`. The `device` object
+  follows `models/device.go:17-55` and the status values follow
+  `pkg/constants.go:33-38` and `pkg/constants.go:76`. The route follows
+  `webapp/backend/pkg/web/server.go:49`. The fixture has a passing disk and a
+  failed disk with full device metadata. The values are synthetic.
+- `scrutiny/health-ok-v0.11.0.json`: Scrutiny v0.11.0 `GET /api/health`
+  success body. Level: documented-replay. The body follows
+  `webapp/backend/pkg/web/handler/health_check.go:26-28`; the route follows
+  `webapp/backend/pkg/web/server.go:45`.
+- `scrutiny/health-fail-v0.11.0.json`: Scrutiny v0.11.0 `GET /api/health`
+  failure body. Level: documented-replay. The body follows
+  `webapp/backend/pkg/web/handler/health_check.go:19`, where the `error` field
+  holds raw driver text. The adapter never reports that field.
+- `scrutiny/summary-states-v0.11.0.json`: Scrutiny v0.11.0 summary states.
+  Level: synthetic-contract. Covers status bits 1, 2, 3, unknown bit 4, the
+  passed override bit 8, a stale collector date, a disk without `smart`, a
+  zero collector date with zero measurements, an archived disk, and a future
+  collector date. Field names and types follow the same files.
+- `scrutiny/summary-missing-v0.11.0.json`: Scrutiny v0.11.0 summary with a
+  different disk only. Level: synthetic-contract. Covers a configured disk
+  that the summary does not contain.
 
 ## Upstream references
 
+- Scrutiny: <https://github.com/analogj/scrutiny/releases/tag/v0.11.0> and the
+  route table in `webapp/backend/pkg/web/server.go`, the handlers in
+  `webapp/backend/pkg/web/handler/`, the models in
+  `webapp/backend/pkg/models/`, and the status constants in
+  `webapp/backend/pkg/constants.go` at that tag
 - Gatus: <https://github.com/TwiN/gatus/releases/tag/v5.38.0>
 - Docker Engine API: <https://github.com/moby/moby/blob/docker-v29.9.3/api/swagger.yaml>
 - Grafana Loki: <https://github.com/grafana/loki/releases/tag/v3.7.9>

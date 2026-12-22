@@ -30,6 +30,7 @@ func builtinKinds() []registry.Kind {
 		unifiKind(),
 		opensearchKind(),
 		uptimeKumaKind(),
+		scrutinyKind(),
 	}
 }
 

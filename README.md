@@ -27,6 +27,8 @@ Proxmox Backup Server, OPNsense, AdGuard Home, Home Assistant, Tailscale, and Op
 @@INTRO@@
 Uptime Kuma.
 A configured `service_id` connects each service's identities across sources.
+@@INTRO@@
+Scrutiny. A configured `service_id` connects each service's identities across sources.
 The MCP client receives one redacted timeline with timestamps, source states,
 and collection limits.
 
@@ -76,6 +78,7 @@ All routes below use `GET`.
 | UniFi Network | `/v1/sites/{siteId}/devices` | Device state, client count |
 | OpenSearch | `/_cluster/health` | Cluster health, fixed search |
 | Uptime Kuma | `/api/status-page/{slug}` and heartbeat | Endpoint checks |
+| Scrutiny | `/api/summary` and `/api/health` | Disk health snapshot |
 
 Gatus selects the latest status by the greatest valid timestamp. An undated
 record or a record without a success field makes the snapshot coverage
@@ -171,6 +174,8 @@ Proxmox VE, Proxmox Backup Server, OPNsense, AdGuard Home, Home Assistant,
 Tailscale, and UniFi Network snapshots.
 @@SNAP@@
 Tailscale, and Uptime Kuma snapshots.
+@@SNAP@@
+Tailscale, and Scrutiny snapshots.
 The AdGuard Home query log is opt-in in the binding and appears as `log_line`
 items in `incident_context`. The kind is not part of `search_logs`.
 `search_logs` accepts optional `text`, `regex`, and `limit` arguments.
