@@ -390,6 +390,7 @@ func TestWindowAfterAForbiddenReplicaSetGet(t *testing.T) {
 		"the list misses the owner":           {[]string{"Deployment/media-web"}, []string{"media-api-6b4d9c2f7"}, 1, 0},
 		"the list misses a second owner":      {[]string{"Deployment/media-api"}, []string{"media-api-6b4d9c2f7", "media-job-5c8f7b9d4"}, 1, 0},
 		"a longer name is not the owner":      {[]string{"Deployment/media-api"}, []string{"media-api-worker-5c8f7b9d4"}, 1, 0},
+		"a cut name does not give the owner":  {[]string{"Deployment/" + strings.Repeat("a", 242)}, []string{strings.Repeat("a", 242) + "-6b4d9c2f7f"}, 1, 0},
 		"the kind of the named object counts": {[]string{"StatefulSet/media-api"}, []string{"media-api-6b4d9c2f7"}, 1, 0},
 	}
 	for name, test := range cases {

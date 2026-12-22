@@ -752,11 +752,19 @@ func (s *eventScope) classify(kind, name string) eventVerdict {
 	return eventOfOtherObject
 }
 
+// objectNameMax is the length limit of a DNS subdomain, which is the name of a
+// ReplicaSet.
+const objectNameMax = 253
+
 // namesOwnerOf reports that the scope holds the Deployment of a ReplicaSet. The
 // Deployment controller names a ReplicaSet with the name of the Deployment, a
-// hyphen, and a hash without a hyphen. A name that the controller had to cut
-// gives no match, so its owner stays unknown.
+// hyphen, and a hash without a hyphen. It cuts the name of the Deployment to
+// keep 253 characters, so the owner of a ReplicaSet with a name of that length
+// stays unknown.
 func (s *eventScope) namesOwnerOf(replicaSet string) bool {
+	if len(replicaSet) >= objectNameMax {
+		return false
+	}
 	cut := strings.LastIndex(replicaSet, "-")
 	return cut > 0 && cut < len(replicaSet)-1 && s.objects[objectKey{"deployment", replicaSet[:cut]}]
 }

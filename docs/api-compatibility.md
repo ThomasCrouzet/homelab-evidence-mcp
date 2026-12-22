@@ -683,18 +683,21 @@ Kubernetes v1.36.8. It has this behavior:
   unverified, because the scope can miss a workload of the service. After HTTP
   403, `workloads` names the owner of a ReplicaSet when it holds
   `Deployment/<name>` and the ReplicaSet is `<name>-<hash>`, which is the name
-  that the Deployment controller gives. A list that misses the Deployment of a
-  selected pod therefore gives `identity_unverified`, not a complete read.
+  that the Deployment controller gives. The controller cuts a long Deployment
+  name, so a ReplicaSet with a name of 253 characters keeps an unknown owner. A
+  list that misses the Deployment of a selected pod therefore gives
+  `identity_unverified`, not a complete read.
 
 <!-- markdownlint-enable MD013 -->
 
 - The optional key `workloads` holds one `Kind/name` value for each workload
   object of the service. It accepts the kinds Deployment, ReplicaSet,
   StatefulSet, DaemonSet, Job, and CronJob. It refuses another kind, for example
-  a Pod, a Service, or a custom kind such as an Argo Rollout. The name is a DNS
-  subdomain of 1 to 253 characters, so it can hold dots. The list must name each
-  workload object that can hold a pod of the service, because the adapter does
-  not list the ReplicaSets of a named Deployment or the Jobs of a named CronJob.
+  a Pod, a Service, or a custom kind such as an Argo Rollout. The kind is case
+  sensitive, and the value holds no space. The name is a DNS subdomain of 1 to
+  253 characters, so it can hold dots. The list must name each workload object
+  that can hold a pod of the service, because the adapter does not list the
+  ReplicaSets of a named Deployment or the Jobs of a named CronJob.
 
 - Each list follows `metadata.continue` with a `limit` from the binding. The
   adapter sends at most 10 pages for one list and 40 list requests for one read.

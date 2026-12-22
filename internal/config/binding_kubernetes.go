@@ -72,9 +72,9 @@ var kubernetesNamespaceRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9
 var kubernetesNameRe = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?([.][a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`)
 
 // kubernetesWorkloadKinds are the kinds that can hold a pod of the service.
-var kubernetesWorkloadKinds = map[string]string{
-	"deployment": "Deployment", "replicaset": "ReplicaSet", "statefulset": "StatefulSet",
-	"daemonset": "DaemonSet", "job": "Job", "cronjob": "CronJob",
+var kubernetesWorkloadKinds = map[string]bool{
+	"Deployment": true, "ReplicaSet": true, "StatefulSet": true,
+	"DaemonSet": true, "Job": true, "CronJob": true,
 }
 
 func validateKubernetesBinding(file any, path string, sources map[string]Source) (Binding, ValidationErrors) {
@@ -141,27 +141,24 @@ func checkKubernetesWorkloads(path string, entries []string) ([]string, Validati
 	seen := map[string]bool{}
 	var out []string
 	for _, entry := range entries {
-		kind, name, found := strings.Cut(strings.TrimSpace(entry), "/")
-		kind, name = strings.TrimSpace(kind), strings.TrimSpace(name)
-		canonical, known := kubernetesWorkloadKinds[strings.ToLower(kind)]
+		kind, name, found := strings.Cut(entry, "/")
 		switch {
 		case !found || name == "":
 			errs = append(errs, ValidationError{path, "must hold a kind and a name as Kind/name"})
 			continue
-		case !known:
+		case !kubernetesWorkloadKinds[kind]:
 			errs = append(errs, ValidationError{path, "must use a workload kind: Deployment, ReplicaSet, StatefulSet, DaemonSet, Job, or CronJob"})
 			continue
 		case len(name) > kubernetesNameMax || !kubernetesNameRe.MatchString(name):
 			errs = append(errs, ValidationError{path, "must hold a DNS subdomain of 1 to 253 characters"})
 			continue
 		}
-		value := canonical + "/" + name
-		if seen[value] {
+		if seen[entry] {
 			errs = append(errs, ValidationError{path, "must be unique"})
 			continue
 		}
-		seen[value] = true
-		out = append(out, value)
+		seen[entry] = true
+		out = append(out, entry)
 	}
 	return out, errs
 }
