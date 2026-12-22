@@ -151,6 +151,8 @@ This file records project changes. Its format uses
   `--doctor`. The diagnostic read of one line reported `truncated` before.
 - Keep the fractional seconds of `last_ping` and `next_ping` for Healthchecks.
   `observed_at` does not change.
+- Keep the fractional seconds of `effective_start` and `effective_end` in
+  `search_logs` and `failed_crons`, and of `retrieved_at` in `service_status`.
 
 ### Security
 

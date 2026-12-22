@@ -317,7 +317,7 @@ func (a *App) toolServiceStatus(ctx context.Context, _ *mcp.CallToolRequest, in 
 			DeliveryComplete:      !selectionTruncated,
 			Truncated:             selectionTruncated || anySourceTruncated(sources),
 			Reason:                coverageReason(configured),
-			RetrievedAt:           time.Now().UTC().Format(time.RFC3339),
+			RetrievedAt:           time.Now().UTC().Format(time.RFC3339Nano),
 			Note:                  "This response is a snapshot. The tool does not get data from Loki or ntfy. The response can contain zero checks in a failure state. This condition does not prove health for sources without configuration.",
 		}
 		out.ByteBudget = a.Cfg.Limits.MaxIncidentBytes
@@ -507,8 +507,8 @@ func (a *App) toolSearchLogs(ctx context.Context, _ *mcp.CallToolRequest, in sea
 		o = outcomes[0]
 		out := SearchLogsOut{
 			ServiceID:        svc.ID,
-			EffectiveStart:   winStart.Format(time.RFC3339),
-			EffectiveEnd:     winEnd.Format(time.RFC3339),
+			EffectiveStart:   winStart.Format(time.RFC3339Nano),
+			EffectiveEnd:     winEnd.Format(time.RFC3339Nano),
 			Items:            items,
 			Source:           o,
 			Complete:         o.Complete,
@@ -609,8 +609,8 @@ func (a *App) toolFailedCrons(ctx context.Context, _ *mcp.CallToolRequest, in fa
 		}
 		timeBasis := failedCronsTimeBasis(items)
 		out := FailedCronsOut{
-			EffectiveStart:   winStart.Format(time.RFC3339),
-			EffectiveEnd:     winEnd.Format(time.RFC3339),
+			EffectiveStart:   winStart.Format(time.RFC3339Nano),
+			EffectiveEnd:     winEnd.Format(time.RFC3339Nano),
 			Items:            items,
 			TimeBasis:        timeBasis,
 			Sources:          sources,
