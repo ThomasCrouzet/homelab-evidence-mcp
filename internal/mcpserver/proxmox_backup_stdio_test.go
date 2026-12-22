@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
@@ -136,6 +137,8 @@ services:
 
 	binary := stdioTestBinary(t, ctx)
 	command := exec.CommandContext(ctx, binary, "--config", configPath)
+	var serverLog bytes.Buffer
+	command.Stderr = &serverLog
 	client := mcp.NewClient(&mcp.Implementation{Name: "proxmox-backup-fixture", Version: "1"}, nil)
 	session, err := client.Connect(ctx, &mcp.CommandTransport{Command: command, TerminateDuration: stdioShutdownTimeout}, nil)
 	if err != nil {
@@ -279,6 +282,16 @@ services:
 	executableE2EAssertContains(t, failedRaw, "HTTP 500")
 	failUsage.Store(false)
 
+	// The server log ends with the process, so close the session first.
+	_ = session.Close()
+	if serverLog.Len() == 0 {
+		t.Fatal("the server wrote no log, so the log check proves nothing")
+	}
+	for _, secret := range []string{leakToken, tokenID} {
+		if strings.Contains(serverLog.String(), secret) {
+			t.Fatal("the server log discloses the token")
+		}
+	}
 	for _, raw := range [][]byte{statusRaw, incidentRaw, cronsRaw, serviceRaw, emptyRaw, smallRaw} {
 		for _, secret := range []string{leakToken, tokenID, "store-a", "private comment", "UPID:node-a", "reader@pbs"} {
 			if strings.Contains(string(raw), secret) {
