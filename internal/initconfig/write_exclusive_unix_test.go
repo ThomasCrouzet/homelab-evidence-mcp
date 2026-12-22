@@ -75,7 +75,7 @@ func TestWriteExclusiveFallsBackWithoutHardLinks(t *testing.T) {
 	unsupported := func(old, new string) error {
 		return &os.LinkError{Op: "link", Old: old, New: new, Err: syscall.EPERM}
 	}
-	if err := writeExclusiveWith(template, path, unsupported); err != nil {
+	if err := writeExclusiveWith(template, path, unsupported, os.Remove); err != nil {
 		t.Fatalf("fallback write: %v", err)
 	}
 	info, err := os.Lstat(path)
@@ -92,6 +92,34 @@ func TestWriteExclusiveFallsBackWithoutHardLinks(t *testing.T) {
 	}
 	if err := Write(template, path, false); !errors.Is(err, ErrExists) {
 		t.Fatalf("second write: error=%v, want ErrExists", err)
+	}
+}
+
+// TestWriteExclusiveKeepsTheFileWhenTheTemporaryFileStays proves that a
+// successful publish is a success even when the temporary file cannot be
+// removed. The output file is complete, so an error would send the operator to
+// `--force` for a file that needs no repair.
+func TestWriteExclusiveKeepsTheFileWhenTheTemporaryFileStays(t *testing.T) {
+	template, ok := Lookup("containers")
+	if !ok {
+		t.Fatal("containers template is absent")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	removeFails := func(string) error { return syscall.EACCES }
+	if err := writeExclusiveWith(template, path, os.Link, removeFails); err != nil {
+		t.Fatalf("the publish reported an error although the file is complete: %v", err)
+	}
+	content, err := os.ReadFile(path)
+	if err != nil || string(content) != template.Content {
+		t.Fatalf("output content is wrong: %v", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("expected the output and one leftover temporary file, got %v", entries)
 	}
 }
 

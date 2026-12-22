@@ -226,15 +226,17 @@ func publishExclusive(temp, path string, link func(old, new string) error) error
 
 // writeExclusive is writeExclusiveWith with the operating system link call.
 func writeExclusive(t Template, path string) error {
-	return writeExclusiveWith(t, path, os.Link)
+	return writeExclusiveWith(t, path, os.Link, os.Remove)
 }
 
 // writeExclusiveWith creates a new file and never replaces an existing path.
 // It writes a temporary file with mode 0600 in the same directory, syncs it,
 // and publishes it with a hard link, which fails if the target exists. An
 // interrupted write therefore leaves no partial file at the output path. A
-// file system without hard links gets the exclusive create instead.
-func writeExclusiveWith(t Template, path string, link func(old, new string) error) error {
+// file system without hard links gets the exclusive create instead. When the
+// publish succeeds, a temporary file that the removal cannot delete stays
+// behind and the write still reports success.
+func writeExclusiveWith(t Template, path string, link func(old, new string) error, remove func(string) error) error {
 	dir := filepath.Dir(path)
 	f, err := os.CreateTemp(dir, tempPattern)
 	if err != nil {
@@ -271,16 +273,18 @@ func writeExclusiveWith(t Template, path string, link func(old, new string) erro
 		if !hardLinkUnsupported(err) {
 			return fmt.Errorf("publish output file: %s", pathErrorText(err))
 		}
-		if removeErr := os.Remove(temp); removeErr != nil {
+		if removeErr := remove(temp); removeErr != nil {
 			return fmt.Errorf("remove temporary output file: %s", pathErrorText(removeErr))
 		}
 		cleanup = false
 		return writeExclusiveCreate(t, path)
 	}
 	cleanup = false
-	if err := os.Remove(temp); err != nil {
-		return fmt.Errorf("remove temporary output file: %s", pathErrorText(err))
-	}
+	// The output file is complete. A temporary file that stays has mode 0600,
+	// so it cannot weaken the output. A failure to remove it does not fail the
+	// write, because an error would send the operator to --force for a file
+	// that needs no repair.
+	_ = remove(temp)
 	return nil
 }
 
