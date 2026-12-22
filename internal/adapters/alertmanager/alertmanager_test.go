@@ -493,6 +493,120 @@ func TestStatusBodyStaysOutOfTheSourceCache(t *testing.T) {
 	}
 }
 
+// overlapAlerts carries one alert for each overlap case of issue #261. The
+// window of the test is 08:00 to 10:00 of the read day.
+var overlapAlerts = `[
+  {"labels":{"alertname":"OpenBefore"},"startsAt":"2026-12-22T06:00:00Z","endsAt":"0001-01-01T00:00:00Z","fingerprint":"0a00000000000001"},
+  {"labels":{"alertname":"EndsInside"},"startsAt":"2026-12-22T06:00:00Z","endsAt":"2026-12-22T09:00:00Z","fingerprint":"0a00000000000002"},
+  {"labels":{"alertname":"EndsAfter"},"startsAt":"2026-12-22T06:00:00Z","endsAt":"2026-12-22T14:00:00Z","fingerprint":"0a00000000000003"},
+  {"labels":{"alertname":"EndedBefore"},"startsAt":"2026-12-22T04:00:00Z","endsAt":"2026-12-22T06:00:00Z","fingerprint":"0a00000000000004"},
+  {"labels":{"alertname":"StartsAtTheEnd"},"startsAt":"2026-12-22T10:00:00Z","endsAt":"0001-01-01T00:00:00Z","fingerprint":"0a00000000000005"},
+  {"labels":{"alertname":"StartsAfter"},"startsAt":"2026-12-22T11:00:00Z","endsAt":"0001-01-01T00:00:00Z","fingerprint":"0a00000000000006"},
+  {"labels":{"alertname":"NoStart"},"fingerprint":"0a00000000000007"}
+]`
+
+// overlapSilences carries one silence for each overlap case of issue #261.
+var overlapSilences = `[
+  {"id":"11111111-1111-4111-8111-111111111111","status":{"state":"active"},"startsAt":"2026-12-22T07:00:00Z","endsAt":"2026-12-22T09:00:00Z",
+   "matchers":[{"name":"alertname","value":"SilenceOverlaps","isRegex":false,"isEqual":true}]},
+  {"id":"22222222-2222-4222-8222-222222222222","status":{"state":"pending"},"startsAt":"2026-12-22T06:00:00Z","endsAt":"2026-12-22T11:00:00Z",
+   "matchers":[{"name":"alertname","value":"SilenceSpans","isRegex":false,"isEqual":true}]},
+  {"id":"33333333-3333-4333-8333-333333333333","status":{"state":"expired"},"startsAt":"2026-12-22T04:00:00Z","endsAt":"2026-12-22T07:00:00Z",
+   "matchers":[{"name":"alertname","value":"SilenceEndedBefore","isRegex":false,"isEqual":true}]}
+]`
+
+// TestWindowKeepsRecordsThatOverlapTheWindow covers issue #261 for the
+// Alertmanager kind: a record enters the window when its active interval
+// overlaps it, and a record that starts before the window says so.
+func TestWindowKeepsRecordsThatOverlapTheWindow(t *testing.T) {
+	cli := setup(t, routes(statusBody, overlapAlerts, overlapSilences))
+	start := time.Date(2026, 12, 22, 8, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	res, err := cli.Window(context.Background(), "svc", Filters{}, start, end, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.UnknownTime != 1 {
+		t.Fatalf("unknown_time_records = %d, want the record without startsAt", res.UnknownTime)
+	}
+	kept := map[string]evidence.Item{}
+	for _, item := range res.Items {
+		name, _ := item.Attributes["alertname"].(string)
+		kept[name] = item
+	}
+	for name, before := range map[string]bool{
+		"OpenBefore": true, "EndsInside": true, "EndsAfter": true,
+		"StartsAtTheEnd": false, "SilenceOverlaps": true, "SilenceSpans": true,
+	} {
+		item, ok := kept[name]
+		if !ok {
+			t.Fatalf("%s is not in the window read: %+v", name, kept)
+		}
+		flag, present := item.Attributes["started_before_window"]
+		if before && (!present || flag != true) {
+			t.Fatalf("%s must carry started_before_window: true: %+v", name, item.Attributes)
+		}
+		if !before && present {
+			t.Fatalf("%s starts inside the window and must not carry the key: %+v", name, item.Attributes)
+		}
+	}
+	for _, name := range []string{"EndedBefore", "StartsAfter", "SilenceEndedBefore", "NoStart"} {
+		if _, ok := kept[name]; ok {
+			t.Fatalf("%s must stay out of the window read", name)
+		}
+	}
+	if len(res.Items) != 6 {
+		t.Fatalf("items = %d, want 6 records that overlap the window", len(res.Items))
+	}
+	// The snapshot read keeps every record and marks none of them.
+	snapshot, err := cli.Snapshot(context.Background(), "svc", Filters{}, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range snapshot.Items {
+		if _, present := item.Attributes["started_before_window"]; present {
+			t.Fatalf("a snapshot item carries started_before_window: %+v", item.Attributes)
+		}
+	}
+}
+
+// TestExpiredSilencesDoNotDisplaceActiveAlerts covers issue #266: the item
+// limit selects active alerts before silences, so recent expired silences
+// cannot hide an older alert that still fires.
+func TestExpiredSilencesDoNotDisplaceActiveAlerts(t *testing.T) {
+	alerts := `[{"labels":{"alertname":"StillFiring"},"startsAt":"2026-12-22T06:00:00Z",` +
+		`"endsAt":"0001-01-01T00:00:00Z","fingerprint":"0b00000000000001"}]`
+	expired := func(index int, id string) string {
+		return fmt.Sprintf(`{"id":%q,"status":{"state":"expired"},"startsAt":"2026-12-22T0%d:00:00Z",`+
+			`"endsAt":"2026-12-22T0%d:30:00Z","matchers":[{"name":"alertname","value":"Expired%d"}]}`,
+			id, index+1, index+1, index+1)
+	}
+	silences := `[` +
+		`{"id":"44444444-4444-4444-8444-444444444444","status":{"state":"active"},"startsAt":"2026-12-22T10:30:00Z",` +
+		`"endsAt":"2026-12-22T14:00:00Z","matchers":[{"name":"alertname","value":"Silenced"}]},` +
+		expired(7, "55555555-5555-4555-8555-555555555551") + `,` +
+		expired(8, "55555555-5555-4555-8555-555555555552") + `,` +
+		expired(9, "55555555-5555-4555-8555-555555555553") + `]`
+	cli := setup(t, routes(statusBody, alerts, silences))
+	res, err := cli.Snapshot(context.Background(), "svc", Filters{}, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Truncated {
+		t.Fatal("a cut at the item limit must stay visible as truncated")
+	}
+	if len(res.Items) != 2 {
+		t.Fatalf("items = %d, want the active alert and the active silence", len(res.Items))
+	}
+	if res.Items[0].Attributes["alertname"] != "StillFiring" || res.Items[1].Attributes["alertname"] != "Silenced" {
+		t.Fatalf("selection = %v, %v, want the active alert then the active silence in timeline order",
+			res.Items[0].Attributes["alertname"], res.Items[1].Attributes["alertname"])
+	}
+	if !res.Items[0].ObservedAt.Before(res.Items[1].ObservedAt) {
+		t.Fatal("the timeline must stay oldest first")
+	}
+}
+
 // TestUnusableTimeStaysEncodable detects a source time that JSON cannot hold.
 // One such item makes the complete tool response unencodable.
 func TestUnusableTimeStaysEncodable(t *testing.T) {

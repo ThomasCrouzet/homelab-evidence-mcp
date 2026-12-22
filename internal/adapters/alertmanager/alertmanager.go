@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -99,29 +100,41 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, filters Filters
 	return c.collect(ctx, serviceID, filters, nil, max)
 }
 
-// Window reads the alerts and the silences whose source time falls in the
+// readWindow is the time range of one incident read.
+type readWindow struct {
+	start time.Time
+	end   time.Time
+}
+
+// overlaps reports whether the interval that starts at first and ends at last
+// meets the window. A zero last is an open end, so the interval runs past the
+// window.
+func (w readWindow) overlaps(first, last time.Time) bool {
+	if first.After(w.end) {
+		return false
+	}
+	return last.IsZero() || !last.Before(w.start)
+}
+
+// Window reads the alerts and the silences whose active interval overlaps the
 // window. It reads the status route first, so a v1 instance cannot look like an
 // instance with no alert inside the window.
 func (c *Client) Window(ctx context.Context, serviceID string, filters Filters, start, end time.Time, max int) (Result, error) {
 	if err := c.checkStatus(ctx); err != nil {
 		return Result{}, err
 	}
-	start = start.UTC()
-	end = end.UTC()
-	inWindow := func(t time.Time) bool {
-		return !t.Before(start) && !t.After(end)
-	}
-	res, err := c.collect(ctx, serviceID, filters, inWindow, max)
+	window := readWindow{start: start.UTC(), end: end.UTC()}
+	res, err := c.collect(ctx, serviceID, filters, &window, max)
 	for index := range res.Items {
-		res.Items[index].WindowStart = timePtr(start)
-		res.Items[index].WindowEnd = timePtr(end)
+		res.Items[index].WindowStart = timePtr(window.start)
+		res.Items[index].WindowEnd = timePtr(window.end)
 	}
 	return res, err
 }
 
-// collect reads the alerts and the silences. keep selects the records that the
-// read includes; a nil keep keeps every record.
-func (c *Client) collect(ctx context.Context, serviceID string, filters Filters, keep func(time.Time) bool, max int) (Result, error) {
+// collect reads the alerts and the silences. A non-nil window selects the
+// records whose interval overlaps it; a nil window keeps every record.
+func (c *Client) collect(ctx context.Context, serviceID string, filters Filters, window *readWindow, max int) (Result, error) {
 	var result Result
 	alertBody, alertsCollected, err := c.get(ctx, "alerts", filteredPath(alertsPath, filters.Alerts))
 	if err != nil {
@@ -141,8 +154,8 @@ func (c *Client) collect(ctx context.Context, serviceID string, filters Filters,
 	}
 	// A cache hit keeps the collection time of each list. The read time is now.
 	retrievedAt := c.now()
-	items := make([]evidence.Item, 0, len(alertRecords)+len(silenceRecords))
-	order := 0
+	candidates := make([]candidate, 0, len(alertRecords)+len(silenceRecords))
+	index := 0
 	for _, raw := range alertRecords {
 		var record alertRecord
 		if err := json.Unmarshal(raw, &record); err != nil {
@@ -157,16 +170,30 @@ func (c *Client) collect(ctx context.Context, serviceID string, filters Filters,
 		if !known {
 			result.UnknownTime++
 		}
-		if keep != nil && !known {
-			// A record without a source time cannot fall in a window.
-			continue
+		if window != nil {
+			if !known {
+				// A record without a source time cannot overlap a window.
+				continue
+			}
+			// An endsAt after the collection is the resolve timeout, not an
+			// observed end, so the alert interval stays open.
+			last, lastKnown := sourceTime(record.EndsAt)
+			if lastKnown && last.After(retrievedAt) {
+				last = time.Time{}
+			}
+			if !lastKnown {
+				last = time.Time{}
+			}
+			if !window.overlaps(item.ObservedAt, last) {
+				continue
+			}
+			if item.ObservedAt.Before(window.start) {
+				item.Attributes["started_before_window"] = true
+			}
 		}
-		if keep != nil && !keep(item.ObservedAt) {
-			continue
-		}
-		item.Order = order
-		order++
-		items = append(items, item)
+		class := alertClass(item)
+		candidates = append(candidates, candidate{item: item, class: class, index: index})
+		index++
 	}
 	for _, raw := range silenceRecords {
 		var record silenceRecord
@@ -182,20 +209,91 @@ func (c *Client) collect(ctx context.Context, serviceID string, filters Filters,
 		if !known {
 			result.UnknownTime++
 		}
-		if keep != nil && !known {
-			continue
+		if window != nil {
+			if !known {
+				continue
+			}
+			// A silence ends at its endsAt, because the server counts a
+			// silence as expired at that time.
+			last, _ := sourceTime(record.EndsAt)
+			if !window.overlaps(item.ObservedAt, last) {
+				continue
+			}
+			if item.ObservedAt.Before(window.start) {
+				item.Attributes["started_before_window"] = true
+			}
 		}
-		if keep != nil && !keep(item.ObservedAt) {
-			continue
-		}
-		item.Order = order
-		order++
-		items = append(items, item)
+		class := silenceClass(silenceState(record.Status.State))
+		candidates = append(candidates, candidate{item: item, class: class, index: index})
+		index++
 	}
-	kept, trimmed := evidence.KeepNewest(items, c.limit(max))
+	kept, trimmed := selectItems(candidates, c.limit(max))
 	result.Items = kept
 	result.Truncated = trimmed
 	return result, nil
+}
+
+// candidate holds one item of a read with its selection class and its position
+// in the response.
+type candidate struct {
+	item  evidence.Item
+	class int
+	index int
+}
+
+// alertClass orders the alerts of one read. An alert whose endsAt has passed is
+// not firing, so an alert that still fires comes first.
+func alertClass(item evidence.Item) int {
+	if passed, ok := item.Attributes["ends_at_passed"].(bool); ok && passed {
+		return 1
+	}
+	return 0
+}
+
+// silenceClass orders the silences of one read. An active silence comes first,
+// then a pending one, then an expired or unknown one.
+func silenceClass(state string) int {
+	switch state {
+	case "active":
+		return 2
+	case "pending":
+		return 3
+	default:
+		return 4
+	}
+}
+
+// selectItems chooses the items of one read. A lower class wins, then the
+// newest source time, then the response order. The kept items stay in timeline
+// order, oldest first, so the selection does not change that order.
+func selectItems(candidates []candidate, bound int) ([]evidence.Item, bool) {
+	ordered := append([]candidate(nil), candidates...)
+	sort.SliceStable(ordered, func(i, j int) bool {
+		if ordered[i].class != ordered[j].class {
+			return ordered[i].class < ordered[j].class
+		}
+		if !ordered[i].item.ObservedAt.Equal(ordered[j].item.ObservedAt) {
+			return ordered[i].item.ObservedAt.After(ordered[j].item.ObservedAt)
+		}
+		return ordered[i].index < ordered[j].index
+	})
+	trimmed := bound > 0 && len(ordered) > bound
+	if trimmed {
+		ordered = ordered[:bound]
+	}
+	sort.SliceStable(ordered, func(i, j int) bool {
+		if !ordered[i].item.ObservedAt.Equal(ordered[j].item.ObservedAt) {
+			return ordered[i].item.ObservedAt.Before(ordered[j].item.ObservedAt)
+		}
+		return ordered[i].index < ordered[j].index
+	})
+	items := make([]evidence.Item, 0, len(ordered))
+	for position, entry := range ordered {
+		item := entry.item
+		item.Order = position
+		items = append(items, item)
+	}
+	return items, trimmed
 }
 
 // limit gives the record bound of one read.
