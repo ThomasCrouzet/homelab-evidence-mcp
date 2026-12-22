@@ -729,3 +729,78 @@ func TestElasticsearchVersionOutsideTheRangeIsPartial(t *testing.T) {
 		t.Fatalf("a release outside the proven range is not reported: %+v", health)
 	}
 }
+
+// #271 review: the product check refuses a wrong tagline, a missing tagline, a
+// foreign distribution, and a missing version number. No error carries
+// response content.
+func TestProductCheckRefusesEveryWrongMarker(t *testing.T) {
+	const (
+		openSearchRoot = `{"version":{"distribution":"opensearch","number":"3.10.1"},"tagline":"The OpenSearch Project: https://opensearch.org/"}`
+		elasticRoot    = `{"version":{"number":"8.15.0","build_flavor":"default"},"tagline":"You Know, for Search"}`
+	)
+	cases := []struct {
+		name string
+		root string
+		want string
+	}{
+		{"wrong tagline", strings.Replace(elasticRoot, "You Know, for Search", "The OpenSearch Project", 1), "not Elasticsearch"},
+		{"no tagline", `{"version":{"number":"8.15.0"}}`, "not Elasticsearch"},
+		{"foreign distribution", strings.Replace(elasticRoot, `"number":"8.15.0"`, `"number":"8.15.0","distribution":"opensearch"`, 1), "not Elasticsearch"},
+		{"no version number", `{"version":{"build_flavor":"default"},"tagline":"You Know, for Search"}`, "not Elasticsearch"},
+		{"no version object", `{"tagline":"You Know, for Search"}`, "not Elasticsearch"},
+		{"opensearch root under opensearch", openSearchRoot, ""},
+		{"elasticsearch root under elasticsearch", elasticRoot, ""},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			product := ProductElasticsearch
+			if test.name == "opensearch root under opensearch" {
+				product = ProductOpensearch
+			}
+			server := &testServer{root: test.root, bodies: map[string]string{
+				"/_cluster/health": readFixture(t, "elasticsearch-health-8.15.0.json"),
+			}}
+			_, err := newTestClient(t, server).Snapshot(context.Background(), "logs", product)
+			if test.want == "" {
+				if err != nil {
+					t.Fatalf("the declared product was refused: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("error %v does not name %q", err, test.want)
+			}
+			for _, content := range []string{"You Know", "The OpenSearch Project", "opensearch.org", "distribution", "8.15.0", "3.10.1"} {
+				if strings.Contains(err.Error(), content) {
+					t.Fatalf("the error carries response content %q: %v", content, err)
+				}
+			}
+		})
+	}
+}
+
+// #271 review: the proven range has a fixed lower and upper bound.
+func TestElasticsearchProvenRange(t *testing.T) {
+	cases := []struct {
+		number string
+		want   bool
+	}{
+		{"7.17.0", false},
+		{"8.14.9", false},
+		{"8.15.0", true},
+		{"8.19.0", true},
+		{"9.0.0", true},
+		{"9.6.0", true},
+		{"9.6.5", true},
+		{"9.7.0", false},
+		{"10.0.0", false},
+		{"9", false},
+		{"x.y", false},
+		{"", false},
+	}
+	for _, test := range cases {
+		if got := elasticVersionProven(test.number); got != test.want {
+			t.Fatalf("version %q proven %v, want %v", test.number, got, test.want)
+		}
+	}
+}
