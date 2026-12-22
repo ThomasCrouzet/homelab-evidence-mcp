@@ -60,6 +60,9 @@ func collectUnifiSnapshot(ctx context.Context, host registry.Host, serviceID str
 		result, err = client.Snapshot(ctx, serviceID, unifi.Binding{
 			Site: ref.Site, Devices: ref.Devices, ClientCount: ref.ClientCount,
 		}, max)
+		for index := range result.Items {
+			result.Items[index].Order = index
+		}
 		return result.Items, err
 	})
 	applyUnifiResult(&outcome, result)
