@@ -794,6 +794,29 @@ func TestWindowSplitsHistoryGroupOnBodyLimit(t *testing.T) {
 	}
 }
 
+// After the 401 bound, Snapshot counts the entities that stay unread.
+func TestSnapshotCountsUnreadEntitiesAfterTheBound(t *testing.T) {
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/":
+			_, _ = w.Write([]byte(`{"message":"API running."}`))
+		case "/api/states/sensor.a":
+			_, _ = w.Write([]byte(stateBody("sensor.a", "on")))
+		default:
+			w.WriteHeader(http.StatusUnauthorized)
+		}
+	})
+	result, err := srv.client.Snapshot(context.Background(), "boiler", Binding{
+		Entities: []string{"sensor.a", "sensor.denied1", "sensor.denied2", "sensor.after"},
+	}, 50)
+	if err != nil || len(result.Items) != 3 || !result.Partial {
+		t.Fatalf("items=%d partial=%t err=%v", len(result.Items), result.Partial, err)
+	}
+	if result.Omitted != 1 {
+		t.Fatalf("omitted=%d, want the one entity after the bound", result.Omitted)
+	}
+}
+
 // A probe that fails for another reason than 401 does not mean a revoked token.
 // The items that the read already has stay.
 func TestSnapshotProbeErrorKeepsItems(t *testing.T) {
@@ -884,8 +907,257 @@ func TestWindowBoundKeepsItemsAndCountsOmitted(t *testing.T) {
 	if unauthorized != 2 {
 		t.Fatalf("HTTP 401 answers = %d, want 2", unauthorized)
 	}
-	if result.Omitted != 25 {
-		t.Fatalf("omitted = %d, want the 25 entities after the bound", result.Omitted)
+	// The refused group is a failed route and stays uncounted. The group that
+	// spends the bound and every group after it stay unread, 8 + 8 + 1.
+	if result.Omitted != 17 {
+		t.Fatalf("omitted = %d, want the 17 entities that the bound left unread", result.Omitted)
+	}
+}
+
+// A read without an item and with at least one failed request returns the first
+// error. A read with items keeps them and is partial. The rule holds for the
+// logbook route, the history route and each level of a split.
+func TestWindowWithoutItemsReturnsTheFirstError(t *testing.T) {
+	start := testNow.Add(-time.Hour)
+	type testCase struct {
+		name     string
+		entities []string
+		binding  Binding
+		maxBody  int64
+		handler  func(chunk []string) (status int, body string)
+	}
+	cases := []testCase{
+		{
+			name:     "logbook returns HTTP 500 for each entity",
+			entities: []string{"sensor.l1", "sensor.l2"},
+			binding:  Binding{Logbook: true},
+			handler: func([]string) (int, string) {
+				return http.StatusInternalServerError, ""
+			},
+		},
+		{
+			name:     "history route returns HTTP 401 and the token probe HTTP 200",
+			entities: []string{"sensor.h1", "sensor.h2"},
+			binding:  Binding{History: true, HistoryRetention: 24 * time.Hour, MaxWindow: 24 * time.Hour},
+			handler: func([]string) (int, string) {
+				return http.StatusUnauthorized, ""
+			},
+		},
+		{
+			name:     "one entity above the byte limit",
+			entities: []string{"sensor.big"},
+			binding:  Binding{History: true, HistoryRetention: 24 * time.Hour, MaxWindow: 24 * time.Hour},
+			maxBody:  64,
+			handler: func([]string) (int, string) {
+				return http.StatusOK, `[{"entity_id":"sensor.big","state":"` + strings.Repeat("x", 2048) + `"}]`
+			},
+		},
+		{
+			name:     "split group, first half HTTP 500 and second half empty",
+			entities: []string{"sensor.s1", "sensor.s2"},
+			binding:  Binding{History: true, HistoryRetention: 24 * time.Hour, MaxWindow: 24 * time.Hour},
+			handler: func(chunk []string) (int, string) {
+				if len(chunk) > 1 {
+					return http.StatusOK, `[{"entity_id":"` + chunk[0] + `","state":"` + strings.Repeat("x", 2048) + `"}]`
+				}
+				if chunk[0] == "sensor.s1" {
+					return http.StatusInternalServerError, ""
+				}
+				return http.StatusOK, `[]`
+			},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			handler := func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/" {
+					_, _ = w.Write([]byte(`{"message":"API running."}`))
+					return
+				}
+				chunk := []string{"none"}
+				if strings.HasPrefix(r.URL.Path, "/api/history/period/") {
+					chunk = strings.Split(r.URL.Query().Get("filter_entity_id"), ",")
+				}
+				status, body := c.handler(chunk)
+				w.WriteHeader(status)
+				_, _ = w.Write([]byte(body))
+			}
+			srv := newTestServer(t, handler)
+			if c.maxBody > 0 {
+				srv = newBodyLimitedServer(t, c.maxBody, handler)
+			}
+			result, err := srv.client.Window(context.Background(), "boiler", c.binding, start, testNow, 100)
+			if err == nil {
+				t.Fatalf("a read without an item reported success: items=%d partial=%t", len(result.Items), result.Partial)
+			}
+			if len(result.Items) != 0 {
+				t.Fatalf("a failed read kept %d items", len(result.Items))
+			}
+			if result.Omitted != 0 {
+				t.Fatalf("a failed route counts as a local bound: omitted=%d", result.Omitted)
+			}
+		})
+	}
+}
+
+// The same failures next to one good item keep the item and report a partial
+// read. The good item comes first, so the failure reaches a read with an item.
+func TestWindowFailureNextToOneGoodItemIsPartial(t *testing.T) {
+	start := testNow.Add(-time.Hour)
+	anchor := testNow.Add(-5 * time.Minute)
+	list := func(entity string) string {
+		baseline := anchor.Add(-3 * time.Hour)
+		return `[{"entity_id":"` + entity + `","state":"off","attributes":{},"last_changed":` +
+			jsonString(baseline.Format(time.RFC3339Nano)) + `,"last_updated":` + jsonString(baseline.Format(time.RFC3339Nano)) + `},` +
+			reducedRow("on", anchor) + `]`
+	}
+	t.Run("logbook 500 after one entry", func(t *testing.T) {
+		srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("entity") == "sensor.good" {
+				_, _ = w.Write([]byte(`[{"when":"` + anchor.Format(time.RFC3339Nano) + `","domain":"sensor","entity_id":"sensor.good"}]`))
+				return
+			}
+			w.WriteHeader(http.StatusInternalServerError)
+		})
+		result, err := srv.client.Window(context.Background(), "boiler", Binding{
+			Entities: []string{"sensor.good", "sensor.bad"}, Logbook: true,
+		}, start, testNow, 100)
+		if err != nil || len(result.Items) != 1 || !result.Partial {
+			t.Fatalf("items=%d partial=%t err=%v", len(result.Items), result.Partial, err)
+		}
+		if result.Omitted != 0 {
+			t.Fatalf("omitted=%d, want 0: a failed route is not a local bound", result.Omitted)
+		}
+	})
+
+	t.Run("history 401 on the second group", func(t *testing.T) {
+		entities := make([]string, 0, 9)
+		for index := 0; index < 9; index++ {
+			entities = append(entities, fmt.Sprintf("sensor.h%02d", index))
+		}
+		srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/" {
+				_, _ = w.Write([]byte(`{"message":"API running."}`))
+				return
+			}
+			chunk := strings.Split(r.URL.Query().Get("filter_entity_id"), ",")
+			if chunk[0] != "sensor.h00" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			var lists []string
+			for _, entity := range chunk {
+				lists = append(lists, list(entity))
+			}
+			_, _ = w.Write([]byte(`[` + strings.Join(lists, ",") + `]`))
+		})
+		result, err := srv.client.Window(context.Background(), "boiler", Binding{
+			Entities: entities, History: true, HistoryRetention: 24 * time.Hour, MaxWindow: 24 * time.Hour,
+		}, start, testNow, 100)
+		if err != nil || len(result.Items) != 8 || !result.Partial {
+			t.Fatalf("items=%d partial=%t err=%v", len(result.Items), result.Partial, err)
+		}
+		if result.Omitted != 0 {
+			t.Fatalf("omitted=%d, want 0: a refused route is not a local bound", result.Omitted)
+		}
+	})
+
+	t.Run("byte limit splits and keeps the other entity", func(t *testing.T) {
+		srv := newBodyLimitedServer(t, 512, func(w http.ResponseWriter, r *http.Request) {
+			chunk := strings.Split(r.URL.Query().Get("filter_entity_id"), ",")
+			for _, entity := range chunk {
+				if entity == "sensor.big" {
+					_, _ = w.Write([]byte(`[{"entity_id":"sensor.big","state":"` + strings.Repeat("x", 2048) + `"}]`))
+					return
+				}
+			}
+			var lists []string
+			for _, entity := range chunk {
+				lists = append(lists, list(entity))
+			}
+			_, _ = w.Write([]byte(`[` + strings.Join(lists, ",") + `]`))
+		})
+		result, err := srv.client.Window(context.Background(), "boiler", Binding{
+			Entities: []string{"sensor.small", "sensor.big"}, History: true,
+			HistoryRetention: 24 * time.Hour, MaxWindow: 24 * time.Hour,
+		}, start, testNow, 100)
+		if err != nil || len(result.Items) != 1 || !result.Partial {
+			t.Fatalf("items=%d partial=%t err=%v", len(result.Items), result.Partial, err)
+		}
+		if !result.UnknownCoverage || result.Omitted != 1 {
+			t.Fatalf("unknown coverage=%t omitted=%d", result.UnknownCoverage, result.Omitted)
+		}
+	})
+
+	t.Run("split keeps the error of the first half", func(t *testing.T) {
+		srv := newBodyLimitedServer(t, 512, func(w http.ResponseWriter, r *http.Request) {
+			chunk := strings.Split(r.URL.Query().Get("filter_entity_id"), ",")
+			if len(chunk) > 1 {
+				w.Header().Set("Connection", "close")
+				_, _ = w.Write([]byte(`[{"entity_id":"` + chunk[0] + `","state":"` + strings.Repeat("x", 2048) + `"}]`))
+				return
+			}
+			if chunk[0] == "sensor.f1" {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			_, _ = w.Write([]byte(`[` + list(chunk[0]) + `]`))
+		})
+		result, err := srv.client.Window(context.Background(), "boiler", Binding{
+			Entities: []string{"sensor.f1", "sensor.good"}, History: true,
+			HistoryRetention: 24 * time.Hour, MaxWindow: 24 * time.Hour,
+		}, start, testNow, 100)
+		if err != nil || len(result.Items) != 1 || !result.Partial {
+			t.Fatalf("items=%d partial=%t err=%v reqs=%+v", len(result.Items), result.Partial, err, srv.snapshot(t))
+		}
+		if result.Omitted != 0 {
+			t.Fatalf("omitted=%d, want 0", result.Omitted)
+		}
+	})
+}
+
+// The bound stops both routes, and every entity after it counts as unread.
+func TestWindowStopCountsOmittedForBothRoutes(t *testing.T) {
+	start := testNow.Add(-time.Hour)
+	anchor := testNow.Add(-5 * time.Minute)
+	entities := make([]string, 0, 17)
+	for index := 0; index < 17; index++ {
+		entities = append(entities, fmt.Sprintf("sensor.t%02d", index))
+	}
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/" {
+			_, _ = w.Write([]byte(`{"message":"API running."}`))
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/logbook/") {
+			_, _ = w.Write([]byte(`[]`))
+			return
+		}
+		chunk := strings.Split(r.URL.Query().Get("filter_entity_id"), ",")
+		if chunk[0] != "sensor.t00" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		var lists []string
+		for _, entity := range chunk {
+			baseline := anchor.Add(-3 * time.Hour)
+			lists = append(lists, `[{"entity_id":"`+entity+`","state":"off","attributes":{},"last_changed":`+
+				jsonString(baseline.Format(time.RFC3339Nano))+`,"last_updated":`+jsonString(baseline.Format(time.RFC3339Nano))+`},`+
+				reducedRow("on", anchor)+`]`)
+		}
+		_, _ = w.Write([]byte(`[` + strings.Join(lists, ",") + `]`))
+	})
+	result, err := srv.client.Window(context.Background(), "boiler", Binding{
+		Entities: entities, History: true, HistoryRetention: 24 * time.Hour, MaxWindow: 24 * time.Hour, Logbook: true,
+	}, start, testNow, 100)
+	if err != nil || len(result.Items) != 8 || !result.Partial {
+		t.Fatalf("items=%d partial=%t err=%v", len(result.Items), result.Partial, err)
+	}
+	if got := srv.snapshot(t); len(got) != 4 {
+		t.Fatalf("requests=%d, want three history requests and one probe, and no logbook request", len(got))
+	}
+	if result.Omitted != 9 {
+		t.Fatalf("omitted=%d, want the nine entities that the bound left unread", result.Omitted)
 	}
 }
 

@@ -76,8 +76,9 @@ type Result struct {
 	RetentionLimited bool
 	WindowClamped    bool
 	UnknownCoverage  bool
-	// Omitted counts configured entities that the read did not request because
-	// a local bound stopped it.
+	// Omitted counts configured entities that a local bound left unread: the
+	// HTTP 401 bound, the stop after a failed token probe, the local rate limit
+	// and the byte limit. A failed source route does not increase it.
 	Omitted int
 }
 
@@ -344,8 +345,6 @@ const (
 	authDenied authOutcome = iota
 	// authRevoked means that Home Assistant refuses the token itself.
 	authRevoked
-	// authBoundReached means that the read used its bound of HTTP 401 answers.
-	authBoundReached
 	// authProbeFailed means that the token probe failed for another reason.
 	authProbeFailed
 )
@@ -358,13 +357,6 @@ const (
 // read stops the requests that can answer HTTP 401.
 func (c *Client) classifyAuth(ctx context.Context, auth *readAuth) (authOutcome, error) {
 	auth.unauthorized++
-	if auth.unauthorized > maxUnauthorizedPerRead {
-		auth.stop = true
-		return authBoundReached, &statusError{
-			code:    http.StatusUnauthorized,
-			message: fmt.Sprintf("home_assistant read reached the limit of %d unauthenticated answers", maxUnauthorizedPerRead),
-		}
-	}
 	if !auth.probed {
 		auth.probed = true
 		_, _, err := c.get(ctx, "api status", apiStatusPath)
@@ -404,9 +396,9 @@ func (c *Client) routeAuthFailure(ctx context.Context, auth *readAuth, routeErr 
 	return false, authErr
 }
 
-// deniedItem gives the explicit outcome of an entity that the token cannot
-// read. The read proved the token valid, so the entity is refused and not
-// absent.
+// deniedEntityItem gives the explicit outcome of an entity that the token
+// cannot read. The read proved the token valid, so the entity is refused and
+// not absent.
 func (c *Client) deniedEntityItem(serviceID, entity string, observed time.Time, at time.Time) evidence.Item {
 	entityText, redactions, truncated := c.text(entity, maxEntityRunes)
 	return evidence.Item{
@@ -470,11 +462,6 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 						firstErr = authErr
 					}
 					continue
-				case authBoundReached:
-					if firstErr == nil {
-						firstErr = authErr
-					}
-					continue
 				}
 				result.Items = append(result.Items, c.deniedEntityItem(serviceID, entity, status.collected, c.now()))
 				denied++
@@ -495,6 +482,7 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 				firstErr = err
 			}
 			if errors.Is(err, httpx.ErrRateLimitExceeded) {
+				result.Omitted += len(binding.Entities) - index
 				break
 			}
 			continue
@@ -832,44 +820,72 @@ func (c *Client) logbookItem(serviceID, entity string, row logbookRow, index int
 	}
 }
 
+// markOmitted records every entity of the groups as unread by a local bound.
+func markOmitted(groups [][]string, omitted map[string]bool) {
+	for _, group := range groups {
+		for _, entity := range group {
+			omitted[entity] = true
+		}
+	}
+}
+
 // readHistoryGroup reads one group of entities in one history request. When the
 // byte limit cuts the response, it splits the group and reads each half, so one
 // large entity does not hide the other entities of its group. The split stops at
 // one entity. A group of one entity above the byte limit stays unread, and the
 // read is partial.
-func (c *Client) readHistoryGroup(ctx context.Context, serviceID string, group []string, start, end time.Time, result *Result, auth *readAuth, readEntities map[string]bool) (bool, error) {
+func (c *Client) readHistoryGroup(ctx context.Context, serviceID string, group []string, start, end time.Time, result *Result, auth *readAuth, read map[string]bool, omitted map[string]bool) (bool, error) {
 	if auth.stop {
+		// A local bound stopped the read before this group.
+		for _, entity := range group {
+			omitted[entity] = true
+		}
 		result.Partial = true
 		return false, nil
 	}
 	body, _, err := c.get(ctx, "history", c.historyPath(group, start, end))
 	if err != nil {
 		if errors.Is(err, httpx.ErrBodyTooLarge) && len(group) > 1 {
+			// One entity above the byte limit must not hide the others.
 			middle := len(group) / 2
-			if fatal, splitErr := c.readHistoryGroup(ctx, serviceID, group[:middle], start, end, result, auth, readEntities); fatal {
-				return true, splitErr
+			fatal, firstErr := c.readHistoryGroup(ctx, serviceID, group[:middle], start, end, result, auth, read, omitted)
+			if fatal {
+				return true, firstErr
 			}
-			return c.readHistoryGroup(ctx, serviceID, group[middle:], start, end, result, auth, readEntities)
+			fatal, secondErr := c.readHistoryGroup(ctx, serviceID, group[middle:], start, end, result, auth, read, omitted)
+			if fatal {
+				return true, secondErr
+			}
+			if firstErr == nil {
+				firstErr = secondErr
+			}
+			return false, firstErr
 		}
 		fatal, authErr := c.routeAuthFailure(ctx, auth, err)
 		if fatal {
 			return true, authErr
 		}
+		if auth.stop {
+			// The 401 bound stopped the read before this group.
+			for _, entity := range group {
+				omitted[entity] = true
+			}
+		}
 		result.Partial = true
 		var status *statusError
 		if errors.As(err, &status) && status.code == http.StatusUnauthorized {
 			// A denied route keeps the other results.
-			return false, authErr
+			return false, err
 		}
 		if errors.Is(err, httpx.ErrBodyTooLarge) {
 			// One entity alone is above the byte limit.
 			result.UnknownCoverage = true
-			return false, nil
+			omitted[group[0]] = true
 		}
 		return false, err
 	}
 	for _, entity := range group {
-		readEntities[entity] = true
+		read[entity] = true
 	}
 	rowsByEntity, empty, discarded := decodeHistory(body, group, start, end)
 	result.Discarded += discarded
@@ -927,17 +943,15 @@ func (c *Client) Window(ctx context.Context, serviceID string, binding Binding, 
 	}
 	var firstErr error
 	auth := &readAuth{}
-	// readEntities holds each configured entity that one route could read, so
-	// the read states exactly how many entities stay unread.
-	readEntities := make(map[string]bool, len(binding.Entities))
+	// read and omitted make the collected coverage explicit. An entity in
+	// omitted stays unread because a local bound stopped the request, and not
+	// because the source failed.
+	read := make(map[string]bool, len(binding.Entities))
+	omitted := make(map[string]bool, len(binding.Entities))
 	if binding.History {
 		chunks := historyEntityChunks(binding.Entities)
-		for _, chunk := range chunks {
-			if auth.stop {
-				result.Partial = true
-				break
-			}
-			fatal, err := c.readHistoryGroup(ctx, serviceID, chunk, start, end, &result, auth, readEntities)
+		for index, chunk := range chunks {
+			fatal, err := c.readHistoryGroup(ctx, serviceID, chunk, start, end, &result, auth, read, omitted)
 			if fatal {
 				return Result{}, err
 			}
@@ -947,14 +961,16 @@ func (c *Client) Window(ctx context.Context, serviceID string, binding Binding, 
 				}
 				result.Partial = true
 				if errors.Is(err, httpx.ErrRateLimitExceeded) {
+					markOmitted(chunks[index:], omitted)
 					break
 				}
 			}
 		}
 	}
 	if binding.Logbook {
-		for _, entity := range binding.Entities {
+		for index, entity := range binding.Entities {
 			if auth.stop {
+				markOmitted([][]string{binding.Entities[index:]}, omitted)
 				result.Partial = true
 				break
 			}
@@ -965,26 +981,27 @@ func (c *Client) Window(ctx context.Context, serviceID string, binding Binding, 
 					return Result{}, authErr
 				}
 				result.Partial = true
-				if authErr != nil && firstErr == nil {
-					firstErr = authErr
+				if firstErr == nil {
+					firstErr = err
 				}
 				if errors.Is(err, httpx.ErrRateLimitExceeded) {
+					markOmitted([][]string{binding.Entities[index:]}, omitted)
 					break
 				}
 				continue
 			}
-			readEntities[entity] = true
+			read[entity] = true
 			rows, empty, discarded := decodeLogbook(body)
 			result.Discarded += discarded
 			if empty {
 				result.UnknownCoverage = true
 			}
 			var logItems []evidence.Item
-			for index, row := range rows {
+			for itemIndex, row := range rows {
 				if row.at.Before(start) || row.at.After(end) {
 					continue
 				}
-				logItems = append(logItems, c.logbookItem(serviceID, entity, row, index, c.now()))
+				logItems = append(logItems, c.logbookItem(serviceID, entity, row, itemIndex, c.now()))
 			}
 			if len(logItems) > logbookLimit {
 				kept, _ := evidence.KeepNewest(logItems, logbookLimit)
@@ -994,7 +1011,10 @@ func (c *Client) Window(ctx context.Context, serviceID string, binding Binding, 
 			result.Items = append(result.Items, logItems...)
 		}
 	}
-	result.Omitted = len(binding.Entities) - len(readEntities)
+	for entity := range read {
+		delete(omitted, entity)
+	}
+	result.Omitted = len(omitted)
 	if len(result.Items) == 0 && firstErr != nil {
 		return Result{}, firstErr
 	}
