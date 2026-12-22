@@ -110,6 +110,15 @@ release that the live check used.
   `GET /api/v1/namespaces/{namespace}/events` for each allowlisted namespace
   Gap: no live RBAC scope check. A deleted pod is absent from a list and the
   corpus does not prove its deletion
+- **Proxmox**:
+  Compatibility: unverified
+  Upstream version: Proxmox VE 9.x (API viewer)
+  Evidence: documented replay of the four files under
+  `internal/adapters/upstream/testdata/proxmox/`
+  Access path: `GET /cluster/resources`, `GET /nodes/{node}/status`,
+  `GET /nodes/{node}/storage`, and `GET /nodes/{node}/tasks`
+  Gap: no live node, token ACL, or task retention check. The API document does
+  not state its own exact version string
 
 ## Read-only scopes
 
@@ -138,6 +147,10 @@ the upstream scope:
   allowlisted namespace. Grant `list` on `pods` and `events` only. Do not grant
   `pods/log`, `pods/exec`, `secrets`, or a cluster-wide list. See the Role and
   RoleBinding example in [api-compatibility.md](api-compatibility.md).
+- Proxmox VE: use a `PVEAPIToken` with the `PVEAuditor` role on `/`. The API
+  filters every list by the token ACL and returns no marker for a hidden row.
+  The narrowest scope is a per-path ACL with `Sys.Audit` on `/nodes`, `VM.Audit`
+  on `/vms`, and `Datastore.Audit` on `/storage`.
 
 The server does not refresh, rotate, or create credentials. Provision and rotate
 them outside the server. A restart reads the new value from `token_env` or

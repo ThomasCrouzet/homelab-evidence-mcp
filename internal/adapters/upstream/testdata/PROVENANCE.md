@@ -91,6 +91,19 @@ Verification levels:
   Level: documented-replay. Covers Normal and Warning events, a series count,
   and a `Killing` event for the deleted pod `media-worker-2` that is absent from
   the pod list.
+- `proxmox/cluster-resources-9.x.json`: Proxmox VE 9.x `/cluster/resources`
+  route. Level: documented-replay. Covers an online, an offline, and an unknown
+  node, a running, a stopped, and an unknown guest, an available, a shared, and
+  an unknown storage, and one pool record.
+- `proxmox/node-status-9.x.json`: Proxmox VE 9.x `/nodes/{node}/status` route.
+  Level: documented-replay. Covers the load average array and the uptime. The
+  fixture omits `pveversion`.
+- `proxmox/node-storage-9.x.json`: Proxmox VE 9.x `/nodes/{node}/storage` route.
+  Level: documented-replay. Covers an active local directory storage and an
+  inactive shared NFS storage.
+- `proxmox/task-list-9.x.json`: Proxmox VE 9.x `/nodes/{node}/tasks` route.
+  Level: documented-replay. Covers a finished OK task, a finished failed task
+  with free status text, and a running task without an end time.
 
 ## Upstream references
 
@@ -112,6 +125,8 @@ Verification levels:
   <https://raw.githubusercontent.com/prometheus/OpenMetrics/v1.0.0/tests/testdata/parsers/counter_unit/metrics.txt>
 - Kubernetes: <https://github.com/kubernetes/kubernetes/releases/tag/v1.36.8>
   and the core v1 PodList and EventList API documents
+- Proxmox VE: <https://pve.proxmox.com/wiki/Proxmox_VE_API> and
+  <https://pve.proxmox.com/pve-docs/api-viewer/apidoc.js>
 
 ## Review
 

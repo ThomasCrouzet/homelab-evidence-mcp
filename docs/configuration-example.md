@@ -73,6 +73,13 @@ sources:
   kubernetes:
     kind: kubernetes
     base_url: https://kubernetes.example.internal:6443
+  proxmox:
+    kind: proxmox
+    base_url: https://pve.example.internal:8006
+    auth:
+      scheme: pve_api_token
+      token_id: monitoring@pve!readonly
+      secret_env: PROXMOX_TOKEN_SECRET
 services:
   - id: media
     display_name: Media
@@ -95,6 +102,11 @@ services:
         restart_warning: 5
         include_message: false
         event_retention: 24h
+      proxmox:
+        source: proxmox
+        nodes: [example-a]
+        guests: [101]
+        storages: [local]
 ```
 
 On Unix, store the configuration file in a directory that is not in the

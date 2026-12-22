@@ -158,6 +158,16 @@ sources:
     #   scheme: bearer
     #   token_file: /run/secrets/kubernetes_reader_token
 
+  proxmox:
+    kind: proxmox
+    base_url: https://pve.example.internal:8006
+    # Use a read-only PVEAPIToken with the PVEAuditor role. The API filters
+    # every list by the token ACL and returns no marker for a hidden row.
+    # auth:
+    #   scheme: pve_api_token
+    #   token_id: monitoring@pve!readonly
+    #   secret_env: PROXMOX_TOKEN_SECRET
+
 # The auth block supports five schemes. Each one maps to one request header:
 #   bearer:        Authorization: Bearer TOKEN
 #   basic:         Authorization: Basic BASE64(USER_NAME:PASSWORD)
@@ -278,6 +288,18 @@ services:
       healthchecks:
         source: healthchecks
         check_name: monitoring-heartbeat
+      proxmox:
+        source: proxmox
+        # Name the expected nodes, guests, and storages. A listed object that
+        # the response omits is an explicit missing item, and the read stays
+        # incomplete. Task history has a retention limit.
+        nodes: [example-a]
+        # guests: [101, 102]
+        # storages: [local, coldstore]
+        # max_guests: 100
+        # max_storages: 32
+        # task_limit: 50
+        # task_retention: 168h
 
 # Optional incident scopes. A host names a fixed set of member services.
 hosts:

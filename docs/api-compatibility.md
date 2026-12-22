@@ -524,3 +524,50 @@ subjects:
 
 Use one Role and RoleBinding for each allowlisted namespace. Do not grant
 `pods/log`, `pods/exec`, `secrets`, or a cluster-wide list.
+
+## Proxmox VE
+
+The Proxmox VE adapter has this behavior:
+
+- One binding names one cluster endpoint. The node, guest, and storage
+  allowlists stay in the configuration. The adapter reads only allowlisted
+  objects, or every object of that type when the allowlist is empty.
+- The adapter sends `GET /cluster/resources` for each state read. It sends
+  `GET /nodes/{node}/status` for each configured online node and
+  `GET /nodes/{node}/storage` for each online node with a selected storage.
+  The client rejects a redirect and cannot change the method.
+- The token ACL filters each list on the server. An empty list means that the
+  token sees no object; it never proves that the cluster has no object. Every
+  item carries `attributes.acl_filtered: true`.
+- A configured node, guest, or storage that the list does not hold is an
+  explicit missing item with `attributes.found: false`, severity `unknown`, and
+  `freshness: missing`. The read reports `complete: false` with
+  `unmatched_binding`.
+- A state item maps its state to a closed word: a node is `online`, `offline`,
+  or `unknown`, a guest is `running`, `stopped`, or `unknown`, and a storage is
+  `active`, `inactive`, `disabled`, `available`, or `unknown`. A stopped guest
+  is `info`. An offline node, an inactive storage, and an unknown state have a
+  higher severity. A second route that fails marks the read partial and keeps
+  the other items.
+- Current state is computed at read time. The adapter sets `observed_at` to the
+  collection time of the response and `attributes.source_time_known: false`.
+  The evidence kind is `resource_state`.
+- The adapter sends `GET /nodes/{node}/tasks` for the task window with fixed
+  `since`, `until`, `limit`, and `source=all` query values. A tool argument
+  cannot add a query value. A task maps to `event` with `observed_at` equal to
+  its `starttime`.
+- The task evidence holds the task type text, the state `ok`, `failed`, or
+  `running`, and `attributes.current`. It never holds the UPID, the user, the
+  node free text, or the status message. A task identifier becomes a keyed
+  opaque identifier. The type text is redacted and bounded.
+- A task with no `endtime` is `running`. A finished task with status `OK` is
+  `ok`. Any other status is `failed` with severity `warning`; the adapter does
+  not claim a cause. A record without a usable `starttime` is counted in
+  `unknown_time_records`.
+- The task list has a server retention limit that the API does not publish.
+  The binding sets `task_retention`, and a window that starts before it reports
+  `retention_limited`. Every task window reports `complete: false` with
+  `retention_limited`. Task history is not a backup history.
+- The adapter bounds the nodes of one read, the guests, the storages, the
+  tasks, the task type text, and the total items. Each cut is visible in
+  `omitted` or `truncated`. A null or absent data list is an error.

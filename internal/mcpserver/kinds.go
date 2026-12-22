@@ -21,6 +21,7 @@ func builtinKinds() []registry.Kind {
 		alertmanagerKind(),
 		metricsKind(),
 		kubernetesKind(),
+		proxmoxKind(),
 	}
 }
 

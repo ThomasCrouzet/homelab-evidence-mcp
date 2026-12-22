@@ -1,0 +1,409 @@
+package proxmox
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/evidence"
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/httpx"
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/redaction"
+)
+
+var readTime = time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+
+func fixture(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "upstream", "testdata", "proxmox", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+type testServer struct {
+	mu       sync.Mutex
+	requests []string
+	headers  []string
+}
+
+func setup(t *testing.T, routes map[string]string) (*Client, *testServer) {
+	t.Helper()
+	rec := &testServer{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rec.mu.Lock()
+		rec.requests = append(rec.requests, r.Method+" "+r.URL.RequestURI())
+		rec.headers = append(rec.headers, r.Header.Get("Authorization"))
+		rec.mu.Unlock()
+		body, ok := routes[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(ts.Close)
+	hc := httpx.NewLockedClient(httpx.Options{Timeout: 2 * time.Second, Now: func() time.Time { return readTime }})
+	if err := hc.RegisterDestination("pve", ts.URL); err != nil {
+		t.Fatal(err)
+	}
+	eng, err := redaction.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &Client{
+		HTTP:     hc,
+		DestName: "pve",
+		Headers:  map[string]string{"Authorization": "PVEAPIToken=monitoring@pve!readonly=" + "test" + "secret" + "value"},
+		Redact:   eng,
+		Now:      func() time.Time { return readTime },
+	}, rec
+}
+
+func baseOptions() Options {
+	return Options{
+		Nodes:         []string{"example-a"},
+		Guests:        []int{101, 102},
+		Storages:      []string{"local", "coldstore"},
+		MaxGuests:     20,
+		MaxStorages:   10,
+		TaskLimit:     10,
+		TaskRetention: 8760 * time.Hour,
+	}
+}
+
+func TestSnapshotStates(t *testing.T) {
+	cli, rec := setup(t, map[string]string{
+		"/cluster/resources":       fixture(t, "cluster-resources-9.x.json"),
+		"/nodes/example-a/status":  fixture(t, "node-status-9.x.json"),
+		"/nodes/example-a/storage": fixture(t, "node-storage-9.x.json"),
+	})
+	res, err := cli.Snapshot(context.Background(), "cluster", baseOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Truncated || res.Partial || res.MissingExpected || res.Discarded != 0 {
+		t.Fatalf("unexpected result flags: %+v", res)
+	}
+	if len(res.Items) != 5 {
+		t.Fatalf("want 5 items, got %d: %+v", len(res.Items), res.Items)
+	}
+	byID := map[string]evidence.Item{}
+	for _, item := range res.Items {
+		byID[item.SourceID] = item
+		if item.Kind != evidence.KindResourceState {
+			t.Fatalf("item %s kind %s", item.SourceID, item.Kind)
+		}
+		if item.Source != Kind {
+			t.Fatalf("item %s source %s", item.SourceID, item.Source)
+		}
+		if !item.Untrusted {
+			t.Fatalf("item %s is not untrusted", item.SourceID)
+		}
+		if acl, _ := item.Attributes["acl_filtered"].(bool); !acl {
+			t.Fatalf("item %s misses the acl_filtered attribute", item.SourceID)
+		}
+	}
+	if byID["node/example-a"].Severity != evidence.SeverityInfo {
+		t.Fatalf("online node severity %s", byID["node/example-a"].Severity)
+	}
+	if byID["guest/101"].Severity != evidence.SeverityInfo {
+		t.Fatalf("running guest severity %s", byID["guest/101"].Severity)
+	}
+	if byID["guest/102"].Severity != evidence.SeverityInfo {
+		t.Fatalf("stopped guest must be info, got %s", byID["guest/102"].Severity)
+	}
+	if byID["storage/local"].Severity != evidence.SeverityInfo {
+		t.Fatalf("active storage severity %s", byID["storage/local"].Severity)
+	}
+	if byID["storage/coldstore"].Severity != evidence.SeverityWarning {
+		t.Fatalf("inactive storage severity %s", byID["storage/coldstore"].Severity)
+	}
+	wantHeader := "PVEAPIToken=monitoring@pve!readonly=" + "test" + "secret" + "value"
+	for i, header := range rec.headers {
+		if header != wantHeader {
+			t.Fatalf("request %d sent header %q", i, header)
+		}
+	}
+	for i, request := range rec.requests {
+		if !strings.HasPrefix(request, "GET ") {
+			t.Fatalf("request %d is not a GET: %s", i, request)
+		}
+	}
+	body, _ := json.Marshal(res.Items)
+	for _, forbidden := range []string{"root@pam", "UPID:", "example.invalid", "secretvalue"} {
+		if strings.Contains(string(body), forbidden) {
+			t.Fatalf("evidence shows %q: %s", forbidden, body)
+		}
+	}
+}
+
+func TestSnapshotStatesAcrossCluster(t *testing.T) {
+	cli, _ := setup(t, map[string]string{
+		"/cluster/resources": fixture(t, "cluster-resources-9.x.json"),
+	})
+	res, err := cli.Snapshot(context.Background(), "cluster", Options{
+		MaxGuests: 20, MaxStorages: 10, TaskLimit: 10, TaskRetention: time.Hour,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]evidence.Item{}
+	for _, item := range res.Items {
+		byID[item.SourceID] = item
+	}
+	if _, ok := byID["node/example-b"]; ok {
+		t.Fatalf("an empty node allowlist must not show source node names: %+v", res.Items)
+	}
+	severities := map[string]evidence.Severity{}
+	for _, item := range res.Items {
+		if strings.HasPrefix(item.SourceID, "node_") {
+			severities[item.Summary] = item.Severity
+		}
+	}
+	if severities["proxmox node state offline"] != evidence.SeverityWarning {
+		t.Fatalf("offline node severity map %v", severities)
+	}
+	if severities["proxmox node state unknown"] != evidence.SeverityUnknown {
+		t.Fatalf("unknown node severity map %v", severities)
+	}
+	if severities["proxmox node state online"] != evidence.SeverityInfo {
+		t.Fatalf("online node severity map %v", severities)
+	}
+}
+
+func TestSnapshotMissingExpectedNode(t *testing.T) {
+	cli, _ := setup(t, map[string]string{
+		"/cluster/resources": fixture(t, "cluster-resources-9.x.json"),
+	})
+	opts := baseOptions()
+	opts.Nodes = []string{"example-a", "example-z"}
+	res, err := cli.Snapshot(context.Background(), "cluster", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.MissingExpected {
+		t.Fatal("a missing expected node must set MissingExpected")
+	}
+	found := false
+	for _, item := range res.Items {
+		if item.SourceID == "node/example-z" {
+			found = true
+			if item.Freshness != evidence.FreshnessMissing {
+				t.Fatalf("missing node freshness %s", item.Freshness)
+			}
+			if got, _ := item.Attributes["found"].(bool); got {
+				t.Fatal("missing node reports found=true")
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("no missing item for example-z: %+v", res.Items)
+	}
+}
+
+func TestSnapshotStorageBudget(t *testing.T) {
+	body := `{"data":[{"type":"storage","node":"example-a","storage":"local","status":"available"},{"type":"storage","node":"example-a","storage":"coldstore","status":"available"},{"type":"storage","node":"example-c","storage":"archive","status":"unknown"}]}`
+	cli, _ := setup(t, map[string]string{
+		"/cluster/resources": body,
+	})
+	res, err := cli.Snapshot(context.Background(), "cluster", Options{
+		Storages:    []string{"local", "coldstore", "archive"},
+		MaxGuests:   20,
+		MaxStorages: 1,
+		TaskLimit:   10,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Truncated {
+		t.Fatal("a storage list above the bound must truncate")
+	}
+	if res.Omitted != 2 {
+		t.Fatalf("want 2 omitted storages, got %d", res.Omitted)
+	}
+	if len(res.Items) != 1 {
+		t.Fatalf("want 1 storage item, got %d", len(res.Items))
+	}
+}
+
+func TestSnapshotStorageRouteFailureIsPartial(t *testing.T) {
+	cli, rec := setup(t, map[string]string{
+		"/cluster/resources":      fixture(t, "cluster-resources-9.x.json"),
+		"/nodes/example-a/status": fixture(t, "node-status-9.x.json"),
+	})
+	res, err := cli.Snapshot(context.Background(), "cluster", baseOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Partial {
+		t.Fatal("a failed storage route must mark the result partial")
+	}
+	if res.Truncated {
+		t.Fatal("partial is not a local truncation")
+	}
+	if len(res.Items) == 0 {
+		t.Fatal("a failed storage route dropped the cluster items")
+	}
+	if len(rec.requests) != 3 {
+		t.Fatalf("want 3 requests, got %v", rec.requests)
+	}
+}
+
+func TestSnapshotRejectsNullData(t *testing.T) {
+	cli, _ := setup(t, map[string]string{"/cluster/resources": `{"data":null}`})
+	if _, err := cli.Snapshot(context.Background(), "cluster", baseOptions()); err == nil {
+		t.Fatal("a null data list must be an error")
+	}
+}
+
+func TestSnapshotDiscardsInvalidRecord(t *testing.T) {
+	body := `{"data":[{"type":"node","node":"example-a","status":"online"},{"type":"qemu","vmid":"bad","node":"example-a","status":"running"}]}`
+	cli, _ := setup(t, map[string]string{
+		"/cluster/resources":      body,
+		"/nodes/example-a/status": fixture(t, "node-status-9.x.json"),
+	})
+	res, err := cli.Snapshot(context.Background(), "cluster", Options{
+		Nodes: []string{"example-a"}, MaxGuests: 5, MaxStorages: 5, TaskLimit: 5,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Discarded != 1 {
+		t.Fatalf("want 1 discarded record, got %d", res.Discarded)
+	}
+	if len(res.Items) != 1 || res.Items[0].SourceID != "node/example-a" {
+		t.Fatalf("want the valid node item, got %+v", res.Items)
+	}
+}
+
+func TestTaskWindow(t *testing.T) {
+	cli, rec := setup(t, map[string]string{
+		"/nodes/example-a/tasks": fixture(t, "task-list-9.x.json"),
+	})
+	start := time.Date(2026, 12, 20, 9, 45, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 20, 10, 5, 0, 0, time.UTC)
+	res, err := cli.Tasks(context.Background(), "cluster", baseOptions(), start, end)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Truncated || res.Discarded != 0 {
+		t.Fatalf("unexpected task flags: %+v", res)
+	}
+	if len(res.Items) != 3 {
+		t.Fatalf("want 3 tasks, got %d: %+v", len(res.Items), res.Items)
+	}
+	states := map[string]string{}
+	for _, item := range res.Items {
+		if item.Kind != evidence.KindEvent {
+			t.Fatalf("task %s kind %s", item.SourceID, item.Kind)
+		}
+		if item.Untrusted != true {
+			t.Fatalf("task %s must be marked untrusted", item.SourceID)
+		}
+		state, _ := item.Attributes["state"].(string)
+		states[state] = string(item.Severity)
+		if item.ObservedAt.Location() != time.UTC {
+			t.Fatalf("task %s observed_at zone %s", item.SourceID, item.ObservedAt.Location())
+		}
+	}
+	if states["ok"] != "info" {
+		t.Fatalf("ok task severity %v", states)
+	}
+	if states["failed"] != "warning" {
+		t.Fatalf("failed task severity %v", states)
+	}
+	if states["running"] != "info" {
+		t.Fatalf("running task severity %v", states)
+	}
+	body, _ := json.Marshal(res.Items)
+	for _, forbidden := range []string{"root@pam", "UPID:", "command failed", "exit code"} {
+		if strings.Contains(string(body), forbidden) {
+			t.Fatalf("task evidence shows %q: %s", forbidden, body)
+		}
+	}
+	if len(rec.requests) != 1 || !strings.HasPrefix(rec.requests[0], "GET /nodes/example-a/tasks?") {
+		t.Fatalf("unexpected task requests: %v", rec.requests)
+	}
+	if strings.Contains(rec.requests[0], "user") || strings.Contains(rec.requests[0], "secret") {
+		t.Fatalf("task query has unexpected parameters: %s", rec.requests[0])
+	}
+}
+
+func TestTaskWindowFiltersOutsideRange(t *testing.T) {
+	body := `{"data":[{"upid":"UPID:example-a:1:1:1:vzdump:101:root@pam:","node":"example-a","type":"vzdump","id":"101","status":"OK","starttime":1797760200,"endtime":1797760260},{"upid":"UPID:example-a:2:2:2:vzdump:102:root@pam:","node":"example-a","type":"vzdump","id":"102","status":"OK","starttime":1797765000,"endtime":1797765060}]}`
+	cli, _ := setup(t, map[string]string{"/nodes/example-a/tasks": body})
+	start := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 20, 10, 30, 0, 0, time.UTC)
+	res, err := cli.Tasks(context.Background(), "cluster", baseOptions(), start, end)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 1 {
+		t.Fatalf("want 1 task inside the window, got %d", len(res.Items))
+	}
+}
+
+func TestTaskBudget(t *testing.T) {
+	cli, _ := setup(t, map[string]string{
+		"/nodes/example-a/tasks": fixture(t, "task-list-9.x.json"),
+	})
+	opts := baseOptions()
+	opts.TaskLimit = 2
+	start := time.Date(2026, 12, 20, 9, 45, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 20, 10, 5, 0, 0, time.UTC)
+	res, err := cli.Tasks(context.Background(), "cluster", opts, start, end)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Truncated {
+		t.Fatal("a task list above the bound must truncate")
+	}
+	if res.Omitted != 1 {
+		t.Fatalf("want 1 omitted task, got %d", res.Omitted)
+	}
+	if len(res.Items) != 2 {
+		t.Fatalf("want 2 task items, got %d", len(res.Items))
+	}
+}
+
+func TestTaskRejectsNullData(t *testing.T) {
+	cli, _ := setup(t, map[string]string{"/nodes/example-a/tasks": `{"data":null}`})
+	if _, err := cli.Tasks(context.Background(), "cluster", baseOptions(),
+		time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC), time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)); err == nil {
+		t.Fatal("a null task list must be an error")
+	}
+}
+
+func TestErrorsOmitBody(t *testing.T) {
+	token := "test" + "secret" + "value"
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = fmt.Fprintf(w, `{"data":null,"message":"failed with %s"}`, token)
+	}))
+	t.Cleanup(ts.Close)
+	hc := httpx.NewLockedClient(httpx.Options{Timeout: 2 * time.Second, Now: func() time.Time { return readTime }})
+	if err := hc.RegisterDestination("pve", ts.URL); err != nil {
+		t.Fatal(err)
+	}
+	eng, _ := redaction.New(nil)
+	cli := &Client{HTTP: hc, DestName: "pve", Redact: eng, Now: func() time.Time { return readTime }}
+	_, err := cli.Snapshot(context.Background(), "cluster", baseOptions())
+	if err == nil {
+		t.Fatal("HTTP 500 must be an error")
+	}
+	if strings.Contains(err.Error(), token) {
+		t.Fatalf("error shows the token: %s", err)
+	}
+	if !strings.Contains(err.Error(), "HTTP 500") {
+		t.Fatalf("error does not name the status: %s", err)
+	}
+}
