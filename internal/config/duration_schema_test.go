@@ -58,10 +58,12 @@ func loadDurationPatterns(t *testing.T) map[string]string {
 }
 
 // TestDurationPatternsMatchParser proves that each duration pattern of the
-// JSON Schema accepts exactly the values that time.ParseDuration accepts. The
-// parser is the reference: the schema must not mark a valid configuration as
-// an error. The test reads the pattern from config.schema.json, so an edit of
-// one side alone fails.
+// JSON Schema accepts the values that time.ParseDuration accepts and refuses
+// the others. The parser is the reference: the schema must not mark a valid
+// configuration as an error, and must not accept a value that fails
+// validation. The test reads the pattern from config.schema.json, so an edit
+// of one side alone fails. TestDurationPatternMatchesParserOnShortStrings
+// proves the same rule on every short string of the duration alphabet.
 func TestDurationPatternsMatchParser(t *testing.T) {
 	patterns := loadDurationPatterns(t)
 	tests := []struct {
@@ -99,6 +101,13 @@ func TestDurationPatternsMatchParser(t *testing.T) {
 		{"++1s", false},
 		{"1h30", false},
 		{"10ms garbage", false},
+		{"00", false},
+		{"000", false},
+		{"1s0", false},
+		{"0h0", false},
+		{"0.0s", true},
+		{"0s", true},
+		{"-.5s", true},
 	}
 	for path, raw := range patterns {
 		pattern, err := regexp.Compile(raw)
@@ -114,6 +123,50 @@ func TestDurationPatternsMatchParser(t *testing.T) {
 				t.Errorf("%s value %q: schema=%v parser=%v want=%v pattern=%s",
 					path, tc.value, schemaValid, parserValid, tc.valid, raw)
 			}
+		}
+	}
+}
+
+// TestDurationPatternMatchesParserOnShortStrings proves the rule of
+// TestDurationPatternsMatchParser on every string of one to five characters
+// from the alphabet of a duration. It catches a shape that the table misses,
+// for example a second leading zero.
+func TestDurationPatternMatchesParserOnShortStrings(t *testing.T) {
+	patterns := loadDurationPatterns(t)
+	const alphabet = "01.+-smh"
+	for name, pattern := range patterns {
+		compiled, err := regexp.Compile(pattern)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		checked, mismatches := 0, 0
+		var failures []string
+		level := []string{""}
+		for length := 1; length <= 5; length++ {
+			next := make([]string, 0, len(level)*len(alphabet))
+			for _, prefix := range level {
+				for _, letter := range alphabet {
+					next = append(next, prefix+string(rune(letter)))
+				}
+			}
+			level = next
+			for _, value := range level {
+				_, parseErr := time.ParseDuration(value)
+				parserValid := parseErr == nil
+				schemaValid := compiled.MatchString(value)
+				checked++
+				if schemaValid != parserValid {
+					mismatches++
+					if len(failures) < 10 {
+						failures = append(failures, strconv.Quote(value)+" schema="+
+							strconv.FormatBool(schemaValid)+" parser="+strconv.FormatBool(parserValid))
+					}
+				}
+			}
+		}
+		if mismatches > 0 {
+			t.Errorf("%s: the schema and the parser differ on %d of %d short strings: %s",
+				name, mismatches, checked, strings.Join(failures, ", "))
 		}
 	}
 }
