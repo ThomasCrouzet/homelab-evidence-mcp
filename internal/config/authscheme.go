@@ -293,14 +293,21 @@ func withEscapedForms(values []string) []string {
 // value.
 func (a *AuthConfig) resolveSecret() (string, error) {
 	field := authSchemeKeys[a.Scheme].secret
-	var value string
+	var value, refKey string
 	if a.Secret.File != "" {
+		refKey = field + "_file"
 		var err error
 		if value, err = readSecretFile(a.Secret.File); err != nil {
-			return "", fmt.Errorf("%s_file: %w", field, err)
+			return "", fmt.Errorf("%s: %w", refKey, err)
 		}
-	} else if value = strings.TrimSpace(os.Getenv(a.Secret.Env)); value == "" {
-		return "", fmt.Errorf("%s_env: environment variable %s is empty", field, a.Secret.Env)
+	} else {
+		refKey = field + "_env"
+		if value = strings.TrimSpace(os.Getenv(a.Secret.Env)); value == "" {
+			return "", fmt.Errorf("%s: environment variable %s is empty", refKey, a.Secret.Env)
+		}
+	}
+	if isTemplatePlaceholder(value) {
+		return "", fmt.Errorf("%s: value is a template placeholder", refKey)
 	}
 	runes := len([]rune(value))
 	switch {
