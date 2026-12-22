@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // The parser keeps a bounded share of a body. A body that exceeds a bound is
@@ -28,8 +30,21 @@ var (
 	labelNamePattern  = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 )
 
-// familySuffixes lists the name suffixes that a family type gives its samples.
-var familySuffixes = []string{"_total", "_created", "_bucket", "_sum", "_count", "_gsum", "_gcount", "_info"}
+// familySuffixes lists the name suffixes that each family type gives its
+// samples. A name with a suffix that its type does not give is another family.
+var familySuffixes = map[string]map[string][]string{
+	FormatText004: {
+		"histogram": {"_bucket", "_sum", "_count"},
+		"summary":   {"_sum", "_count"},
+	},
+	FormatOpenMetrics100: {
+		"counter":        {"_total", "_created"},
+		"histogram":      {"_bucket", "_sum", "_count", "_created"},
+		"gaugehistogram": {"_bucket", "_gsum", "_gcount"},
+		"summary":        {"_sum", "_count", "_created"},
+		"info":           {"_info"},
+	},
+}
 
 type labelPair struct {
 	Name  string
@@ -136,7 +151,9 @@ func parseBody(body []byte, opts parseOptions) (parseStats, error) {
 					stats.Discarded++
 					continue
 				}
-				if len(stats.Families) >= maxFamilies {
+				// An allowed family keeps its type, because the type selects its
+				// samples. The allowlist bounds these entries.
+				if len(stats.Families) >= maxFamilies && !opts.Families[name] {
 					stats.Truncated = true
 					continue
 				}
@@ -164,11 +181,11 @@ func parseBody(body []byte, opts parseOptions) (parseStats, error) {
 			continue
 		}
 		valid++
-		family, suffix, selected := resolveFamily(sample.Name, opts.Families)
+		family, kind, suffix, selected := resolveFamily(sample.Name, opts, stats.Families)
 		if !selected {
 			continue
 		}
-		sample.Family = family
+		sample.Family, sample.Type = family, kind
 		seen[family] = struct{}{}
 		if suffix == "_created" {
 			// The created marker is metadata, not an observation.
@@ -197,11 +214,16 @@ func parseBody(body []byte, opts parseOptions) (parseStats, error) {
 	}
 	stats.FamiliesSeen = len(seen)
 	for index := range stats.Samples {
-		kind, ok := stats.Families[stats.Samples[index].Family]
-		if !ok {
-			kind = "untyped"
+		sample := &stats.Samples[index]
+		if kind, ok := stats.Families[sample.Family]; ok {
+			sample.Type = kind
 		}
-		stats.Samples[index].Type = kind
+		if sample.Type == "" {
+			sample.Type = "untyped"
+			if opts.Format == FormatOpenMetrics100 {
+				sample.Type = "unknown"
+			}
+		}
 	}
 	return stats, nil
 }
@@ -209,26 +231,35 @@ func parseBody(body []byte, opts parseOptions) (parseStats, error) {
 // validType reports the types that a format allows.
 func validType(format, kind string) bool {
 	switch kind {
-	case "counter", "gauge", "histogram", "summary", "untyped":
+	case "counter", "gauge", "histogram", "summary":
 		return true
-	case "gaugehistogram", "info", "stateset":
+	case "untyped":
+		return format == FormatText004
+	case "gaugehistogram", "info", "stateset", "unknown":
 		return format == FormatOpenMetrics100
 	}
 	return false
 }
 
-// resolveFamily gives the family of a sample name. A family type names its
-// samples with a suffix, so foo_bucket belongs to family foo.
-func resolveFamily(name string, allow map[string]bool) (string, string, bool) {
-	if allow[name] {
-		return name, "", true
+// resolveFamily gives the family, the type, and the suffix of a sample name. The
+// declared type decides the suffixes, so foo_bucket belongs to the histogram
+// foo, and foo_count next to the gauge foo is another family. The type is empty
+// when no declaration precedes the sample.
+func resolveFamily(name string, opts parseOptions, types map[string]string) (family, kind, suffix string, selected bool) {
+	if kind, declared := types[name]; declared {
+		return name, kind, "", opts.Families[name]
 	}
-	for _, suffix := range familySuffixes {
-		if base, found := strings.CutSuffix(name, suffix); found && allow[base] {
-			return base, suffix, true
+	if index := strings.LastIndexByte(name, '_'); index > 0 {
+		base, tail := name[:index], name[index:]
+		if kind := types[base]; slices.Contains(familySuffixes[opts.Format][kind], tail) {
+			if opts.Families[base] {
+				return base, kind, tail, true
+			}
+			// The operator can also name one sample of the family.
+			return name, kind, tail, opts.Families[name]
 		}
 	}
-	return "", "", false
+	return name, "", "", opts.Families[name]
 }
 
 // filterLabels keeps the allowlisted labels and drops the other labels.
@@ -297,6 +328,9 @@ func readName(line string, index int) (string, int) {
 // breaks the grammar.
 func parseSampleLine(line, format string, lineNumber int) (rawSample, error) {
 	sample := rawSample{Line: lineNumber}
+	if !utf8.ValidString(line) {
+		return sample, errors.New("the sample line is not valid UTF-8")
+	}
 	index := 0
 	if line[0] == '{' {
 		name, labels, next, err := parseSelector(line, index)
@@ -449,6 +483,9 @@ func parseLabelSet(line string, index int) ([]labelPair, int, error) {
 		if err != nil {
 			return nil, index, err
 		}
+		if slices.ContainsFunc(labels, func(pair labelPair) bool { return pair.Name == name }) {
+			return nil, index, errors.New("the label set repeats a label name")
+		}
 		labels = append(labels, labelPair{Name: name, Value: value})
 		if len(labels) > maxLabelsPerSample {
 			return nil, index, fmt.Errorf("the sample carries more than %d labels", maxLabelsPerSample)
@@ -457,6 +494,9 @@ func parseLabelSet(line string, index int) ([]labelPair, int, error) {
 		if index < len(line) && line[index] == ',' {
 			index = skipSpace(line, index+1)
 			continue
+		}
+		if index < len(line) && line[index] != '}' {
+			return nil, index, errors.New("the label pairs have no separator")
 		}
 	}
 }

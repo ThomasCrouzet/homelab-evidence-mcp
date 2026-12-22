@@ -28,6 +28,8 @@ func TestStdioMetricsScrape(t *testing.T) {
 		"node_load1{instance=\"host1\"} 1.42\n" +
 		"# TYPE node_memory_MemAvailable_bytes gauge\n" +
 		"node_memory_MemAvailable_bytes{instance=\"host1\"} 2147483648\n" +
+		"# TYPE node_hwmon_temp_celsius gauge\n" +
+		"node_hwmon_temp_celsius{instance=\"host1\"} NaN\n" +
 		"# TYPE app_internal_secret gauge\n" +
 		"app_internal_secret 42\n"
 	var requests atomic.Int64
@@ -56,7 +58,7 @@ services:
     sources:
       metrics:
         source: prom
-        families: [node_load1, node_memory_MemAvailable_bytes]
+        families: [node_load1, node_memory_MemAvailable_bytes, node_hwmon_temp_celsius]
         labels: [instance]
 `, server.URL)
 	if err := os.WriteFile(configPath, []byte(configText), 0o600); err != nil {
@@ -100,8 +102,8 @@ services:
 		Sources []outcome `json:"sources"`
 	}
 	executableE2EDecode(t, mustJSON(t, status.StructuredContent), &statusBody)
-	if len(statusBody.Items) != 2 {
-		t.Fatalf("items = %d, want 2: %s", len(statusBody.Items), mustJSON(t, status.StructuredContent))
+	if len(statusBody.Items) != 3 {
+		t.Fatalf("items = %d, want 3: %s", len(statusBody.Items), mustJSON(t, status.StructuredContent))
 	}
 	families := map[string]bool{}
 	for _, item := range statusBody.Items {
@@ -109,6 +111,10 @@ services:
 			t.Fatalf("item source %q", item.Source)
 		}
 		family, _ := item.Attributes["family"].(string)
+		// JSON has no NaN, so the text and the state carry the value.
+		if state := item.Attributes["value_state"]; (family == "node_hwmon_temp_celsius") != (state == "nan") {
+			t.Fatalf("family %s has the value state %v", family, state)
+		}
 		families[family] = true
 		if item.Summary == "" || item.Severity != "info" || item.Truncated {
 			t.Fatalf("item %+v", item)
@@ -135,6 +141,19 @@ services:
 	}
 	if got := requests.Load(); got != 1 {
 		t.Fatalf("%d requests for one read", got)
+	}
+
+	// The second read comes from the source cache and must stay readable.
+	again, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name: "service_status", Arguments: map[string]any{"service_id": "app"},
+	})
+	if err != nil || again.IsError {
+		t.Fatalf("the second service_status failed: %v", err)
+	}
+	statusBody.Items = nil
+	executableE2EDecode(t, mustJSON(t, again.StructuredContent), &statusBody)
+	if len(statusBody.Items) != 3 {
+		t.Fatalf("the cached read gave %d items: %s", len(statusBody.Items), mustJSON(t, again.StructuredContent))
 	}
 
 	past := time.Now().UTC().Add(-6 * time.Hour).Format(time.RFC3339)

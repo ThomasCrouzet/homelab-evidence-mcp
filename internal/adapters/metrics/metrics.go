@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"mime"
 	"net/http"
 	"strconv"
@@ -216,6 +217,20 @@ func (c *Client) item(sample rawSample, serviceID string, retrievedAt time.Time)
 	if sample.HasTime {
 		observed = sample.Time
 	}
+	attributes := map[string]any{
+		"family":            sample.Family,
+		"type":              sample.Type,
+		"value_text":        valueText,
+		"value_state":       valueState(sample.Value),
+		"labels":            cleanLabels,
+		"source_time_known": sample.HasTime,
+		"source_zone_known": true,
+	}
+	if attributes["value_state"] == "number" {
+		// JSON has no NaN and no infinity. Such a value in one item makes the
+		// complete tool response unencodable, so the text carries it.
+		attributes["value"] = sample.Value
+	}
 	return evidence.Item{
 		ID:                evidence.NewOpaqueID("ev"),
 		ServiceID:         serviceID,
@@ -231,16 +246,21 @@ func (c *Client) item(sample rawSample, serviceID string, retrievedAt time.Time)
 		Order:             sample.Line,
 		RedactionsApplied: redactions,
 		Truncated:         truncated,
-		Attributes: map[string]any{
-			"family":            sample.Family,
-			"type":              sample.Type,
-			"value":             sample.Value,
-			"value_text":        valueText,
-			"labels":            cleanLabels,
-			"source_time_known": sample.HasTime,
-			"source_zone_known": true,
-		},
+		Attributes:        attributes,
 	}
+}
+
+// valueState names a value that is not a finite number.
+func valueState(value float64) string {
+	switch {
+	case math.IsNaN(value):
+		return "nan"
+	case math.IsInf(value, 1):
+		return "positive_infinity"
+	case math.IsInf(value, -1):
+		return "negative_infinity"
+	}
+	return "number"
 }
 
 // formatValue gives a short text of a number.
