@@ -152,7 +152,8 @@ func BaseURLs(t Template) []BaseURL {
 	return out
 }
 
-// Write creates the configuration file with mode 0600. Without force it
+// Write creates the configuration file with mode 0600. On Windows it sets a
+// protected access control list for the current user. Without force it
 // refuses an existing file. With force it replaces a regular file by an
 // atomic rename. It does not make a parent directory.
 func Write(t Template, path string, force bool) error {

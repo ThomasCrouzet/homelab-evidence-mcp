@@ -56,6 +56,8 @@ func TestNativeReleaseSmoke(t *testing.T) {
 		t.Fatalf("--version code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 
+	runNativeInitChecks(t, binary)
+
 	var calls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)

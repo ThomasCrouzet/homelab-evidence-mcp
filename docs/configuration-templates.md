@@ -35,7 +35,7 @@ these next steps on standard output:
 - The example names to change under `services`, and each `username` and
   `token_id`.
 - The `--validate` command for the written file. The path has quotes when the
-  shell needs them.
+  shell needs them. On Windows, run this command in PowerShell.
 
 `--init` refuses `--config`, `--validate`, `--doctor`, `--json`, and
 `--redact-test` with exit code `2`.
@@ -70,9 +70,12 @@ both cases.
 It does not create a missing parent directory.
 
 On Unix, the new file has mode `0600` at creation.
-On Windows, the new file takes the access control list of its directory.
-The initializer does not restrict the Windows access control list.
-Set a user-only access control list after creation if the directory is shared.
+On Windows, the initializer sets a protected access control list on the new
+file. The list has one allow entry for the current user with full control. The
+file inherits no entry from its directory, so a shared directory cannot grant
+access to another account. The credential file check trusts the owner, SYSTEM,
+and Administrators. SYSTEM and Administrators can take ownership of the file,
+so the list needs no entry for them.
 
 ## Template content
 
