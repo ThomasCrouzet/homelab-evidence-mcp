@@ -23,7 +23,7 @@ func metricsKind() registry.Kind {
 	return registry.Kind{
 		Name:              metrics.Kind,
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext},
-		SummarySeverities: []evidence.Severity{evidence.SeverityInfo},
+		SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityWarning},
 		Capabilities:      []string{"service_status", "incident_context"},
 		Feature:           "metrics",
 		CompatibilityNote: "Prometheus text 0.0.4 and OpenMetrics 1.0 use GET /metrics. The adapter reads only the configured families and labels, and refuses protobuf.",

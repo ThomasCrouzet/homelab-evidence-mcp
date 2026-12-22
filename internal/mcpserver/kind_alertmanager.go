@@ -14,7 +14,7 @@ func alertmanagerKind() registry.Kind {
 	return registry.Kind{
 		Name:              alertmanager.Kind,
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext},
-		SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityWarning, evidence.SeverityInfo},
+		SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityWarning},
 		Capabilities:      []string{"service_status", "incident_context", "alert_states", "silences"},
 		Feature:           "alertmanager",
 		CompatibilityNote: "Alertmanager uses GET /api/v2/status, /api/v2/alerts, and /api/v2/silences. " +

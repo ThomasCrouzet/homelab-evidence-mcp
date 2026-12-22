@@ -456,3 +456,73 @@ func TestMalformedFixtureIsCounted(t *testing.T) {
 		t.Fatalf("alertname=%v", got)
 	}
 }
+
+// routes answers the three v2 routes with the given bodies.
+func routes(status, alerts, silences string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(map[string]string{
+			statusPath: status, alertsPath: alerts, silencesPath: silences,
+		}[r.URL.Path]))
+	}
+}
+
+// TestMuteTimeIntervalIsNotASilence detects a time interval name that the
+// evidence presents as a silence. compat.go gives mutedBy the names of the
+// mute time intervals, not silence identifiers.
+func TestMuteTimeIntervalIsNotASilence(t *testing.T) {
+	cli := setup(t, routes(statusBody, `[{"labels":{"alertname":"A"},"startsAt":"2026-12-22T09:00:00Z","fingerprint":"aa",`+
+		`"status":{"state":"suppressed","silencedBy":[],"inhibitedBy":[],"mutedBy":["office-hours"]}}]`, `[]`))
+	res, err := cli.Snapshot(context.Background(), "svc", Filters{}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	attributes := res.Items[0].Attributes
+	if attributes["silenced_by"] != nil || attributes["silenced_by_count"] != nil || attributes["muted_by_count"] != 1 {
+		t.Fatalf("attributes %+v", attributes)
+	}
+	if strings.Contains(fmt.Sprint(res.Items), "office-hours") {
+		t.Fatal("the interval name reached the evidence")
+	}
+}
+
+// TestStatusNeedsAClusterState detects a JSON body of another service that
+// passes the API v2 check. An empty alert list would then look healthy.
+func TestStatusNeedsAClusterState(t *testing.T) {
+	for _, status := range []string{`{}`, `null`, `{"status":"success"}`} {
+		cli := setup(t, routes(status, `[]`, `[]`))
+		if _, err := cli.Snapshot(context.Background(), "svc", Filters{}, 0); err == nil {
+			t.Errorf("status body %s passes the API v2 check", status)
+		}
+	}
+}
+
+// TestStatusBodyStaysOutOfTheSourceCache detects the running configuration of
+// the server in the source cache. The status route returns it with each read.
+func TestStatusBodyStaysOutOfTheSourceCache(t *testing.T) {
+	server := httptest.NewServer(routes(statusBody, `[]`, `[]`))
+	defer server.Close()
+	hc := httpx.NewLockedClient(httpx.Options{Timeout: 2 * time.Second, CacheTTL: time.Minute})
+	if err := hc.RegisterDestination("am", server.URL); err != nil {
+		t.Fatal(err)
+	}
+	cli := &Client{HTTP: hc, DestName: "am"}
+	if _, err := cli.Snapshot(context.Background(), "svc", Filters{}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if stats := hc.Stats(); stats.Size != 2 || stats.Bytes != int64(len(`[]`)*2) {
+		t.Fatalf("the cache holds %d entries and %d bytes, want the two lists only", stats.Size, stats.Bytes)
+	}
+}
+
+// TestUnusableTimeStaysEncodable detects a source time that JSON cannot hold.
+// One such item makes the complete tool response unencodable.
+func TestUnusableTimeStaysEncodable(t *testing.T) {
+	cli := setup(t, routes(statusBody, `[{"labels":{},"startsAt":"9999-12-31T23:59:59-01:00","fingerprint":"aa"}]`, `[]`))
+	res, err := cli.Snapshot(context.Background(), "svc", Filters{}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := json.Marshal(res.Items); err != nil || res.UnknownTime != 1 {
+		t.Fatalf("encode: %v, unknown times %d", err, res.UnknownTime)
+	}
+}

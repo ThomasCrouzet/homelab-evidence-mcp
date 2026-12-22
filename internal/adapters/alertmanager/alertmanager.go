@@ -49,7 +49,6 @@ const (
 	silenceIDsMax = 8
 	// filtersMax bounds the configured filter expressions of one binding.
 	filtersMax      = 8
-	filterMax       = 256
 	defaultMaxItems = 200
 )
 
@@ -94,7 +93,7 @@ type Client struct {
 // API v2 fails the whole read, so a v1 instance cannot look like an instance
 // without alerts.
 func (c *Client) Snapshot(ctx context.Context, serviceID string, filters Filters, max int) (Result, error) {
-	if _, err := c.clusterStatus(ctx); err != nil {
+	if err := c.checkStatus(ctx); err != nil {
 		return Result{}, err
 	}
 	return c.collect(ctx, serviceID, filters, nil, max)
@@ -104,7 +103,7 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, filters Filters
 // window. It reads the status route first, so a v1 instance cannot look like an
 // instance with no alert inside the window.
 func (c *Client) Window(ctx context.Context, serviceID string, filters Filters, start, end time.Time, max int) (Result, error) {
-	if _, err := c.clusterStatus(ctx); err != nil {
+	if err := c.checkStatus(ctx); err != nil {
 		return Result{}, err
 	}
 	start = start.UTC()
@@ -225,19 +224,23 @@ func (c *Client) get(ctx context.Context, name, path string) ([]byte, time.Time,
 	return body, httpx.CollectionTime(resp, c.now()), nil
 }
 
-// clusterStatus reads the cluster state of the status route. The adapter keeps
-// only this value: the status route also carries the running configuration,
-// which must never enter memory or evidence.
-func (c *Client) clusterStatus(ctx context.Context) (string, error) {
-	body, _, err := c.get(ctx, "status", statusPath)
+// checkStatus proves that the instance serves API v2. The status route also
+// carries the running configuration. The adapter does not decode it, and the
+// body stays out of the source cache.
+func (c *Client) checkStatus(ctx context.Context) error {
+	body, _, err := c.get(httpx.WithoutStore(ctx), "status", statusPath)
 	if err != nil {
-		return "", err
+		return err
 	}
 	var doc statusEnvelope
 	if err := json.Unmarshal(body, &doc); err != nil {
-		return "", errors.New("alertmanager status decode: invalid response")
+		return errors.New("alertmanager status decode: invalid response")
 	}
-	return strings.TrimSpace(doc.Cluster.Status), nil
+	if strings.TrimSpace(doc.Cluster.Status) == "" {
+		// Each v2 status has a cluster state, so another service answered.
+		return errors.New("alertmanager status has no cluster state")
+	}
+	return nil
 }
 
 // statusEnvelope holds the only status field that the adapter decodes.
@@ -328,13 +331,17 @@ func (c *Client) alertItem(serviceID string, record alertRecord, retrievedAt tim
 	if dropped := droppedLabels(record.Labels); dropped > 0 {
 		attrs["labels_dropped"] = dropped
 	}
-	ids, total, idCutOverflow := c.silenceRefs(record.Status.SilencedBy, record.Status.MutedBy)
+	ids, total, idCutOverflow := c.silenceRefs(record.Status.SilencedBy)
 	if total > 0 {
 		attrs["silenced_by"] = ids
 		attrs["silenced_by_count"] = total
 	}
 	if inhibited := len(record.Status.InhibitedBy); inhibited > 0 {
 		attrs["inhibited_by_count"] = inhibited
+	}
+	if muted := len(record.Status.MutedBy); muted > 0 {
+		// These are names of mute time intervals and not silence identifiers.
+		attrs["muted_by_count"] = muted
 	}
 	item := evidence.Item{
 		ID:                evidence.NewOpaqueID("ev"),
@@ -446,18 +453,16 @@ func (c *Client) silenceAlertname(matchers []matcher) (string, int, bool) {
 
 // silenceRefs gives the keyed ids of the silences that mute an alert. It also
 // gives the upstream count and reports that the id bound cut the list.
-func (c *Client) silenceRefs(silencedBy, mutedBy []string) ([]string, int, bool) {
-	seen := make(map[string]bool, len(silencedBy)+len(mutedBy))
-	ids := make([]string, 0, len(silencedBy)+len(mutedBy))
-	for _, group := range [][]string{silencedBy, mutedBy} {
-		for _, id := range group {
-			id = strings.TrimSpace(id)
-			if id == "" || seen[id] {
-				continue
-			}
-			seen[id] = true
-			ids = append(ids, c.silenceRef(id))
+func (c *Client) silenceRefs(silencedBy []string) ([]string, int, bool) {
+	seen := make(map[string]bool, len(silencedBy))
+	ids := make([]string, 0, len(silencedBy))
+	for _, id := range silencedBy {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			continue
 		}
+		seen[id] = true
+		ids = append(ids, c.silenceRef(id))
 	}
 	total := len(ids)
 	if len(ids) > silenceIDsMax {
@@ -543,10 +548,12 @@ func sourceTime(raw string) (time.Time, bool) {
 			return time.Time{}, false
 		}
 	}
-	if ts.Year() <= 1 {
+	// The conversion to UTC can leave the range that JSON holds.
+	ts = ts.UTC()
+	if ts.Year() <= 1 || ts.Year() > 9999 {
 		return time.Time{}, false
 	}
-	return ts.UTC(), true
+	return ts, true
 }
 
 // decodeRecords reads one JSON array of records. It refuses an empty body, a
@@ -587,27 +594,6 @@ func filteredPath(base string, filters []string) string {
 		return base
 	}
 	return base + "?" + values.Encode()
-}
-
-// ValidateFilters refuses a filter list that a binding must not carry.
-func ValidateFilters(field string, filters []string) error {
-	if len(filters) > filtersMax {
-		return fmt.Errorf("%s holds %d entries, want at most %d", field, len(filters), filtersMax)
-	}
-	for _, filter := range filters {
-		if filter == "" {
-			return fmt.Errorf("%s holds an empty entry", field)
-		}
-		if len(filter) > filterMax {
-			return fmt.Errorf("%s entry exceeds %d bytes", field, filterMax)
-		}
-		for _, r := range filter {
-			if r < 0x20 || r == 0x7f {
-				return fmt.Errorf("%s entry holds a control character", field)
-			}
-		}
-	}
-	return nil
 }
 
 func (c *Client) now() time.Time {
