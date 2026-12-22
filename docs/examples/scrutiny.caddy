@@ -1,0 +1,45 @@
+# Read-only GET proxy for Scrutiny.
+#
+# The Scrutiny server has no authentication and no read-only account. It accepts
+# write routes from every client that can reach it. This file publishes two GET
+# routes only and denies the rest.
+#
+# Replace SCRUTINY_UPSTREAM with the Scrutiny listener, for example
+# scrutiny.example.internal:8080. It is not a real host name.
+#
+# The Scrutiny listener must accept connections from this proxy only, or bind it
+# to a loopback address that only this proxy reaches. The proxy adds no
+# credential, so a client that reaches the proxy can read disk health. That
+# reading is the documented purpose of the source.
+#
+# Adapter configuration: base_url http://127.0.0.1:8081 and no auth block.
+
+{
+	admin off
+	auto_https off
+}
+
+http://127.0.0.1:8081 {
+	# GET /api/health
+	@route_1 {
+		method GET
+		path /api/health
+	}
+	handle @route_1 {
+		reverse_proxy SCRUTINY_UPSTREAM
+	}
+
+	# GET /api/summary
+	@route_2 {
+		method GET
+		path /api/summary
+	}
+	handle @route_2 {
+		reverse_proxy SCRUTINY_UPSTREAM
+	}
+
+	# Every other method and path.
+	handle {
+		respond "denied" 403
+	}
+}

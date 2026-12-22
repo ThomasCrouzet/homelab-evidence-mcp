@@ -1,0 +1,65 @@
+# Read-only GET proxy for AdGuard Home.
+#
+# AdGuard Home has one basic-auth scheme and no read-only role. A reader
+# credential can change the configuration. This file gives the credential the
+# authority of three GET routes only.
+#
+# Replace ADGUARD_UPSTREAM with the AdGuard Home listener, for example
+# adguard.example.internal:3000. It is not a real host name. Set the
+# ADGUARD_HOME_BASIC_AUTH variable in the proxy environment to the base64 value
+# of a reader user name and its password.
+#
+# The AdGuard Home listener must accept connections from this proxy only.
+# Firewall its port to the proxy host. A stolen credential bypasses this file
+# when the product answers other clients.
+#
+# Adapter configuration: base_url http://127.0.0.1:8081 and no auth block.
+# The proxy stores the upstream credential, so the MCP configuration holds no
+# AdGuard Home secret.
+
+{
+	admin off
+	auto_https off
+}
+
+http://127.0.0.1:8081 {
+	# GET /control/status
+	@route_1 {
+		method GET
+		path /control/status
+	}
+	handle @route_1 {
+		reverse_proxy ADGUARD_UPSTREAM {
+			header_up Authorization "Basic {env.ADGUARD_HOME_BASIC_AUTH}"
+		}
+	}
+
+	# GET /control/stats
+	@route_2 {
+		method GET
+		path /control/stats
+	}
+	handle @route_2 {
+		reverse_proxy ADGUARD_UPSTREAM {
+			header_up Authorization "Basic {env.ADGUARD_HOME_BASIC_AUTH}"
+		}
+	}
+
+	# GET /control/querylog. The adapter always sends limit and older_than.
+	# The optional reason filter adds one more parameter.
+	@route_3 {
+		method GET
+		path /control/querylog
+		query limit=* older_than=*
+	}
+	handle @route_3 {
+		reverse_proxy ADGUARD_UPSTREAM {
+			header_up Authorization "Basic {env.ADGUARD_HOME_BASIC_AUTH}"
+		}
+	}
+
+	# Every other method, path, and incomplete query string.
+	handle {
+		respond "denied" 403
+	}
+}

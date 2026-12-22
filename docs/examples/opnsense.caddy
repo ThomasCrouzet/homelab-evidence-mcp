@@ -1,0 +1,75 @@
+# Read-only GET proxy for OPNsense.
+#
+# An OPNsense API key inherits the privileges of its user. A user that reads the
+# firmware status usually holds a wide web GUI privilege set, so the key can
+# reach more than the adapter reads. Create a dedicated user, then give its key
+# the authority of four GET routes with this file.
+#
+# Replace OPNSENSE_UPSTREAM with the firewall address, for example
+# firewall.example.internal:443. It is not a real host name. Set the
+# OPNSENSE_BASIC_AUTH variable in the proxy environment to the base64 value of
+# the API key and its secret, joined by a colon.
+#
+# The firewall must accept API requests from this proxy only. Firewall the web
+# GUI port to the proxy host. A stolen key bypasses this file when the firewall
+# answers other clients.
+#
+# Adapter configuration: base_url http://127.0.0.1:8081 and no auth block. The
+# proxy stores the upstream key, so the MCP configuration holds no OPNsense
+# secret.
+
+{
+	admin off
+	auto_https off
+}
+
+http://127.0.0.1:8081 {
+	# GET /api/core/firmware/status
+	@route_1 {
+		method GET
+		path /api/core/firmware/status
+	}
+	handle @route_1 {
+		reverse_proxy OPNSENSE_UPSTREAM {
+			header_up Authorization "Basic {env.OPNSENSE_BASIC_AUTH}"
+		}
+	}
+
+	# GET /api/routes/gateway/status
+	@route_2 {
+		method GET
+		path /api/routes/gateway/status
+	}
+	handle @route_2 {
+		reverse_proxy OPNSENSE_UPSTREAM {
+			header_up Authorization "Basic {env.OPNSENSE_BASIC_AUTH}"
+		}
+	}
+
+	# GET /api/interfaces/overview/interfacesInfo
+	@route_3 {
+		method GET
+		path /api/interfaces/overview/interfacesInfo
+	}
+	handle @route_3 {
+		reverse_proxy OPNSENSE_UPSTREAM {
+			header_up Authorization "Basic {env.OPNSENSE_BASIC_AUTH}"
+		}
+	}
+
+	# GET /api/core/service/search
+	@route_4 {
+		method GET
+		path /api/core/service/search
+	}
+	handle @route_4 {
+		reverse_proxy OPNSENSE_UPSTREAM {
+			header_up Authorization "Basic {env.OPNSENSE_BASIC_AUTH}"
+		}
+	}
+
+	# Every other method and path.
+	handle {
+		respond "denied" 403
+	}
+}

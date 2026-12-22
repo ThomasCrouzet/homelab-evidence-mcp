@@ -38,11 +38,16 @@ AdGuard Home uses HTTP basic authentication. Its OpenAPI document defines one
 `basicAuth` scheme for all routes and no read-only scope. Assume that this
 credential can also change the AdGuard Home configuration. See the
 [AdGuard Home OpenAPI document](https://github.com/AdguardTeam/AdGuardHome/blob/master/openapi/openapi.yaml).
+The example `docs/examples/adguard-home.caddy` gives the credential the
+authority of three GET routes.
 
 OPNsense uses an API key and an API secret as an HTTP basic credential. Put the
 key in `username` and the secret in `password_env` or `password_file`. See
 [Use the API](https://docs.opnsense.org/development/how-tos/api.html). Create a
 separate key for this server, and give its user only the necessary privileges.
+An API key inherits the privileges of its user, and the adapter reads four GET
+routes. The example `docs/examples/opnsense.caddy` limits the key to those
+routes.
 
 ### header
 
@@ -212,9 +217,42 @@ The Scrutiny server has no authentication and no read-only account. Bind its
 `base_url` to a loopback address, or put an authenticating read-only proxy in
 front of it. Put no write route behind that `base_url`. The adapter sends only
 `GET /api/summary` and `GET /api/health`, but the server itself accepts write
-routes from any client that can reach it. The doctor checks the configured
+routes from any client that can reach it. The example
+`docs/examples/scrutiny.caddy` publishes those two routes and denies the rest.
+The doctor checks the configured
 `base_url` shape and makes no request. It cannot prove that the exposed server
 is loopback-only or behind a proxy.
+
+## Read-only proxy examples
+
+Four sources give a credential more authority than the adapter needs. A
+GET-only proxy reduces that authority. Each example is a Caddyfile with an
+exact route allowlist. The source `base_url` points at the proxy, and the proxy
+holds the upstream credential in its own environment. The MCP configuration
+then holds no upstream secret.
+
+- AdGuard Home: `docs/examples/adguard-home.caddy`.
+- UniFi Network: `docs/examples/unifi-network.caddy`.
+- Scrutiny: `docs/examples/scrutiny.caddy`.
+- OPNsense: `docs/examples/opnsense.caddy`.
+
+Each example permits GET only, one exact path or one path expression, and the
+query parameters that the adapter always sends. Every other method, path, and
+incomplete query string gets HTTP 403. Put each product behind the proxy only.
+A stolen credential reaches the product directly when the product answers
+other clients.
+
+The examples have two limits. Caddy checks that the listed query parameters are
+present, and it does not reject an extra parameter. The product ignores an
+unknown parameter. A path with a site or device identifier uses a regular
+expression for one segment, and the expression does not cross a slash.
+
+Tests: `TestProxyExamplesMatchAdapterRequests` compares each route list with
+the requests that the adapter sends to a local `httptest` server, in both
+directions. `TestProxyExamplesDenyWritesAndUnlistedPaths` runs the Caddy binary on
+the example and proves that a permitted request passes and that a write method,
+an unlisted path, and an incomplete query string are denied. The second test
+skips when the binary is absent, so it is not proof in that run.
 
 ## Compatibility
 
