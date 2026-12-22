@@ -98,11 +98,18 @@ environment that starts the server.
 
 ## Template placeholder check
 
-The binary refuses a resolved credential that is a template placeholder.
-The rule covers two shapes:
+A template names each credential by an environment variable.
+The binary refuses a resolved credential that is the literal name of one of
+these variables, or the same name in angle brackets.
+The names are `ALERTMANAGER_PASSWORD`, `LOKI_TOKEN`, `PBS_TOKEN_SECRET`,
+`PROMETHEUS_PASSWORD`, and `PROXMOX_TOKEN_SECRET`.
+A test derives the list from the embedded templates.
+The check also looks behind a leading `Bearer` or `Basic` scheme.
 
-- A value in angle brackets, for example `<AUTH_TOKEN>`.
-- `REPLACE_ME` or `REPLACE-ME` in any letter case.
+The match is case sensitive.
+Any other value is a real credential, also a value in angle brackets.
+For example, `<AUTH_TOKEN>`, `<abc12345>`, and `<loki_token>` are accepted.
+The binary also refuses `REPLACE_ME` and `REPLACE-ME` in any letter case.
 
 The error names the source and the credential key, for example
 `source loki auth: token_env`, and never prints the value.
