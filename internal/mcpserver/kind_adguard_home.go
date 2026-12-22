@@ -90,6 +90,7 @@ func collectAdGuardHomeWindow(ctx context.Context, host registry.Host, serviceID
 		items = filterCurrentSnapshots(items, window.Start, window.End)
 		outcome.ItemCount = len(items)
 		markSnapshotHistory(&outcome, window.Start, window.End)
+		markEmpty(&outcome)
 		return outcome, items
 	}
 	var result adguardhome.Result
