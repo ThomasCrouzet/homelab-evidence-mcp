@@ -74,6 +74,7 @@ type proxyParam struct {
 // proxyRoute is one permitted route of an example.
 type proxyRoute struct {
 	name    string
+	getOnly bool
 	path    string
 	pattern *regexp.Regexp
 	query   []proxyParam
@@ -460,6 +461,7 @@ func parseProxyExample(t *testing.T, example proxyExample) parsedProxy {
 				if len(fields) != 2 || fields[1] != http.MethodGet {
 					t.Fatalf("%s: a route permits one method and only GET", where)
 				}
+				block.getOnly = true
 			case "path":
 				if len(fields) != 2 || block.path != "" || block.pattern != nil {
 					t.Fatalf("%s: a route gives one path", where)
@@ -613,6 +615,12 @@ func TestProxyExamplesMatchAdapterRequests(t *testing.T) {
 			}
 			for _, route := range parsed.routes {
 				checkRouteQuery(t, example, route)
+				if !route.getOnly {
+					t.Fatalf("%s: route %s has no method rule, so it permits a write", example.file, route)
+				}
+				if route.pattern != nil && (!strings.HasPrefix(route.pattern.String(), "^/") || !strings.HasSuffix(route.pattern.String(), "$")) {
+					t.Fatalf("%s: route %s must match the complete path, from ^/ to $", example.file, route)
+				}
 				used := false
 				for _, request := range requests {
 					if route.match(request) {
@@ -632,7 +640,7 @@ func TestProxyExamplesMatchAdapterRequests(t *testing.T) {
 	}
 }
 
-// deprecatedWarning reports the first deprecation warning of caddy adapt. Other
+// deprecatedOption gives the first deprecation warning of caddy adapt. Other
 // warnings are allowed, because a warning about the environment is not a claim
 // about the example.
 func deprecatedOption(t *testing.T, output string) string {
@@ -662,8 +670,9 @@ func checkProxyExampleText(t *testing.T, example proxyExample) {
 	want := example.upstream
 	if example.tls {
 		want = "https://" + example.upstream
-		if !strings.Contains(text, "tls_trust_pool file "+example.caToken) {
-			t.Fatalf("%s: the example must trust the product certificate from %s", example.file, example.caToken)
+		routes := len(parseProxyExample(t, example).routes)
+		if got := strings.Count(text, "tls_trust_pool file "+example.caToken); got != routes {
+			t.Fatalf("%s: %d of %d routes trust the product certificate from %s", example.file, got, routes, example.caToken)
 		}
 	}
 	if !strings.Contains(text, "reverse_proxy "+want) {
@@ -844,7 +853,7 @@ func TestProxyExamplesDenyWritesAndUnlistedPaths(t *testing.T) {
 					t.Fatalf("GET %s reached the upstream %d times, the route %s permits one", doubleSlash, len(received)-before, route)
 				}
 				if got := received[len(received)-1].path; got != "//"+strings.TrimPrefix(path, "/") {
-					t.Fatalf("GET %s reached the upstream as %s, so the proxy forwards the raw path", doubleSlash, got)
+					t.Fatalf("GET %s reached the upstream as %s, want the raw path of the request", doubleSlash, got)
 				}
 			}
 		})

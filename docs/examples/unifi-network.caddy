@@ -14,10 +14,9 @@
 # verification.
 # Reference: https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#the-http-transport
 #
-# The console is reached by the name in UNIFI_UPSTREAM, so that name is the only
-# value to set. The Host header of each route is {upstream_hostport}, which Caddy
-# fills from that upstream address. Caddy states this rule for an HTTPS
-# upstream, where the Host header must match the certificate name.
+# Each route sends the Host header {upstream_hostport}, which Caddy fills from
+# UNIFI_UPSTREAM. Do not write the console name a second time. The name must be
+# one that the certificate covers.
 # Reference: https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#headers
 #
 # The console must accept connections from this proxy only. Firewall its HTTPS

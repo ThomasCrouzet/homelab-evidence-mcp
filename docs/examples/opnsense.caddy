@@ -16,14 +16,13 @@
 # file. Do not disable verification.
 # Reference: https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#the-http-transport
 #
-# The firewall is reached by the name in OPNSENSE_UPSTREAM, so that name is the
-# only value to set. The Host header of each route is {upstream_hostport}, which
-# Caddy fills from that upstream address. Caddy states this rule for an HTTPS
-# upstream, where the Host header must match the certificate name.
+# Each route sends the Host header {upstream_hostport}, which Caddy fills from
+# OPNSENSE_UPSTREAM. Do not write the firewall name a second time. The name must
+# be one that the certificate covers.
 # Reference: https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#headers
-# OPNsense has a DNS rebind check and an Alternate Hostnames list in the web GUI
-# settings. I found no Host allowlist for API requests in the source, so this
-# example does not claim one.
+# The DNS rebind check of OPNsense applies to the web GUI login, not to a request
+# with an API key. The name needs no entry in Alternate Hostnames for this proxy.
+# Reference: https://github.com/opnsense/core/blob/26.7.11/src/www/authgui.inc
 #
 # The firewall must accept API requests from this proxy only. Firewall the web
 # GUI port to the proxy host. A stolen key bypasses this file when the firewall

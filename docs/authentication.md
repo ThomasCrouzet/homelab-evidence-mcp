@@ -252,8 +252,8 @@ block. The route allowlist does not change in either case.
 Two of the examples use an `https://` upstream, because UniFi Network and
 OPNsense serve the API over HTTPS only. They trust the product certificate from
 a file with `tls_trust_pool file` and verify it, so the credential never travels
-in clear text. Each route sends `header_up Host {upstream_hostport}`, so the
-upstream name is the only value that a user replaces.
+in clear text. Each route sends `header_up Host {upstream_hostport}`, so a user
+writes the product name in the upstream address only.
 
 The examples have two limits. Caddy checks that the listed query parameters are
 present, and it does not reject an extra parameter. A path with a site or
