@@ -105,10 +105,11 @@ The sources set `observed_at` as follows:
   state, the time of a state change, or the time of a logbook entry.
 - **Tailscale**: `observed_at` contains the collection time of the device list.
   `attributes.last_seen` contains the time that the control API reports.
-- **UniFi Network**: `observed_at` contains the last heartbeat time of a named
-  device when `statistics/latest` gives it, and the collection time of the
-  device list otherwise. A missing device or site item uses the read time. The
-  connected client count uses the collection time.
+- **UniFi Network**: `observed_at` contains the collection time of the device
+  list, because the device state is current. `attributes.last_heartbeat` contains
+  the last heartbeat time when `statistics/latest` gives it. A missing device or
+  site item uses the read time. The connected client count uses the collection
+  time.
 - **OpenSearch**: `observed_at` contains the collection time of the cluster
   health, and the value of the configured time field of a search record. A record
   without a valid time is not evidence.

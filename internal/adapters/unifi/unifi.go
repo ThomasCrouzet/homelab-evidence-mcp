@@ -160,11 +160,12 @@ func ErrorReason(err error) string {
 	}
 }
 
-// stopsRead reports an error that the next route also gets.
+// stopsRead reports an error that the next route also gets. HTTP 403 is not one
+// of them: the console can refuse one route and answer the others.
 func stopsRead(err error) bool {
 	var status *statusError
 	if errors.As(err, &status) {
-		return status.code == http.StatusUnauthorized || status.code == http.StatusForbidden
+		return status.code == http.StatusUnauthorized
 	}
 	return errors.Is(err, httpx.ErrRateLimitExceeded) ||
 		errors.Is(err, httpx.ErrConcurrencyLimitExceeded) ||
@@ -438,13 +439,10 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 		offset = next
 	}
 	if !siteFound {
-		if sitesComplete && !result.Truncated && result.Discarded == 0 && !result.Partial {
+		if sitesComplete && result.Discarded == 0 && !result.Partial {
 			result.Items = append(result.Items, c.missingItem(serviceID, "site", binding.Site, c.now()))
 			result.MissingExpected = true
-		} else if result.Truncated || result.Partial || result.Discarded > 0 {
-			sitesComplete = false
 		}
-		_ = sitesComplete
 		return result, nil
 	}
 
@@ -572,7 +570,7 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 			result.Items = append(result.Items, item)
 			continue
 		}
-		statsBody, statsCollected, statsRetrieved, err := c.get(ctx, StatisticsPath(siteID, *record.ID), &budget, requestBound)
+		statsBody, _, statsRetrieved, err := c.get(ctx, StatisticsPath(siteID, *record.ID), &budget, requestBound)
 		if err != nil {
 			if stopsRead(err) {
 				stopped = true
@@ -582,9 +580,6 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 			item = c.statsUnknown(serviceID, chosen.selector, record, applicationVersion, item, collectedAt, retrievedAt)
 			item.RetrievedAt = retrievedAt
 			result.Items = append(result.Items, item)
-			if stopped {
-				break
-			}
 			continue
 		}
 		stats, ok := parseStats(statsBody)
@@ -596,7 +591,7 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 			result.Items = append(result.Items, item)
 			continue
 		}
-		item = c.statsItem(serviceID, chosen.selector, record, applicationVersion, stats, statsCollected, statsRetrieved, item)
+		item = c.statsItem(serviceID, chosen.selector, record, applicationVersion, stats, statsRetrieved, item)
 		result.Items = append(result.Items, item)
 	}
 
@@ -617,9 +612,6 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 		query.Set("offset", "0")
 		body, collectedAt, retrievedAt, err := c.get(ctx, ClientsPath(siteID)+"?"+query.Encode(), &budget, requestBound)
 		if err != nil {
-			if stopsRead(err) {
-				return result, err
-			}
 			result.Partial = true
 			return result, nil
 		}
@@ -718,7 +710,9 @@ func (c *Client) deviceItem(serviceID, selector string, record deviceRow, applic
 
 // statsItem applies the latest statistics facts to a device item. ONLINE with a
 // missing or stale heartbeat is contradictory data and gets unknown severity.
-func (c *Client) statsItem(serviceID, selector string, record deviceRow, applicationVersion string, stats statsRow, collected, retrieved time.Time, base evidence.Item) evidence.Item {
+// The device state is current, so observed_at stays the collection time of the
+// device list. The heartbeat time is an attribute.
+func (c *Client) statsItem(serviceID, selector string, record deviceRow, applicationVersion string, stats statsRow, retrieved time.Time, base evidence.Item) evidence.Item {
 	attrs := base.Attributes
 	state, _ := attrs["state"].(string)
 	attrs["heartbeat_status"] = "unknown"
@@ -738,9 +732,7 @@ func (c *Client) statsItem(serviceID, selector string, record deviceRow, applica
 		}
 	}
 	if lastOK {
-		base.ObservedAt = last
-		attrs["source_time_known"] = true
-		attrs["source_zone_known"] = true
+		attrs["last_heartbeat"] = last.Format(time.RFC3339)
 		age := retrieved.Sub(last)
 		if age >= 0 {
 			attrs["heartbeat_age_seconds"] = int64(age / time.Second)
@@ -786,7 +778,6 @@ func (c *Client) statsItem(serviceID, selector string, record deviceRow, applica
 	}
 	base.Attributes = attrs
 	base.Severity = severity
-	base.ObservedAt = base.ObservedAt.UTC()
 	base.RetrievedAt = retrieved
 	base.Freshness = evidence.ComputeFreshness(base.ObservedAt, retrieved)
 	base.Summary = "unifi device state=" + state + " heartbeat=" + status

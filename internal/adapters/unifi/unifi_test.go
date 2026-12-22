@@ -108,8 +108,8 @@ func TestUnifiSnapshotUsesHeartbeatAndDropsIdentifiers(t *testing.T) {
 	if item.Attributes["heartbeat_age_seconds"] != int64(60) || item.Attributes["heartbeat_status"] != "fresh" {
 		t.Fatalf("heartbeat attributes %+v", item.Attributes)
 	}
-	wantObserved := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
-	if !item.ObservedAt.Equal(wantObserved) || item.Attributes["source_time_known"] != true {
+	if !item.ObservedAt.Equal(client.Now()) || item.Attributes["source_time_known"] != false ||
+		item.Attributes["last_heartbeat"] != "2026-12-20T10:00:00Z" {
 		t.Fatalf("observed_at %v attrs %+v", item.ObservedAt, item.Attributes)
 	}
 	if item.Attributes["firmware_version"] != "version-2-last" || item.Attributes["application_version"] != "11.1.61" {
@@ -387,5 +387,38 @@ func TestUnifiStatsFailureKeepsDevicePartial(t *testing.T) {
 	item := result.Items[0]
 	if item.Severity != "unknown" || item.Attributes["heartbeat_status"] != "unknown" {
 		t.Fatalf("device item %+v", item)
+	}
+}
+
+func TestUnifiForbiddenRouteKeepsTheOtherEvidence(t *testing.T) {
+	forbidden := ""
+	client, _, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == forbidden:
+			w.WriteHeader(http.StatusForbidden)
+		case r.URL.Path == DevicesPath(testSiteID):
+			_, _ = w.Write([]byte(`{"count":2,"data":[` + deviceJSON(testDev1, "one.example.invalid", "OFFLINE") + `,` +
+				deviceJSON(testDev2, "two.example.invalid", "OFFLINE") + `],"limit":200,"offset":0,"totalCount":2}`))
+		case !writeFixtureRoutes(w, r, t):
+			http.NotFound(w, r)
+		}
+	})
+	binding := Binding{Site: "example.internal", Devices: []string{"one.example.invalid", "two.example.invalid"}, ClientCount: true}
+	for _, route := range []string{InfoPath, StatisticsPath(testSiteID, testDev1), ClientsPath(testSiteID)} {
+		forbidden = route
+		result, err := client.Snapshot(context.Background(), "edge", binding, 200)
+		if err != nil {
+			t.Errorf("%s: error %v", route, err)
+			continue
+		}
+		offline := 0
+		for _, item := range result.Items {
+			if item.Attributes["state"] == "offline" {
+				offline++
+			}
+		}
+		if !result.Partial || offline != 2 {
+			t.Errorf("%s: partial=%v, offline devices=%d, want true and 2", route, result.Partial, offline)
+		}
 	}
 }

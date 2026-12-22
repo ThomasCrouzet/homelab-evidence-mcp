@@ -935,13 +935,13 @@ is refused. The adapter reads a local console only and has this behavior:
   `u5g_incorrect_topology`. Unknown text gives `unknown` with severity
   `unknown`. `ONLINE` is the last state that the controller knows.
 - The adapter reads `GET /v1/sites/{siteId}/devices/{deviceId}/statistics/latest`
-  for each named device only. `lastHeartbeatAt` is the source time of the item.
+  for each named device only. `attributes.last_heartbeat` contains `lastHeartbeatAt`.
   The adapter compares the heartbeat age with the interval from
   `lastHeartbeatAt` to `nextHeartbeatAt`. A status `online` and a heartbeat
   older than twice that interval is contradictory data and gives severity
   `unknown`. A failed statistics read keeps the device item, sets
   `heartbeat_status: unknown`, and makes the read partial with reason
-  `partial_fetch`.
+  `partial_fetch`. HTTP 403 on one route keeps the evidence of the others.
 - The connected client count is opt-in with `client_count: true`. The adapter
   reads `GET /v1/sites/{siteId}/clients` with `limit=0` and `offset=0`, checks
   that the page holds no client record and echoes `limit=0`, and emits the
