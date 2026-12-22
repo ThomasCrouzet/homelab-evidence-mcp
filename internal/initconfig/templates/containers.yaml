@@ -24,16 +24,19 @@ sources:
     kind: gatus
     base_url: https://gatus.example.invalid
     # No credential is set. Add an auth block only if the Gatus route requires
-    # authentication. The adapter sends GET /api/v1/endpoints/statuses only.
+    # authentication. The adapter sends GET /api/v1/endpoints/statuses only. It
+    # adds a final slash if the first request gives no response or a 404.
     # Source-derived endpoint text is redacted. Gatus keeps a bounded result
     # count for each endpoint, so a windowed read reports retention_limited.
 
   docker:
     kind: docker
     base_url: https://docker-proxy.example.invalid
-    # Use a Docker socket proxy that permits only GET routes. The adapter sends
+    # Use a Docker socket proxy that permits only GET /containers/json. Other
+    # GET routes of the Docker API show environment values and container files
+    # to each client of the proxy. The adapter sends
     # GET /containers/json?all=true only, and it cannot use a unix socket
-    # directly. A proxy with write routes does not limit this source.
+    # directly.
     # Source-derived container text and labels are redacted. Container
     # commands, environment values, and mounts never reach the evidence.
     # Optional: set api_version: v1.56 to use a versioned route, and permit

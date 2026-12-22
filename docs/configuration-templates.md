@@ -34,11 +34,13 @@ these next steps on standard output:
 - The `base_url` values to change.
 - The example names to change under `services`, and each `username` and
   `token_id`.
-- The `--validate` command for the written file.
+- The `--validate` command for the written file. The path has quotes when the
+  shell needs them.
 
 `--init` refuses `--config`, `--validate`, `--doctor`, `--json`, and
 `--redact-test` with exit code `2`.
 An unknown template exits `2` and lists the valid template names.
+A control character in the `--output` path exits `2`.
 `--output` or `--force` without `--init` exits `2`.
 An input or output fault exits `1`.
 An error gives one line on standard error and no local path.
@@ -102,13 +104,14 @@ The rule covers two shapes:
 - A value in angle brackets, for example `<AUTH_TOKEN>`.
 - `REPLACE_ME` or `REPLACE-ME` in any letter case.
 
-The error names the configuration path of the credential, for example
-`sources.loki.auth.token_env`, and never prints its value.
+The error names the source and the credential key, for example
+`source loki auth: token_env`, and never prints the value.
 The check does not refuse other weak values, so an existing configuration can
 still start.
-Other checks stay active: an empty variable, a secret shorter than 8
-characters, a control character, a space in a value other than a password, and
-a credential file that breaks the file rules.
+Other checks stay active: an empty variable and a credential file that breaks
+the file rules. For an `auth` block, the binary also refuses a secret shorter
+than 8 characters, a control character, and a space in a value other than a
+password.
 
 ## Templates
 
@@ -120,11 +123,13 @@ It contains sources `gatus`, `docker`, and `loki`, and the service
 
 - **Gatus:** No credential is set. Add an `auth` block only if the status route
   requires authentication. The adapter sends `GET /api/v1/endpoints/statuses`
-  only. Endpoint text is redacted. Gatus keeps a bounded result count for each
+  only. It adds a final slash if the first request gives no response or a `404`.
+  Endpoint text is redacted. Gatus keeps a bounded result count for each
   endpoint, so a windowed read reports `retention_limited`.
-- **Docker:** Use a Docker socket proxy that permits only GET routes. The
-  adapter sends `GET /containers/json?all=true` only, and it cannot use a Unix
-  socket directly. A proxy with write routes does not limit this source.
+- **Docker:** Use a Docker socket proxy that permits only
+  `GET /containers/json`. Other GET routes of the Docker API show environment
+  values and container files to each client of the proxy. The adapter sends
+  `GET /containers/json?all=true` only, and it cannot use a Unix socket directly.
   Container state text and labels are redacted. Container commands, environment
   values, and mounts never reach the evidence. The optional `api_version` value
   selects a versioned route, and the proxy must permit that exact read route.
@@ -143,7 +148,8 @@ It contains sources `gatus`, `prometheus`, and `alertmanager`, and the service
 
 - **Gatus:** No credential is set. Add an `auth` block only if the status route
   requires authentication. The adapter sends `GET /api/v1/endpoints/statuses`
-  only. Endpoint text is redacted, and a windowed read reports
+  only. It adds a final slash if the first request gives no response or a `404`.
+  Endpoint text is redacted, and a windowed read reports
   `retention_limited`.
 - **Prometheus:** Set `PROMETHEUS_PASSWORD`. This template uses basic
   authentication. Prometheus has no roles: each user can read every series.
@@ -172,7 +178,8 @@ It contains sources `gatus`, `proxmox`, and `proxmox-backup`, and the service
 
 - **Gatus:** No credential is set. Add an `auth` block only if the status route
   requires authentication. The adapter sends `GET /api/v1/endpoints/statuses`
-  only. Endpoint text is redacted, and a windowed read reports
+  only. It adds a final slash if the first request gives no response or a `404`.
+  Endpoint text is redacted, and a windowed read reports
   `retention_limited`.
 - **Proxmox VE:** Set `PROXMOX_TOKEN_SECRET` for the API token
   `monitoring@pve!readonly`. Assign the `PVEAuditor` role on the paths of the
@@ -187,9 +194,10 @@ It contains sources `gatus`, `proxmox`, and `proxmox-backup`, and the service
   UPID, user, node free text, and status message stay out. Every task window
   reports `retention_limited`. Task history is not a backup history.
 - **Proxmox Backup Server:** Set `PBS_TOKEN_SECRET` for the API token
-  `backup-reader@pbs!evidence`. Assign `DatastoreAudit` on the configured
-  datastore and `Sys.Audit` on `/system/tasks` for task history of other users.
-  A token cannot have more permissions than its user. The adapter sends
+  `backup-reader@pbs!evidence`. Assign the `DatastoreAudit` role on
+  `/datastore/{store}`. For the tasks of other users, also assign the `Audit`
+  role on `/system/tasks`: it holds the `Sys.Audit` privilege. A token cannot
+  have more permissions than its user, so both need the roles. The adapter sends
   `GET /status/datastore-usage`, `GET /admin/datastore`, and
   `GET /nodes/{node}/tasks` only, and it never calls a write route. Built-in
   redaction stays active. The datastore comment, source error text, task status
