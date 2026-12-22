@@ -785,10 +785,11 @@ value is unknown. OPNsense also sends `none` for a gateway that it does not
 monitor. A `none` state without a measurement thus has severity `unknown`.
 
 An interface state is `up`, `not_up`, or `unknown`. A `not_up` interface has
-severity `warning`, or `info` if the configuration disables it. A service with `running` equal to 1 is `running` with severity
-`info`. A service with `running` equal to 0 is `not_reported_running` with
-severity `unknown` and `attributes.reported_running: false`; a zero does not
-prove that the service is stopped.
+severity `warning`, or `info` if the configuration disables it. A service with
+`running` equal to 1 is `running` with severity `info`. A service with `running`
+equal to 0 is `not_reported_running` with severity `unknown` and
+`attributes.reported_running: false`; a zero does not prove that the service is
+stopped.
 
 The adapter drops addresses, MAC addresses, descriptions, routes, gateway
 monitor, firmware mirror, and licence data. It emits closed state words,

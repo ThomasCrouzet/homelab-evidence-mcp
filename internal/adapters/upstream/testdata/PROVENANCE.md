@@ -219,10 +219,10 @@ Verification levels:
   `components/api/__init__.py`. Level: documented-replay.
 - `homeassistant/history-minimal-2026.12.3.json`: Home Assistant Core 2026.12.3
   `GET /api/history/period/{start}` with `skip_initial_state`,
-  `minimal_response` and `no_attributes`. Level: documented-replay. The first inner row follows the
-  5-key `LazyState.as_dict` shape in `components/recorder/models/state.py`.
-  Reduced rows carry `state` and `last_changed`, as
-  `_sorted_significant_states_json` returns them in
+  `minimal_response` and `no_attributes`. Level: documented-replay. The first
+  inner row follows the 5-key `LazyState.as_dict` shape in
+  `components/recorder/models/state.py`. Reduced rows carry `state` and
+  `last_changed`, as `_sorted_significant_states_json` returns them in
   `components/recorder/history/__init__.py`.
 - `homeassistant/history-empty-2026.12.3.json`: Home Assistant Core 2026.12.3
   history response with no state rows. Level: synthetic-contract.
@@ -232,15 +232,15 @@ Verification levels:
 - `tailscale/devices-client-v2.13.0.json`: Tailscale control API
   `GET /api/v2/tailnet/{tailnet}/devices` with the default fields. Level:
   documented-replay. The API gives no version, so the file name has the version
-  of the client that the field names come from. Covers an online device with absent `lastSeen`, an offline
-  device with an old `lastSeen`, a connected device with an old `lastSeen` and
-  past `expires`, a device with missing `connectedToControl` and empty
-  `expires`, and an external device. Names, addresses, user, tags, and keys use
-  synthetic example values. The device schema follows
-  `tailscale/tailscale-client-go-v2` tag v2.13.0 `devices.go`, read on
-  2026-12-22. That file says that `lastSeen` is nil on a connected device. The
-  request example on <https://tailscale.com/api> shows a time, so the fixture
-  has both forms.
+  of the client that the field names come from. Covers an online device with
+  absent `lastSeen`, an offline device with an old `lastSeen`, a connected
+  device with an old `lastSeen` and past `expires`, a device with missing
+  `connectedToControl` and empty `expires`, and an external device. Names,
+  addresses, user, tags, and keys use synthetic example values. The device
+  schema follows `tailscale/tailscale-client-go-v2` tag v2.13.0 `devices.go`,
+  read on 2026-12-22. That file says that `lastSeen` is nil on a connected
+  device. The request example on <https://tailscale.com/api> shows a time, so
+  the fixture has both forms.
 
 ## Upstream references
 
