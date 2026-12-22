@@ -73,7 +73,7 @@ func TestUnifiWindowBoundsTheSnapshot(t *testing.T) {
 	if len(items) != 1 || outcome.ItemCount != 1 || items[0].Attributes["state"] != "offline" {
 		t.Fatalf("offline device in a current window: outcome %+v, items %+v", outcome, items)
 	}
-	if items[0].Attributes["last_heartbeat"] != now.Add(-72*time.Hour).Format(time.RFC3339) || items[0].Attributes["heartbeat_status"] != "stale" {
+	if items[0].Attributes["last_heartbeat"] != now.Add(-72*time.Hour).Truncate(time.Millisecond).Format(time.RFC3339Nano) || items[0].Attributes["heartbeat_status"] != "stale" {
 		t.Fatalf("offline heartbeat attributes %+v", items[0].Attributes)
 	}
 }

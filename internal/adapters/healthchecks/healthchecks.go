@@ -589,10 +589,10 @@ func (c *Client) itemFrom(serviceID string, ch check, observedAt, retrievedAt ti
 	// Do not give the UUID or ping URLs.
 
 	if lp, ok := parseTS(ch.LastPing); ok {
-		attrs["last_ping"] = lp.Format(time.RFC3339)
+		attrs["last_ping"] = lp.Format(time.RFC3339Nano)
 	}
 	if np, ok := parseTS(ch.NextPing); ok {
-		attrs["next_ping"] = np.Format(time.RFC3339)
+		attrs["next_ping"] = np.Format(time.RFC3339Nano)
 	}
 
 	sum, summaryRedactions, summaryCut := redaction.ApplyAndTruncate(c.Redact, rawSummary, 512)

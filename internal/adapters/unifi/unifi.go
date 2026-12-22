@@ -767,7 +767,7 @@ func (c *Client) statsItem(serviceID, selector string, record deviceRow, applica
 		}
 	}
 	if lastOK {
-		attrs["last_heartbeat"] = last.Format(time.RFC3339)
+		attrs["last_heartbeat"] = last.Format(time.RFC3339Nano)
 		age := retrieved.Sub(last)
 		if age >= 0 {
 			attrs["heartbeat_age_seconds"] = int64(age / time.Second)

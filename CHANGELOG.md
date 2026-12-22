@@ -149,6 +149,8 @@ This file records project changes. Its format uses
   cache supplies the response. `observed_at` keeps the collection time.
 - Report a healthy Loki binding with more than one available line as complete in
   `--doctor`. The diagnostic read of one line reported `truncated` before.
+- Keep the fractional seconds of `last_ping` and `next_ping` for Healthchecks.
+  `observed_at` does not change.
 
 ### Security
 

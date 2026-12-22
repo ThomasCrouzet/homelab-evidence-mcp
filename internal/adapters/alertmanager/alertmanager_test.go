@@ -61,7 +61,7 @@ var alertsBody = fmt.Sprintf(`[
   {
     "labels": {"alertname": "BackupStale", "instance": "backup1.example.internal"},
     "startsAt": "2026-12-22T06:00:00Z",
-    "endsAt": "2026-12-22T07:00:00Z",
+    "endsAt": "2026-12-22T07:00:00.434Z",
     "fingerprint": "9999888877776666",
     "status": {"state": "active", "silencedBy": [], "inhibitedBy": [], "mutedBy": []}
   }
@@ -217,6 +217,9 @@ func TestPastEndsAtIsNeverReportedAsFiring(t *testing.T) {
 		}
 		if item.Attributes["ends_at_passed"] != true {
 			t.Fatalf("the record must state that its endsAt has passed: %v", item.Attributes)
+		}
+		if item.Attributes["ends_at"] != "2026-12-22T07:00:00.434Z" {
+			t.Fatalf("ends_at must keep the source precision: %v", item.Attributes)
 		}
 		if strings.Contains(item.Summary, "active") || strings.Contains(item.Summary, "resolved") {
 			t.Fatalf("a past endsAt is neither active nor resolved: %q", item.Summary)

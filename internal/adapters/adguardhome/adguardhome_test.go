@@ -429,3 +429,20 @@ func TestSnapshotNeverReportsAStartTimeOf1970(t *testing.T) {
 		t.Fatalf("web_started_at=%v for a zero start time", value)
 	}
 }
+
+func TestSnapshotKeepsTheStartTimePrecision(t *testing.T) {
+	server := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == statusPath {
+			_, _ = w.Write([]byte(`{"protection_enabled":true,"running":true,"start_time":1790000000434}`))
+			return
+		}
+		_, _ = w.Write(fixture(t, "stats-v1.0.3.json"))
+	})
+	result, err := server.client.Snapshot(context.Background(), "dns", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value := result.Items[0].Attributes["web_started_at"]; value != "2026-09-21T14:13:20.434Z" {
+		t.Fatalf("web_started_at=%v", value)
+	}
+}
