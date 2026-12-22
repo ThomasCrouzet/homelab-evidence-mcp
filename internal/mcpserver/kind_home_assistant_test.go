@@ -57,4 +57,11 @@ func TestHomeAssistantWindowWithoutHistory(t *testing.T) {
 	if outcome.Status != "ok" || outcome.Reason != "" || len(items) != 1 || requests != 1 {
 		t.Fatalf("current window: outcome %+v, %d items, %d requests", outcome, len(items), requests)
 	}
+
+	// The window tolerance permits a start that is some seconds ahead.
+	outcome, items = collectHomeAssistantWindow(context.Background(), host, "boiler", ref,
+		registry.Window{Start: now.Add(20 * time.Second), End: now.Add(time.Minute), Limit: 10})
+	if len(items) != 0 || outcome.ItemCount != 0 || outcome.Reason != "empty_result" {
+		t.Fatalf("later window: outcome %+v, %d items", outcome, len(items))
+	}
 }

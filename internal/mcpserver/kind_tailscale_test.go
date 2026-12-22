@@ -47,7 +47,7 @@ func TestTailscaleWindowBoundsTheSnapshot(t *testing.T) {
 	}
 	outcome, items = collectTailscaleWindow(context.Background(), host, "edge", ref,
 		registry.Window{Start: now.Add(time.Hour), End: now.Add(2 * time.Hour), Limit: 10})
-	if len(items) != 0 || outcome.ItemCount != 0 {
+	if len(items) != 0 || outcome.ItemCount != 0 || outcome.Reason != "empty_result" {
 		t.Fatalf("later window: outcome %+v, items %+v", outcome, items)
 	}
 }

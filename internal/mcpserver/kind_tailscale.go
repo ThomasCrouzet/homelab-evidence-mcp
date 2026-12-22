@@ -79,6 +79,7 @@ func collectTailscaleWindow(ctx context.Context, host registry.Host, serviceID s
 	items = filterCurrentSnapshots(items, window.Start, window.End)
 	outcome.ItemCount = len(items)
 	markSnapshotHistory(&outcome, window.Start, window.End)
+	markEmpty(&outcome)
 	return outcome, items
 }
 
