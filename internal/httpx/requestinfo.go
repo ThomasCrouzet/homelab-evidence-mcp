@@ -8,6 +8,19 @@ import (
 
 type requestInfoKey struct{}
 
+type noStoreKey struct{}
+
+// WithoutStore keeps the responses of a context out of the source cache. Use it
+// for a body that holds a value that must not stay in memory after the read.
+func WithoutStore(ctx context.Context) context.Context {
+	return context.WithValue(ctx, noStoreKey{}, true)
+}
+
+func storeDisabled(ctx context.Context) bool {
+	disabled, _ := ctx.Value(noStoreKey{}).(bool)
+	return disabled
+}
+
 // RequestInfo records source cache use for one collection. It is optional and
 // never changes observation timestamps.
 type RequestInfo struct {

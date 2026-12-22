@@ -415,10 +415,10 @@ func TestCachePut_EvictsOldestFirst(t *testing.T) {
 	chunk := make([]byte, (maxCacheBytes/2)+1)
 	c.cachePut("oldest", http.StatusOK, chunk, time.Now(), false)
 	c.cachePut("newest", http.StatusOK, chunk, time.Now(), false)
-	if _, _, _, _, ok := c.cacheGet("oldest"); ok {
+	if _, ok := c.cacheGet("oldest"); ok {
 		t.Fatal("oldest entry should be evicted first")
 	}
-	if _, _, _, _, ok := c.cacheGet("newest"); !ok {
+	if _, ok := c.cacheGet("newest"); !ok {
 		t.Fatal("newest entry should remain")
 	}
 }
