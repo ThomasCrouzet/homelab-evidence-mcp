@@ -649,7 +649,8 @@ The Proxmox VE adapter has this behavior:
 - The adapter sends `GET /nodes/{node}/tasks` for the task window with fixed
   `since`, `until`, `limit`, and `source=all` query values. A tool argument
   cannot add a query value. A task maps to `event` with `observed_at` equal to
-  its `starttime`.
+  its `starttime`. The window selects a task by this time, so a task that starts
+  before the window and fails in it is not in the result.
 - A task with an empty `id` is a task of the node. Another task is evidence only
   when its `id` names a guest or a storage of the binding. The other tasks are
   not reported. They use the page limit, so a full page always reports

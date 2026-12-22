@@ -624,7 +624,7 @@ func (a *App) toolFailedCrons(ctx context.Context, _ *mcp.CallToolRequest, in fa
 		if slices.ContainsFunc(sources, func(o evidence.SourceOutcome) bool {
 			return o.Kind == proxmoxbackup.Kind && o.Status != "absent"
 		}) {
-			out.Note += " A Proxmox Backup Server item is a task that failed in the window. The server deletes old tasks, so the list can be incomplete."
+			out.Note += " A Proxmox Backup Server item is a failed task that started in the window. A task that started earlier is not in the list. The server deletes old tasks, so the list can be incomplete."
 		}
 		out.ByteBudget = a.Cfg.Limits.MaxIncidentBytes
 		// time_basis describes the retained items. Recompute it inside the

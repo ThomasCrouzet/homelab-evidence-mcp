@@ -65,6 +65,15 @@ This file records project changes. Its format uses
   `incident_context` name a new source kind only when the configuration has a
   source of that kind. `evidence_capabilities` and the tool schemas list each kind
   of the binary.
+- Add the read-only `kubernetes` adapter for the pod state and the core v1 events
+  of the configured namespaces. A label selector selects the pods, and the events
+  of these pods and of their direct owners.
+- Add the read-only `proxmox` adapter for the state of Proxmox VE nodes, and for
+  the state and the tasks of the guests and storages that the binding names.
+- Add the read-only `proxmox_backup` adapter for the state of one Proxmox Backup
+  Server datastore and its bounded task history. `failed_crons` also gives the
+  failed tasks that started in the window.
+- Add the evidence kinds `event` and `resource_state`.
 - Document why this GET-only server cannot read Pi-hole v6 or TrueNAS 26 and
   later. See `docs/transport-blocked-sources.md`.
 
@@ -106,6 +115,8 @@ This file records project changes. Its format uses
   second apart sort by source and service, so two runs give the same order.
   `order_confidence` does not change.
 - Keep one order for Healthchecks checks with equal times after a server restart.
+- Give the time of the current read in `retrieved_at` when the source response
+  cache supplies the response. `observed_at` keeps the collection time.
 
 ### Security
 
