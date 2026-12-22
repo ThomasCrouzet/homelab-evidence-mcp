@@ -120,6 +120,34 @@ sources:
     #   scheme: bearer
     #   token_env: NTFY_TOKEN
 
+  prometheus:
+    kind: prometheus
+    base_url: https://prometheus.example.internal
+    # Prometheus has basic authentication only. A bearer token needs a reverse
+    # proxy. Prometheus has no roles: each user can read every series.
+    # auth:
+    #   scheme: basic
+    #   username: evidence-reader
+    #   password_file: /run/secrets/prometheus_reader_password
+
+  alertmanager:
+    kind: alertmanager
+    base_url: https://alertmanager.example.internal
+    # The matcher filters are on the service binding. Add credentials only when
+    # the deployment protects the v2 routes.
+    # auth:
+    #   scheme: basic
+    #   username: am-reader
+    #   password_file: /run/secrets/alertmanager_reader_password
+
+  metrics:
+    kind: metrics
+    base_url: https://metrics.example.internal
+    # Add a token only when the metrics route needs authorization.
+    # auth:
+    #   scheme: bearer
+    #   token_env: METRICS_TOKEN
+
 # The auth block supports five schemes. Each one maps to one request header:
 #   bearer:        Authorization: Bearer TOKEN
 #   basic:         Authorization: Basic BASE64(USER_NAME:PASSWORD)
@@ -161,6 +189,31 @@ services:
       ntfy:
         source: ntfy
         topic: proxy-alerts
+      prometheus:
+        source: prometheus
+        queries:
+          - name: proxy_up
+            query: 'up{job="proxy"}'
+            warning_below: 1
+        metrics: [up]
+        labels: [job, instance]
+        # Name the rules of this service. Without this list, the adapter reads
+        # no rule state and no alert.
+        rules: [ProxyDown]
+        step: 1m
+        retention: 720h
+        series_limit: 50
+        sample_limit: 200
+      alertmanager:
+        source: alertmanager
+        alert_filter: ['alertname=~"Proxy.+"']
+        silence_filter: ['alertname=~"Proxy.+"']
+      metrics:
+        source: metrics
+        # Both allowlists are mandatory. A family or a label outside them never
+        # reaches the evidence.
+        families: [node_load1, node_memory_MemAvailable_bytes]
+        labels: [instance]
 
   - id: media
     display_name: Media Server

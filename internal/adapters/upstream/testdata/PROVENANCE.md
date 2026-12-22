@@ -47,6 +47,42 @@ Verification levels:
   priority.
 - `ntfy/replay-array-v2.37.2.json`: ntfy v2.37.2.
   Level: documented-replay. Covers the JSON array form with high priority.
+- `prometheus/query-vector-v3.17.0.json`: Prometheus v3.17.0 HTTP API.
+  Level: documented-replay. Covers an instant vector with one sample.
+- `prometheus/query-range-matrix-v3.17.0.json`: Prometheus v3.17.0 HTTP API.
+  Level: documented-replay. Covers a range matrix with two series and two
+  samples each.
+- `prometheus/rules-v3.17.0.json`: Prometheus v3.17.0 HTTP API.
+  Level: documented-replay. Covers a healthy rule group.
+- `prometheus/alerts-v3.17.0.json`: Prometheus v3.17.0 HTTP API.
+  Level: documented-replay. Covers one firing alert with an active time.
+- `prometheus/query-scalar-v3.17.0.json`: Prometheus v3.17.0 HTTP API.
+  Level: documented-replay. Covers a scalar result.
+- `prometheus/query-empty-v3.17.0.json`: Prometheus v3.17.0 HTTP API.
+  Level: documented-replay. Covers an empty instant vector.
+- `alertmanager/alerts-v0.35.1.json`: Alertmanager v0.35.1 API v2 alerts
+  route. Level: synthetic-contract. Covers an active alert, a silenced alert, and
+  a record whose `endsAt` has passed. The record shape follows the OpenAPI
+  document. The server does not send a zero or a passed `endsAt`.
+- `alertmanager/silences-v0.35.1.json`: Alertmanager v0.35.1 API v2
+  silences route. Level: documented-replay. Covers an active and an expired
+  silence with matchers.
+- `alertmanager/status-v0.35.1.json`: Alertmanager v0.35.1 API v2 status
+  route. Level: documented-replay. Covers the cluster state and a running
+  configuration that the adapter must not keep.
+- `alertmanager/alerts-malformed-v0.35.1.json`: Alertmanager v0.35.1 API v2
+  alerts route. Level: synthetic-contract. Covers one valid record, one
+  record with a wrong label type, and one record without a fingerprint.
+- `metrics/prometheus-text-v0.0.4-synthetic.txt`: Prometheus text exposition
+  format 0.0.4, as the Prometheus document states it.
+  Level: synthetic-contract. Covers a counter, a gauge, a histogram with three
+  buckets and `+Inf`, a summary with two quantiles, build information, and a
+  label set. No sample has a timestamp, because a scrape carries no event time.
+- `metrics/openmetrics-v1.0.0-counter-unit.txt`: OpenMetrics v1.0.0 test vector
+  `tests/testdata/parsers/counter_unit/metrics.txt`, byte for byte from the
+  release tag, licence Apache License 2.0.
+  Level: documented-replay. Covers `# UNIT`, the `_total` and `_created`
+  suffix, and the `# EOF` marker.
 
 ## Upstream references
 
@@ -58,6 +94,14 @@ Verification levels:
 - Beszel: <https://github.com/henrygd/beszel/releases/tag/v0.21.1>
 - ntfy: <https://github.com/binwiederhier/ntfy/releases/tag/v2.37.2> and
   <https://docs.ntfy.sh/subscribe/api/>
+- Prometheus: <https://github.com/prometheus/prometheus/blob/v3.17.0/docs/querying/api.md>
+  and <https://github.com/prometheus/prometheus/releases/tag/v3.17.0>
+- Alertmanager: <https://github.com/prometheus/alertmanager/releases/tag/v0.35.1>
+  and <https://github.com/prometheus/alertmanager/blob/v0.35.1/api/v2/openapi.yaml>
+- Prometheus text format:
+  <https://prometheus.io/docs/instrumenting/exposition_formats/>
+- OpenMetrics 1.0.0: <https://github.com/prometheus/OpenMetrics/tree/v1.0.0> and
+  <https://raw.githubusercontent.com/prometheus/OpenMetrics/v1.0.0/tests/testdata/parsers/counter_unit/metrics.txt>
 
 ## Review
 

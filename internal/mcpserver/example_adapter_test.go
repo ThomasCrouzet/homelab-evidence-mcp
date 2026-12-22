@@ -123,7 +123,7 @@ func exampleKind() registry.Kind {
 		CompatibilityNote: "GET /v1/state returns the state of one target",
 		Binding: config.BindingCodec{
 			Kind: "example",
-			Rank: 70,
+			Rank: 1000,
 			NewFileBinding: func() any {
 				return &fileExampleRef{}
 			},

@@ -178,7 +178,9 @@ cannot fit the budget.
 This is a serialized payload budget, not exact process memory. The minimum
 accepted value is 8192 bytes. The default is 262144 bytes. The maximum is
 4194304 bytes. A smaller value is rejected at configuration load because it
-cannot hold the envelope for the six source outcomes.
+cannot hold the envelope for the source outcomes. Each configured source kind
+adds one outcome, so a configuration with many kinds can need more than the
+minimum.
 
 ## Fields
 

@@ -203,7 +203,7 @@ func (a *App) readScope(ctx context.Context, members []*scopeMember, window regi
 		if member.outcome != "" {
 			continue
 		}
-		for _, kind := range a.catalog.Kinds() {
+		for _, kind := range a.reported.Kinds() {
 			binding := member.service.Sources.Binding(string(kind.Name))
 			if binding == nil || !kind.Supports(registry.ToolIncidentContext) {
 				continue
@@ -213,7 +213,7 @@ func (a *App) readScope(ctx context.Context, members []*scopeMember, window regi
 				byKey[key] = &scopeRead{kind: kind, binding: binding, serviceID: member.service.ID}
 				reads = append(reads, byKey[key])
 			}
-			origins[scopeOriginKey{member.service.ID, kind.Name}] = readOrigin(kind.Name, binding, key)
+			origins[scopeOriginKey{member.service.ID, kind.Name}] = readOrigin(kind, binding, key)
 		}
 	}
 	a.runScopeReads(ctx, reads, window)
@@ -222,7 +222,7 @@ func (a *App) readScope(ctx context.Context, members []*scopeMember, window regi
 		if member.outcome != "" {
 			continue
 		}
-		for _, kind := range a.catalog.Kinds() {
+		for _, kind := range a.reported.Kinds() {
 			if !kind.Supports(registry.ToolIncidentContext) {
 				member.sources = append(member.sources, evidence.SourceOutcome{Kind: kind.Name, ServiceID: member.service.ID,
 					Status: "skipped", Error: fmt.Sprintf("%s not queried by incident_context", kind.Name)})
@@ -338,12 +338,11 @@ func bindingKey(binding config.Binding) string {
 }
 
 // readOrigin gives the read and the clock that dated the items of a binding.
-// One Gatus, Healthchecks, or ntfy instance dates its records itself. A Loki
-// client dates its lines, so two Loki bindings can have two clocks.
-func readOrigin(kind evidence.SourceKind, binding config.Binding, key string) evidence.OrderOrigin {
+// The descriptor of the kind tells whether the instance dates its records. A
+// Loki client dates its lines, so two Loki bindings can have two clocks.
+func readOrigin(kind registry.Kind, binding config.Binding, key string) evidence.OrderOrigin {
 	origin := evidence.OrderOrigin{Read: key, Clock: key}
-	switch kind {
-	case evidence.SourceGatus, evidence.SourceHealthchecks, evidence.SourceNtfy:
+	if kind.InstanceClock {
 		origin.Clock = binding.SourceName()
 	}
 	return origin

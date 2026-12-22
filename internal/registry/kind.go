@@ -126,6 +126,14 @@ func (c Collector) missingReads(tool Tool) []string {
 type Kind struct {
 	// Name is the configuration kind and the evidence source name.
 	Name evidence.SourceKind
+	// AlwaysReported keeps the kind in every per-service output, also without a
+	// configured source. Only the kinds of the first release set it, so that
+	// their output stays compatible. Do not set it for a new kind.
+	AlwaysReported bool
+	// InstanceClock tells that one configured instance dates its records itself.
+	// Two reads of that instance then share one clock. Leave it false when the
+	// client of the instance dates the records.
+	InstanceClock bool
 	// Tools lists the MCP tools that read this kind.
 	Tools []Tool
 	// SummarySeverities lists the severities that the factual summary counts
@@ -277,6 +285,23 @@ func (c *Catalog) Kinds() []Kind {
 		return nil
 	}
 	return append([]Kind(nil), c.kinds...)
+}
+
+// Reported gives the kinds that the per-service outputs name: each kind that is
+// always reported, and each kind with a configured source. A kind that the
+// operator does not use therefore adds no absent row.
+func (c *Catalog) Reported(sources map[string]config.Source) *Catalog {
+	configured := make(map[string]bool, len(sources))
+	for _, source := range sources {
+		configured[source.Kind] = true
+	}
+	var kinds []Kind
+	for _, kind := range c.Kinds() {
+		if kind.AlwaysReported || configured[string(kind.Name)] {
+			kinds = append(kinds, kind)
+		}
+	}
+	return NewCatalog(kinds...)
 }
 
 // Lookup gives the descriptor of one kind.

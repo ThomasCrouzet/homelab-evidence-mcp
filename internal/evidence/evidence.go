@@ -16,6 +16,8 @@ const (
 	KindCronCheck     Kind = "cron_check"
 	KindMetricSample  Kind = "metric_sample"
 	KindNotification  Kind = "notification"
+	// KindAlertState is the state of an alert or a silence.
+	KindAlertState Kind = "alert_state"
 )
 
 // Severity is a closed vocabulary without causal interpretation.

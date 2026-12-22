@@ -540,8 +540,8 @@ func TestCacheBudget_OverwriteAndEntryCap(t *testing.T) {
 	budget := NewCacheBudget(1 << 20)
 	client := NewLockedClient(Options{CacheTTL: time.Minute, CacheBudget: budget})
 	now := time.Now()
-	client.cachePutWithTTL("same", http.StatusOK, []byte("aaaa"), now, time.Minute, false)
-	client.cachePutWithTTL("same", http.StatusOK, []byte("bb"), now, time.Minute, false)
+	client.cachePutWithTTL("same", http.StatusOK, []byte("aaaa"), now, time.Minute, false, "")
+	client.cachePutWithTTL("same", http.StatusOK, []byte("bb"), now, time.Minute, false, "")
 	if used := cacheBudgetUsed(budget); used != 2 {
 		t.Fatalf("used after overwrite=%d, want 2", used)
 	}
@@ -553,7 +553,7 @@ func TestCacheBudget_OverwriteAndEntryCap(t *testing.T) {
 	}
 
 	for i := 0; i < maxCacheEntries+10; i++ {
-		client.cachePutWithTTL(fmt.Sprintf("entry-%03d", i), http.StatusOK, []byte("z"), now, time.Minute, false)
+		client.cachePutWithTTL(fmt.Sprintf("entry-%03d", i), http.StatusOK, []byte("z"), now, time.Minute, false, "")
 	}
 	client.mu.Lock()
 	entries := len(client.cache)

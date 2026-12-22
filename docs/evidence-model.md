@@ -6,10 +6,11 @@ Each evidence item has these fields:
 
 - `id` is an opaque, process-local identifier.
 - `service_id` is the canonical service identifier.
-- `source` is `gatus`, `docker`, `loki`, `healthchecks`, `beszel`, or `ntfy`.
+- `source` is `gatus`, `docker`, `loki`, `healthchecks`, `beszel`, `ntfy`,
+  `prometheus`, `alertmanager`, or `metrics`.
 - `source_id` is the source-specific identity.
 - `kind` is `endpoint_check`, `container_state`, `log_line`, `cron_check`,
-  `metric_sample`, or `notification`.
+  `metric_sample`, `notification`, or `alert_state`.
 - `observed_at` is the observation time at the source.
 - `retrieved_at` is the time when the server made the response.
 - `window_start` and `window_end` give the requested window when applicable.
@@ -83,6 +84,10 @@ The sources set `observed_at` as follows:
   never a substitute source time.
   The ntfy replay endpoint is a short-lived cache. Every ntfy source reports
   `retention_limited: true` and `complete: false`.
+- **Prometheus**: `observed_at` contains the evaluation time of a query result,
+  or the alert active time. The scraped sample can be older than the evaluation
+  time, so its freshness is `unknown`. A rule has no source time, so
+  `observed_at` contains the read time and the freshness is `unknown`.
 
 When the source response cache supplies a current snapshot, `observed_at`
 keeps its initial time. `retrieved_at` contains the time the source response
@@ -300,7 +305,9 @@ uses MCP `isError: true` with a text envelope that contains `reason`. A valid
 empty log search stays successful.
 
 `absent` and `skipped` sources are outside request coverage. `absent` means the
-service has no binding. `skipped` means the tool does not query that source.
+service has no binding. The first six kinds always report it. A later kind
+reports it only when the configuration has a source of that kind. `skipped`
+means the tool does not query that source.
 
 ## Honesty rules
 

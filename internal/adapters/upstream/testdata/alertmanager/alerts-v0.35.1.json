@@ -1,0 +1,66 @@
+[
+  {
+    "labels": {
+      "alertname": "ServiceDown",
+      "instance": "db1.example.internal",
+      "job": "node",
+      "severity": "critical"
+    },
+    "annotations": {
+      "summary": "db1 is down",
+      "runbook_url": "https://runbooks.example.invalid/db"
+    },
+    "startsAt": "2026-10-20T09:40:00Z",
+    "endsAt": "0001-01-01T00:00:00Z",
+    "generatorURL": "https://prometheus.example.invalid/graph?g0.expr=up",
+    "fingerprint": "0a1b2c3d4e5f6071",
+    "status": {
+      "state": "active",
+      "silencedBy": [],
+      "inhibitedBy": [],
+      "mutedBy": []
+    }
+  },
+  {
+    "labels": {
+      "alertname": "BackupStale",
+      "instance": "backup1.example.internal",
+      "job": "backup",
+      "severity": "warning"
+    },
+    "annotations": {
+      "summary": "the last backup is older than 26h"
+    },
+    "startsAt": "2026-10-20T08:30:00Z",
+    "endsAt": "2026-10-20T09:00:00Z",
+    "generatorURL": "https://prometheus.example.invalid/graph?g0.expr=backup_age",
+    "fingerprint": "1021324354657687",
+    "status": {
+      "state": "active",
+      "silencedBy": [],
+      "inhibitedBy": [],
+      "mutedBy": []
+    }
+  },
+  {
+    "labels": {
+      "alertname": "DiskFull",
+      "instance": "nas.example.internal",
+      "job": "node",
+      "severity": "warning"
+    },
+    "annotations": {
+      "summary": "the data volume is 91% full"
+    },
+    "startsAt": "2026-10-20T10:05:00Z",
+    "endsAt": "0001-01-01T00:00:00Z",
+    "generatorURL": "https://prometheus.example.invalid/graph?g0.expr=disk",
+    "fingerprint": "2031425364758697",
+    "status": {
+      "state": "suppressed",
+      "silencedBy": ["5b3f0f6e-1f0a-4a55-9a49-2f93f4dbb6c1"],
+      "inhibitedBy": [],
+      "mutedBy": []
+    }
+  }
+]

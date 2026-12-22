@@ -1,0 +1,21 @@
+{
+  "status": "success",
+  "data": {
+    "alerts": [
+      {
+        "labels": {
+          "alertname": "ApiDown",
+          "severity": "critical",
+          "job": "api",
+          "instance": "localhost:9090"
+        },
+        "annotations": {
+          "summary": "The api target is down"
+        },
+        "state": "firing",
+        "activeAt": "2026-11-19T11:55:00Z",
+        "value": "0e+00"
+      }
+    ]
+  }
+}

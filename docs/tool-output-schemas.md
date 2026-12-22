@@ -23,9 +23,9 @@ carries the same facts in pretty-printed JSON.
 - `severity` is `info`, `warning`, `error`, `critical`, or `unknown`.
 - `freshness` is `live`, `recent`, `stale`, `unknown`, `cached`, or `missing`.
 - `source` and source outcome `kind` are `gatus`, `docker`, `loki`,
-  `healthchecks`, `beszel`, or `ntfy`.
+  `healthchecks`, `beszel`, `ntfy`, `prometheus`, `alertmanager`, or `metrics`.
 - Evidence `kind` is `endpoint_check`, `container_state`, `log_line`,
-  `cron_check`, `metric_sample`, or `notification`.
+  `cron_check`, `metric_sample`, `notification`, or `alert_state`.
 - Source `status` is `ok`, `error`, `skipped`, `timeout`, `absent`, or
   `canceled`.
 - Source `reason` is a coverage code. See the

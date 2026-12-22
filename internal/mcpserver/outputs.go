@@ -225,20 +225,26 @@ func sourceKindEnum() []any {
 }
 
 // coverageSchema gives the per-kind coverage flags in catalog order. A new
-// kind appears here without a schema edit.
+// kind appears here without a schema edit. It is optional, because a service
+// names it only with a configured source.
 func coverageSchema() *jsonschema.Schema {
-	names := builtinCatalog().Names()
-	properties := make(map[string]*jsonschema.Schema, len(names))
-	required := make([]string, 0, len(names))
-	for _, name := range names {
-		properties[string(name)] = &jsonschema.Schema{Type: "boolean"}
-		required = append(required, string(name))
+	kinds := builtinCatalog().Kinds()
+	properties := make(map[string]*jsonschema.Schema, len(kinds))
+	order := make([]string, 0, len(kinds))
+	var required []string
+	for _, kind := range kinds {
+		name := string(kind.Name)
+		properties[name] = &jsonschema.Schema{Type: "boolean"}
+		order = append(order, name)
+		if kind.AlwaysReported {
+			required = append(required, name)
+		}
 	}
 	return &jsonschema.Schema{
 		Type:                 "object",
 		Properties:           properties,
 		Required:             required,
-		PropertyOrder:        required,
+		PropertyOrder:        order,
 		AdditionalProperties: &jsonschema.Schema{Not: &jsonschema.Schema{}},
 	}
 }
@@ -247,7 +253,7 @@ func evidenceKindEnum() []any {
 	return stringEnum(string(evidence.KindEndpointCheck),
 		string(evidence.KindContainer), string(evidence.KindLogLine),
 		string(evidence.KindCronCheck), string(evidence.KindMetricSample),
-		string(evidence.KindNotification))
+		string(evidence.KindNotification), string(evidence.KindAlertState))
 }
 
 func severityEnum() []any {

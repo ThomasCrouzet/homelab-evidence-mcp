@@ -20,6 +20,7 @@ func lokiKind() registry.Kind {
 	}
 	return registry.Kind{
 		Name:              evidence.SourceLoki,
+		AlwaysReported:    true,
 		Tools:             []registry.Tool{registry.ToolSearchLogs, registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityCritical},
 		Capabilities:      []string{"search_logs", "incident_context", "historical_results"},

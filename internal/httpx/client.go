@@ -77,7 +77,14 @@ type cacheEntry struct {
 	collectedAt time.Time
 	expiresAt   time.Time
 	truncated   bool
+	// contentType keeps the media type, because an adapter can select its
+	// parser from it.
+	contentType string
 }
+
+// maxCachedContentType bounds the media type of one cache entry. A longer value
+// is not a media type that an adapter reads.
+const maxCachedContentType = 256
 
 // LockedClient sends GET requests only to destinations in its registry.
 type LockedClient struct {
@@ -399,24 +406,30 @@ func (c *LockedClient) Get(ctx context.Context, destName, path string, headers m
 	cacheKey := destName + "\n" + keyedFingerprint("path", path, c.cacheKey[:]) +
 		"\n" + headerFingerprint(headers, c.cacheKey[:])
 	info := requestInfoFrom(ctx)
-	if c.cacheTTL > 0 {
-		if body, status, collectedAt, truncated, ok := c.cacheGet(cacheKey); ok {
+	cacheable := c.cacheTTL > 0 && !storeDisabled(ctx)
+	if cacheable {
+		if entry, ok := c.cacheGet(cacheKey); ok {
 			c.hits.Add(1)
-			info.recordHit(collectedAt)
+			info.recordHit(entry.collectedAt)
 			header := http.Header{
-				cacheTimeHeader: []string{collectedAt.Format(time.RFC3339Nano)},
+				cacheTimeHeader: []string{entry.collectedAt.Format(time.RFC3339Nano)},
 			}
-			if truncated {
+			if entry.contentType != "" {
+				header.Set("Content-Type", entry.contentType)
+			}
+			if entry.truncated {
 				header.Set(UpstreamTruncatedHeader, "1")
 			}
 			resp := &http.Response{
-				StatusCode: status,
+				StatusCode: entry.status,
 				Header:     header,
 				Body:       http.NoBody,
 			}
-			return resp, body, nil
+			return resp, entry.body, nil
 		}
 		c.misses.Add(1)
+		info.recordMiss()
+	} else if c.cacheTTL > 0 {
 		info.recordMiss()
 	} else {
 		info.recordDisabled()
@@ -582,9 +595,10 @@ func (c *LockedClient) fetch(ctx context.Context, destName string, full *url.URL
 		collectedAt := c.clock()
 		info.recordMissTime(collectedAt)
 		resp.Header.Set(cacheTimeHeader, collectedAt.Format(time.RFC3339Nano))
-		if c.cacheTTL > 0 && resp.StatusCode == http.StatusOK {
+		if c.cacheTTL > 0 && !storeDisabled(ctx) && resp.StatusCode == http.StatusOK {
 			if lifetime, storable := sourceCacheLifetime(resp.Header, c.cacheTTL); storable && lifetime > 0 {
-				c.cachePutWithTTL(cacheKey, resp.StatusCode, body, collectedAt, lifetime, headerFlag(resp.Header, UpstreamTruncatedHeader))
+				c.cachePutWithTTL(cacheKey, resp.StatusCode, body, collectedAt, lifetime,
+					headerFlag(resp.Header, UpstreamTruncatedHeader), resp.Header.Get("Content-Type"))
 			}
 		}
 		return resp, body, nil
@@ -791,7 +805,8 @@ func keyedFingerprint(label, value string, key []byte) string {
 	return "<keyed:" + hex.EncodeToString(mac.Sum(nil)[:12]) + ">"
 }
 
-func (c *LockedClient) cacheGet(key string) ([]byte, int, time.Time, bool, bool) {
+// cacheGet gives a copy of one live cache entry.
+func (c *LockedClient) cacheGet(key string) (cacheEntry, bool) {
 	if c.budget != nil {
 		c.budget.mu.Lock()
 		defer c.budget.mu.Unlock()
@@ -800,22 +815,21 @@ func (c *LockedClient) cacheGet(key string) ([]byte, int, time.Time, bool, bool)
 	defer c.mu.Unlock()
 	e, ok := c.cache[key]
 	if !ok {
-		return nil, 0, time.Time{}, false, false
+		return cacheEntry{}, false
 	}
 	if now := c.clock(); now.After(e.expiresAt) {
 		c.removeCacheLocked(key)
-		return nil, 0, time.Time{}, false, false
+		return cacheEntry{}, false
 	}
-	body := make([]byte, len(e.body))
-	copy(body, e.body)
-	return body, e.status, e.collectedAt, e.truncated, true
+	e.body = bytes.Clone(e.body)
+	return e, true
 }
 
 func (c *LockedClient) cachePut(key string, status int, body []byte, collectedAt time.Time, truncated bool) {
-	c.cachePutWithTTL(key, status, body, collectedAt, c.cacheTTL, truncated)
+	c.cachePutWithTTL(key, status, body, collectedAt, c.cacheTTL, truncated, "")
 }
 
-func (c *LockedClient) cachePutWithTTL(key string, status int, body []byte, collectedAt time.Time, ttl time.Duration, truncated bool) {
+func (c *LockedClient) cachePutWithTTL(key string, status int, body []byte, collectedAt time.Time, ttl time.Duration, truncated bool, contentType string) {
 	budget := c.budget
 	if budget != nil {
 		budget.mu.Lock()
@@ -874,6 +888,9 @@ func (c *LockedClient) cachePutWithTTL(key string, status int, body []byte, coll
 	}
 	cp := make([]byte, len(body))
 	copy(cp, body)
+	if len(contentType) > maxCachedContentType {
+		contentType = ""
+	}
 	c.mu.Lock()
 	c.cache[key] = cacheEntry{
 		status:      status,
@@ -881,6 +898,7 @@ func (c *LockedClient) cachePutWithTTL(key string, status int, body []byte, coll
 		collectedAt: collectedAt.UTC(),
 		expiresAt:   now.Add(ttl),
 		truncated:   truncated,
+		contentType: contentType,
 	}
 	c.cacheOrder = append(c.cacheOrder, key)
 	c.cacheBytes += bodyBytes

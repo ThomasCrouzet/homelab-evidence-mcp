@@ -1,0 +1,46 @@
+[
+  {
+    "id": "5b3f0f6e-1f0a-4a55-9a49-2f93f4dbb6c1",
+    "status": {
+      "state": "active"
+    },
+    "updatedAt": "2026-10-20T09:50:00Z",
+    "comment": "nightly maintenance window",
+    "createdBy": "operator-login",
+    "startsAt": "2026-10-20T09:50:00Z",
+    "endsAt": "2026-10-20T12:00:00Z",
+    "matchers": [
+      {
+        "name": "alertname",
+        "value": "DiskFull",
+        "isRegex": false,
+        "isEqual": true
+      },
+      {
+        "name": "instance",
+        "value": "nas.example.internal",
+        "isRegex": false,
+        "isEqual": true
+      }
+    ]
+  },
+  {
+    "id": "aa0c9b12-77de-4b1f-8a11-77e2aa21c001",
+    "status": {
+      "state": "expired"
+    },
+    "updatedAt": "2026-10-20T08:10:00Z",
+    "comment": "older window",
+    "createdBy": "operator-login",
+    "startsAt": "2026-10-20T08:10:00Z",
+    "endsAt": "2026-10-20T08:40:00Z",
+    "matchers": [
+      {
+        "name": "alertname",
+        "value": "OldAlert",
+        "isRegex": false,
+        "isEqual": true
+      }
+    ]
+  }
+]

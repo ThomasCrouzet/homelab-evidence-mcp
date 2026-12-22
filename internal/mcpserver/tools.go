@@ -266,7 +266,7 @@ func (a *App) toolServiceStatus(ctx context.Context, _ *mcp.CallToolRequest, in 
 			items = append(items, its...)
 		}
 
-		for _, kind := range a.catalog.Kinds() {
+		for _, kind := range a.reported.Kinds() {
 			if !kind.Supports(registry.ToolServiceStatus) {
 				add(evidence.SourceOutcome{Kind: kind.Name, Status: "skipped",
 					Error: fmt.Sprintf("%s not queried by service_status", kind.Name)})
@@ -380,7 +380,7 @@ func (a *App) toolIncidentContext(ctx context.Context, _ *mcp.CallToolRequest, i
 			items = append(items, its...)
 		}
 
-		for _, kind := range a.catalog.Kinds() {
+		for _, kind := range a.reported.Kinds() {
 			if !kind.Supports(registry.ToolIncidentContext) {
 				add(evidence.SourceOutcome{Kind: kind.Name, Status: "skipped",
 					Error: fmt.Sprintf("%s not queried by incident_context", kind.Name)})
@@ -579,7 +579,7 @@ func (a *App) toolFailedCrons(ctx context.Context, _ *mcp.CallToolRequest, in fa
 			// configured source with no registered binding stays excluded and
 			// explicitly reports that limit instead of exposing every check.
 			cronWindow := registry.Window{Start: winStart, End: winEnd}
-			for _, kind := range a.catalog.WithTool(registry.ToolFailedCrons) {
+			for _, kind := range a.reported.WithTool(registry.ToolFailedCrons) {
 				registeredOutcomes, registeredItems, excluded := kind.Collector.Crons(ctx, a, a.Registry.All(), cronWindow)
 				sources = append(sources, registeredOutcomes...)
 				items = append(items, registeredItems...)

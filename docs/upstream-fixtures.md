@@ -66,6 +66,14 @@ release that the live check used.
   route
   Gap: no live PocketBase access-rule check. Upstream documentation does not
   publish the `systems` or `data` pagination wrappers
+- **Prometheus**:
+  Compatibility: unverified
+  Upstream version: Prometheus v3.17.0
+  Evidence: documented replay of the six responses under
+  `internal/adapters/upstream/testdata/prometheus/`
+  Access path: `GET /api/v1/query`, `GET /api/v1/query_range`,
+  `GET /api/v1/rules`, and `GET /api/v1/alerts` with an optional credential
+  Gap: no live Prometheus or token-scope check. No scrape target is queried.
 - **ntfy**:
   Compatibility: unverified
   Upstream version: ntfy v2.37.2
@@ -73,6 +81,25 @@ release that the live check used.
   `internal/adapters/upstream/testdata/ntfy/replay-v2.37.2.ndjson`
   Access path: `GET /{topic}/json?poll=1&since=<unix>`
   Gap: no live topic ACL or token-scope check
+- **Alertmanager**:
+  Compatibility: unverified
+  Upstream version: Alertmanager v0.35.1 (API v2)
+  Evidence: documented replay of the four files under
+  `internal/adapters/upstream/testdata/alertmanager/`, with synthetic coverage
+  of a silenced alert, a record whose `endsAt` has passed, and two malformed
+  records
+  Access path: `GET /api/v2/status`, `GET /api/v2/alerts`, `GET /api/v2/silences`
+  Gap: no live check. The API does not return a resolved alert, so no replay can
+  watch a recovery
+- **Metrics**:
+  Compatibility: unverified
+  Upstream version: Prometheus text format 0.0.4 and OpenMetrics v1.0.0
+  Evidence: documented replay of
+  `internal/adapters/upstream/testdata/metrics/openmetrics-v1.0.0-counter-unit.txt`,
+  with synthetic coverage of a Prometheus text 0.0.4 scrape in the same directory
+  Access path: `GET /metrics` on one fixed URL for each source, with an optional
+  token
+  Gap: no live exporter check and no token-scope check
 
 ## Read-only scopes
 
@@ -87,8 +114,16 @@ the upstream scope:
 - Loki: use a token with query permission only.
 - Beszel: use a token with read access to the systems collection.
 - ntfy: use a token that can read the configured topic.
+- Prometheus: use a basic authentication user. Prometheus has no roles, so this
+  user can read every series, rule, and alert. A bearer token needs a reverse
+  proxy. The narrowest scope is a proxy rule that permits `GET` on the four
+  routes of the adapter.
+- Metrics: use a token that can read the metrics route of the exporter.
 - Gatus: the status route is read-only. If the deployment uses a token, give it
   read access only.
+- Alertmanager: use a basic authentication user. Alertmanager has no roles, so
+  this user can also create a silence. The narrowest scope is a proxy rule that
+  permits `GET` on the three routes of the adapter.
 
 The server does not refresh, rotate, or create credentials. Provision and rotate
 them outside the server. A restart reads the new value from `token_env` or

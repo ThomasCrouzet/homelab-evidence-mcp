@@ -18,7 +18,8 @@
 ## Why homelab-evidence-mcp?
 
 For homelab operators investigating an incident, this Go binary collects
-evidence from Gatus, Docker Engine, Loki, Healthchecks, Beszel, and ntfy.
+evidence from Gatus, Docker Engine, Loki, Healthchecks, Beszel, ntfy,
+Prometheus, Alertmanager, and metrics endpoints.
 A configured `service_id` connects each service's identities across sources.
 The MCP client receives one redacted timeline with timestamps, source states,
 and collection limits.
@@ -40,7 +41,7 @@ Source requests send credentials and query parameters to configured APIs.
 Redacted results go to the MCP client, which may send them to its model provider.
 The optional audit file persists operation metadata locally.
 
-![Six GET-only adapters feed a service registry and a redacted evidence timeline.](docs/diagrams/evidence-flow.svg)
+![GET-only adapters feed a service registry and a redacted evidence timeline.](docs/diagrams/evidence-flow.svg)
 
 <!-- readme:section capabilities -->
 ## Source adapters
@@ -56,6 +57,9 @@ All routes below use `GET`.
 | Healthchecks | `/api/v3/checks/`, optional flips | States or transitions |
 | Beszel | `/api/collections/systems/records` | Host snapshot |
 | ntfy | `/{topic}/json?poll=1&since=<unix>` | Notifications |
+| Prometheus | `/api/v1/query` and others | Metric samples, alerts |
+| Alertmanager | `/api/v2/alerts` and `/api/v2/silences` | Alert and silence |
+| Metrics | `/metrics` | Numeric samples |
 
 Gatus selects the latest status by the greatest valid timestamp. An undated
 record or a record without a success field makes the snapshot coverage
@@ -66,7 +70,10 @@ also put the version in `base_url`.
 Docker evidence excludes `Config.Env` and raw mounts.
 Healthchecks evidence excludes ping URLs and UUIDs.
 Beszel also supports `/api/systems` and compatible fallback routes.
-Loki selectors and ntfy topics come from configuration, not tool arguments.
+Loki selectors, ntfy topics, and PromQL expressions come from configuration,
+not tool arguments.
+Prometheus also reads `/api/v1/query_range`, `/api/v1/rules`, and
+`/api/v1/alerts`.
 See [tested API contracts](docs/api-compatibility.md) for formats and limits.
 
 ### Evidence model
@@ -129,7 +136,7 @@ from the evidence model instead. Examples are `upstream_error`,
 `source_concurrency_limited`, and `retry_exhausted`.
 
 `service_status` marks Loki and ntfy as `skipped`.
-It collects Gatus, Docker, Healthchecks, and Beszel snapshots.
+It collects Gatus, Docker, Healthchecks, Beszel, and Alertmanager snapshots.
 `search_logs` accepts optional `text`, `regex`, and `limit` arguments.
 Every evidence result keeps `complete` equal to `source_complete`.
 `delivery_complete` and the omission fields describe local output loss only.
@@ -418,7 +425,7 @@ Run these commands from the repository root:
 
 ```bash
 make test          # Race tests, then executable stdio E2E tests
-make test-e2e      # Real binary against six local HTTP fixtures
+make test-e2e      # Real binary against local HTTP fixtures
 make test-quick    # Tests without race detection or executable E2E
 make test-live     # Opt-in live read-only check with an operator config
 make lint-docs     # Markdown checks
@@ -434,7 +441,7 @@ make build
 It downloads markdownlint-cli2 on first use.
 `make lint` needs golangci-lint 2.15.0 and defaults to Go toolchain 1.26.12.
 Tests use local fixtures without live homelab credentials.
-The executable E2E suite covers all seven tools and six adapters.
+The executable E2E suite covers all seven tools and every adapter.
 Versioned upstream fixtures and their verification levels are in
 [upstream fixtures](docs/upstream-fixtures.md).
 It saves logs and revision, working-tree, fixture, environment, and result
@@ -471,7 +478,7 @@ See [Contributing](CONTRIBUTING.md) for the development and test rules.
 ## Status
 
 **v0.3.0, active development.** Released on 2026-11-30.
-The implemented scope includes six source families and seven stdio MCP tools.
+The implemented scope includes the source adapters above and seven stdio MCP tools.
 API compatibility claims cover local fixture structures, not every deployed
 upstream version.
 
