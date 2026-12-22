@@ -200,6 +200,33 @@ Verification levels:
   Every hostname and address is an example value in the `invalid` domain or
   the documentation ranges.
 
+- `homeassistant/state-available-2026.12.3.json`: Home Assistant Core
+  2026.12.3 `GET /api/states/{entity_id}`. Level: documented-replay. Fields
+  follow `State.as_dict` in `homeassistant/core.py`; the `last_reported`,
+  `last_updated`, `context` and free-form attributes are present. The sensor
+  state and attribute values are synthetic.
+- `homeassistant/state-unavailable-2026.12.3.json`: Home Assistant Core
+  2026.12.3 `GET /api/states/{entity_id}` with the plain state string
+  `unavailable`. Level: documented-replay.
+- `homeassistant/state-unknown-2026.12.3.json`: Home Assistant Core 2026.12.3
+  `GET /api/states/{entity_id}` with the plain state string `unknown`.
+  Level: documented-replay.
+- `homeassistant/entity-not-found-2026.12.3.json`: Home Assistant Core
+  2026.12.3 HTTP 404 body of the entity state view, from
+  `components/api/__init__.py`. Level: documented-replay.
+- `homeassistant/history-minimal-2026.12.3.json`: Home Assistant Core 2026.12.3
+  `GET /api/history/period/{start}` with `minimal_response` and
+  `no_attributes`. Level: documented-replay. The first inner row follows the
+  5-key `LazyState.as_dict` shape in `components/recorder/models/state.py`.
+  Reduced rows carry `state` and `last_changed`, as
+  `_sorted_significant_states_json` returns them in
+  `components/recorder/history/__init__.py`.
+- `homeassistant/history-empty-2026.12.3.json`: Home Assistant Core 2026.12.3
+  history response with no state rows. Level: synthetic-contract.
+- `homeassistant/logbook-2026.12.3.json`: Home Assistant Core 2026.12.3
+  `GET /api/logbook/{start}` entry. Level: synthetic-contract. Covers `when`,
+  `state`, `entity_id`, `name` and `message`; the adapter reads only `when`.
+
 ## Upstream references
 
 - Gatus: <https://github.com/TwiN/gatus/releases/tag/v5.38.0>
@@ -226,6 +253,12 @@ Verification levels:
   <https://docs.opnsense.org/development/how-tos/api.html>
 - AdGuard Home: <https://github.com/AdguardTeam/AdGuardHome/releases/tag/v1.0.3>
   and <https://github.com/AdguardTeam/AdGuardHome/blob/v1.0.3/openapi/openapi.yaml>
+- Home Assistant Core:
+  <https://github.com/home-assistant/core/releases/tag/2026.12.3> and the REST
+  API views in `homeassistant/components/api/__init__.py`,
+  `homeassistant/components/history/__init__.py`,
+  `homeassistant/components/recorder/history/__init__.py` and
+  `homeassistant/components/logbook/rest_api.py` at that tag
 
 ## Review
 

@@ -19,8 +19,8 @@
 
 For homelab operators investigating an incident, this Go binary collects
 evidence from Gatus, Docker Engine, Loki, Healthchecks, Beszel, ntfy,
-Prometheus, Alertmanager, metrics endpoints, Kubernetes, Proxmox VE, and
-Proxmox Backup Server.
+Prometheus, Alertmanager, metrics endpoints, Kubernetes, Proxmox VE,
+Proxmox Backup Server, and Home Assistant.
 A configured `service_id` connects each service's identities across sources.
 The MCP client receives one redacted timeline with timestamps, source states,
 and collection limits.
@@ -66,6 +66,7 @@ All routes below use `GET`.
 | Proxmox Backup | `/status/datastore-usage` | Datastore state and tasks |
 | OPNsense | `/api/core/firmware/status` | Firmware and object state |
 | AdGuard Home | `/control/status` and `/control/stats` | DNS state, opt-in |
+| Home Assistant | `/api/states/{entity_id}` | State, history, logbook |
 
 Gatus selects the latest status by the greatest valid timestamp. An undated
 record or a record without a success field makes the snapshot coverage
@@ -87,6 +88,9 @@ Task history has a retention limit and is not a backup history.
 OPNsense reads firmware, gateway, interface, and service state only. It never
 calls `/api/core/system/status`, a log route, or a route that needs `POST`.
 A past window answers `unsupported_history`.
+Home Assistant reads one entity state for each allowlisted entity. History and
+logbook reads are opt-in and bounded. The logbook reports only the time, the
+domain and the configured entity.
 See [tested API contracts](docs/api-compatibility.md) for formats and limits.
 
 ### Evidence model
@@ -153,6 +157,8 @@ It collects Gatus, Docker, Healthchecks, Beszel, Alertmanager, Kubernetes,
 Proxmox VE, Proxmox Backup Server, and AdGuard Home snapshots.
 The AdGuard Home query log is opt-in in the binding and appears as `log_line`
 items in `incident_context`. The kind is not part of `search_logs`.
+@@SNAP@@
+Proxmox VE, Proxmox Backup Server, and Home Assistant snapshots.
 `search_logs` accepts optional `text`, `regex`, and `limit` arguments.
 Every evidence result keeps `complete` equal to `source_complete`.
 `delivery_complete` and the omission fields describe local output loss only.

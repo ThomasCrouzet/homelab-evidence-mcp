@@ -25,6 +25,7 @@ func builtinKinds() []registry.Kind {
 		proxmoxBackupKind(),
 		opnsenseKind(),
 		adguardHomeKind(),
+		homeAssistantKind(),
 	}
 }
 

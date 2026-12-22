@@ -507,6 +507,41 @@ The metrics adapter has this behavior:
   complete lines before the cut, sets `local_truncated: true`, and reports the
   partial result. It does not report a complete body.
 
+## Home Assistant
+
+The Home Assistant adapter reads entity state, bounded history and bounded
+logbook entries from Home Assistant Core 2026.12.3. It has this behavior:
+
+- The source `base_url` is the Home Assistant base URL without `/api`. The
+  adapter sends `GET /api/states/{entity_id}` for each allowlisted entity. It
+  never sends `GET /api/states`, a write route, or a service call.
+- The binding gives an entity allowlist of one to 64 entity ids. It refuses
+  `person`, `device_tracker` and `zone` entities because their state is a
+  location. No tool argument can change the entity list or path.
+- An entity state row reports only the entity id, the state string, and the
+  attributes `unit_of_measurement` and `device_class`. The adapter redacts and
+  bounds all text. Other attributes and metadata never enter the evidence.
+- A `404` for one entity gives an explicit `resource_state` item with
+  `found: false` and `freshness: missing`. It does not hide the other entities
+  and makes the read partial. If every configured entity is absent, the read
+  fails with `unmatched_binding`.
+- `unavailable` and `unknown` are plain state strings. They give severity
+  `error` and `unknown` with the normal item shape.
+- History and logbook reads are opt-in on the binding. `incident_context` uses
+  `GET /api/history/period/{start}` with `filter_entity_id`, `end_time`,
+  `minimal_response`, `no_attributes` and `significant_changes_only=0`. It uses
+  `GET /api/logbook/{start}` with `entity` and `end_time`. It sends an explicit
+  time offset in each path and query value.
+- The adapter clamps a window to `max_window` and reports `truncated`. It
+  reports `retention_limited` when the window starts before `history_retention`.
+- An empty history or logbook array does not prove that nothing changed, because
+  the server filters records by read permission and retention. The read reports
+  `unknown_history_coverage` and stays incomplete.
+- A logbook entry reports only its time, its domain and the configured entity.
+  It never reports the text, name, message, state or entity id of the entry.
+  The logbook limit bounds the entries of one entity.
+- `search_logs` does not use this kind.
+
 ## Kubernetes
 
 The Kubernetes adapter reads pod state and core v1 events from the API server of

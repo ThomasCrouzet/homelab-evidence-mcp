@@ -1,0 +1,477 @@
+package homeassistant
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/evidence"
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/httpx"
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/redaction"
+)
+
+const fixtureEntity = "sensor.boiler_room_temperature"
+
+var testNow = time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+
+// testToken is built from parts so a secret scan does not read the test
+// source as one credential.
+var testToken = strings.Repeat("ha", 2) + "_" + "test" + "tok"
+
+type recordedRequest struct {
+	method string
+	uri    string
+	auth   string
+}
+
+type testServer struct {
+	client *Client
+	mu     sync.Mutex
+	reqs   []recordedRequest
+	nonGET int
+}
+
+func newTestServer(t *testing.T, handler http.HandlerFunc) *testServer {
+	t.Helper()
+	ts := &testServer{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ts.mu.Lock()
+		ts.reqs = append(ts.reqs, recordedRequest{method: r.Method, uri: r.RequestURI, auth: r.Header.Get("Authorization")})
+		if r.Method != http.MethodGet {
+			ts.nonGET++
+		}
+		ts.mu.Unlock()
+		handler(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	hc := httpx.NewLockedClient(httpx.Options{Timeout: 2 * time.Second, Now: func() time.Time { return testNow }})
+	if err := hc.RegisterDestination("ha", srv.URL); err != nil {
+		t.Fatal(err)
+	}
+	engine, err := redaction.New([]redaction.Rule{{Exact: testToken}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.client = &Client{
+		HTTP:     hc,
+		DestName: "ha",
+		Headers:  map[string]string{"Authorization": "Bearer " + testToken},
+		Redact:   engine,
+		Now:      func() time.Time { return testNow },
+		MaxItems: 200,
+	}
+	return ts
+}
+
+func (s *testServer) snapshot(t *testing.T) []recordedRequest {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.nonGET != 0 {
+		t.Fatalf("server saw %d non-GET requests", s.nonGET)
+	}
+	return append([]recordedRequest(nil), s.reqs...)
+}
+
+func (s *testServer) reset() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reqs = nil
+}
+
+func stateBody(entity, state string) string {
+	return `{"entity_id":"` + entity + `","state":` + jsonString(state) + `,"attributes":{"friendly_name":"Boiler Room","unit_of_measurement":"C","device_class":"temperature","secret_attribute":"` + testToken + `"},"last_changed":"2026-12-22T11:00:00.123456+00:00","last_reported":"2026-12-22T11:30:00.000001+00:00","last_updated":"2026-12-22T11:30:00.000001+00:00","context":{"id":"01J9Z7K1M3S8TQ0Y6E4H2B5N7C","parent_id":null,"user_id":null}}`
+}
+
+func jsonString(s string) string {
+	raw, _ := json.Marshal(s)
+	return string(raw)
+}
+
+func TestSnapshotReadsOnlyTheEntityStateRoute(t *testing.T) {
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/states/" + fixtureEntity:
+			_, _ = w.Write([]byte(stateBody(fixtureEntity, "21.5")))
+		case "/api/states/binary_sensor.gate":
+			_, _ = w.Write([]byte(stateBody("binary_sensor.gate", "unavailable")))
+		case "/api/states/sensor.garden":
+			_, _ = w.Write([]byte(stateBody("sensor.garden", "unknown")))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	binding := Binding{Entities: []string{fixtureEntity, "binary_sensor.gate", "sensor.garden", "sensor.absent"}}
+	result, err := srv.client.Snapshot(context.Background(), "boiler", binding, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqs := srv.snapshot(t)
+	if len(reqs) != 4 {
+		t.Fatalf("requests = %d, want 4", len(reqs))
+	}
+	for _, req := range reqs {
+		if req.method != http.MethodGet || !strings.HasPrefix(req.uri, "/api/states/") {
+			t.Fatalf("unexpected request %s %s", req.method, req.uri)
+		}
+		if req.uri == "/api/states" || req.uri == "/api/states/" {
+			t.Fatalf("adapter called the entity list route: %s", req.uri)
+		}
+		if req.auth != "Bearer "+testToken {
+			t.Fatalf("authorization header = %q", req.auth)
+		}
+	}
+	if len(result.Items) != 4 || !result.Partial {
+		t.Fatalf("items=%d partial=%v, want 4 items and a partial read", len(result.Items), result.Partial)
+	}
+	byEntity := map[string]evidence.Item{}
+	for _, item := range result.Items {
+		byEntity[item.Attributes["entity"].(string)] = item
+	}
+	temperature := byEntity[fixtureEntity]
+	if temperature.Severity != evidence.SeverityInfo || temperature.Kind != evidence.KindResourceState {
+		t.Fatalf("temperature item = %+v", temperature)
+	}
+	if temperature.Attributes["state"] != "21.5" || temperature.Attributes["unit_of_measurement"] != "C" || temperature.Attributes["device_class"] != "temperature" {
+		t.Fatalf("temperature attributes = %#v", temperature.Attributes)
+	}
+	if _, ok := temperature.Attributes["friendly_name"]; ok {
+		t.Fatal("adapter emitted friendly_name")
+	}
+	if _, ok := temperature.Attributes["secret_attribute"]; ok {
+		t.Fatal("adapter emitted an allowlist-excluded attribute")
+	}
+	if byEntity["binary_sensor.gate"].Severity != evidence.SeverityError {
+		t.Fatalf("unavailable severity = %q", byEntity["binary_sensor.gate"].Severity)
+	}
+	if byEntity["sensor.garden"].Severity != evidence.SeverityUnknown {
+		t.Fatalf("unknown severity = %q", byEntity["sensor.garden"].Severity)
+	}
+	missing := byEntity["sensor.absent"]
+	if missing.Freshness != evidence.FreshnessMissing || missing.Severity != evidence.SeverityUnknown {
+		t.Fatalf("missing item = %+v", missing)
+	}
+	if missing.ObservedAt.IsZero() || missing.RetrievedAt.IsZero() {
+		t.Fatalf("missing item times are zero: %+v", missing)
+	}
+	raw, _ := json.Marshal(result.Items)
+	if strings.Contains(string(raw), testToken) {
+		t.Fatal("adapter leaked an attribute value")
+	}
+}
+
+func TestSnapshotAllMissingIsAnExplicitError(t *testing.T) {
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"message":"Entity not found."}`))
+	})
+	_, err := srv.client.Snapshot(context.Background(), "boiler", Binding{Entities: []string{"sensor.absent"}}, 50)
+	if err == nil {
+		t.Fatal("expected an error when the only configured entity is missing")
+	}
+	var coded interface{ Reason() string }
+	if !errors.As(err, &coded) || coded.Reason() != "unmatched_binding" {
+		t.Fatalf("error = %v, want reason unmatched_binding", err)
+	}
+}
+
+func TestSnapshotBoundsItemsAndText(t *testing.T) {
+	long := testToken + "\x00" + strings.Repeat("x", 600)
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(stateBody(strings.TrimPrefix(r.URL.Path, "/api/states/"), long)))
+	})
+	binding := Binding{Entities: []string{"sensor.a", "sensor.b", "sensor.c"}}
+	result, err := srv.client.Snapshot(context.Background(), "boiler", binding, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 2 || !result.Truncated {
+		t.Fatalf("items=%d truncated=%v, want 2 and truncated", len(result.Items), result.Truncated)
+	}
+	item := result.Items[0]
+	state := item.Attributes["state"].(string)
+	if len(state) > maxStateRunes || !strings.Contains(state, "[REDACTED]") {
+		t.Fatalf("state = %q", state)
+	}
+	if strings.ContainsAny(state, "\x00\r\n") {
+		t.Fatalf("state kept a control character: %q", state)
+	}
+	if item.RedactionsApplied == 0 || !item.Truncated {
+		t.Fatalf("item = %+v, want redactions and truncation", item)
+	}
+}
+
+func TestSnapshotMalformedStateCountsAsDiscarded(t *testing.T) {
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/states/sensor.a":
+			_, _ = w.Write([]byte(`{"entity_id":"sensor.a","state":42,"attributes":{},"last_changed":"2026-12-22T11:00:00+00:00"}`))
+		case "/api/states/sensor.b":
+			_, _ = w.Write([]byte(stateBody("sensor.b", "on")))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	result, err := srv.client.Snapshot(context.Background(), "boiler", Binding{Entities: []string{"sensor.a", "sensor.b"}}, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 1 || result.Discarded != 1 || !result.Partial {
+		t.Fatalf("result = %+v, want one item, one discarded record and partial", result)
+	}
+}
+
+func historyBody(anchor time.Time, baselineState string, rows ...string) string {
+	baseline := anchor.UTC().Truncate(time.Minute).Add(-3 * time.Hour)
+	first := `{"entity_id":"` + fixtureEntity + `","state":` + jsonString(baselineState) + `,"attributes":{},"last_changed":` + jsonString(baseline.Format(time.RFC3339Nano)) + `,"last_updated":` + jsonString(baseline.Format(time.RFC3339Nano)) + `}`
+	return `[[` + strings.Join(append([]string{first}, rows...), ",") + `]]`
+}
+
+func reducedRow(state string, at time.Time) string {
+	return `{"state":` + jsonString(state) + `,"last_changed":` + jsonString(at.Format(time.RFC3339Nano)) + `}`
+}
+
+func TestWindowUsesEscapedHistoryPathAndLogbookNeverLeaksText(t *testing.T) {
+	anchor := testNow.Add(-5 * time.Minute)
+	history := historyBody(anchor, "off",
+		reducedRow("on", anchor.Add(-40*time.Minute)),
+		reducedRow("unavailable", anchor))
+	logbook := `[{"when":` + jsonString(anchor.Add(-1*time.Minute).Format(time.RFC3339Nano)) + `,"state":"on","entity_id":"` + fixtureEntity + `","name":"Boiler Room","message":"logbook text ` + testToken + `","domain":"automation","context_user_id":"u1"}]`
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/api/history/period/"):
+			_, _ = w.Write([]byte(history))
+		case strings.HasPrefix(r.URL.Path, "/api/logbook/"):
+			_, _ = w.Write([]byte(logbook))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	binding := Binding{
+		Entities:         []string{fixtureEntity},
+		History:          true,
+		Logbook:          true,
+		HistoryRetention: 24 * time.Hour,
+		MaxWindow:        24 * time.Hour,
+		LogbookLimit:     100,
+	}
+	start := anchor.Add(-2 * time.Hour)
+	result, err := srv.client.Window(context.Background(), "boiler", binding, start, anchor.Add(time.Hour), 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqs := srv.snapshot(t)
+	if len(reqs) != 2 {
+		t.Fatalf("requests = %d, want 2", len(reqs))
+	}
+	historyReq, err := url.ParseRequestURI(reqs[0].uri)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(historyReq.Path, "/api/history/period/") {
+		t.Fatalf("history path = %q", historyReq.Path)
+	}
+	historyPathText := reqs[0].uri
+	if index := strings.IndexByte(historyPathText, '?'); index >= 0 {
+		historyPathText = historyPathText[:index]
+	}
+	rawTime := strings.TrimPrefix(historyPathText, "/api/history/period/")
+	escapedTime, err := url.PathUnescape(rawTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := time.Parse(time.RFC3339, escapedTime); err != nil {
+		t.Fatalf("history path time = %q: %v", escapedTime, err)
+	}
+	if strings.Contains(escapedTime, "/") {
+		t.Fatalf("history path time is not one path segment: %q", escapedTime)
+	}
+	query := historyReq.Query()
+	if query.Get("filter_entity_id") != fixtureEntity || query.Get("significant_changes_only") != "0" {
+		t.Fatalf("history query = %v", query)
+	}
+	if !strings.Contains(query.Get("end_time"), "+00:00") || strings.Contains(query.Get("end_time"), "Z") {
+		t.Fatalf("end_time has no explicit numeric offset: %q", query.Get("end_time"))
+	}
+	if _, ok := query["minimal_response"]; !ok {
+		t.Fatalf("history query lacks minimal_response: %v", query)
+	}
+	if _, ok := query["no_attributes"]; !ok {
+		t.Fatalf("history query lacks no_attributes: %v", query)
+	}
+	logReq, err := url.ParseRequestURI(reqs[1].uri)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(logReq.Path, "/api/logbook/") {
+		t.Fatalf("logbook path = %q", logReq.Path)
+	}
+	if logReq.Query().Get("entity") != fixtureEntity || !strings.Contains(logReq.Query().Get("end_time"), "+00:00") {
+		t.Fatalf("logbook query = %v", logReq.Query())
+	}
+	if len(result.Items) != 3 || result.Partial || result.Truncated {
+		t.Fatalf("result = %+v, want 3 complete items", result)
+	}
+	raw, _ := json.Marshal(result.Items)
+	if strings.Contains(string(raw), "logbook text") || strings.Contains(string(raw), "Boiler Room") || strings.Contains(string(raw), testToken) {
+		t.Fatalf("logbook text reached the evidence: %s", raw)
+	}
+	logItem := result.Items[2]
+	if logItem.Kind != evidence.KindEvent || logItem.Severity != evidence.SeverityInfo {
+		t.Fatalf("logbook item = %+v", logItem)
+	}
+	if logItem.Attributes["domain"] != "sensor" || logItem.Attributes["entity"] != fixtureEntity {
+		t.Fatalf("logbook attributes = %#v", logItem.Attributes)
+	}
+	if _, ok := logItem.Attributes["state"]; ok {
+		t.Fatal("logbook item carries a state value")
+	}
+	if history := result.Items[1]; history.Kind != evidence.KindEvent || history.Severity != evidence.SeverityError {
+		t.Fatalf("history unavailable item = %+v", history)
+	}
+}
+
+func TestWindowEmptyHistoryIsIncomplete(t *testing.T) {
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/api/history/period/"):
+			_, _ = w.Write([]byte(`[]`))
+		default:
+			_, _ = w.Write([]byte(`[]`))
+		}
+	})
+	binding := Binding{Entities: []string{fixtureEntity}, History: true, HistoryRetention: 24 * time.Hour, MaxWindow: 24 * time.Hour}
+	result, err := srv.client.Window(context.Background(), "boiler", binding, testNow.Add(-time.Hour), testNow, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 0 || !result.UnknownCoverage || result.Partial {
+		t.Fatalf("result = %+v, want no items and unknown coverage only", result)
+	}
+}
+
+func TestWindowAppliesRetentionAndWindowClamp(t *testing.T) {
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/history/period/") {
+			_, _ = w.Write([]byte(historyBody(testNow, "off")))
+			return
+		}
+		http.NotFound(w, r)
+	})
+	binding := Binding{Entities: []string{fixtureEntity}, History: true, HistoryRetention: 2 * time.Hour, MaxWindow: 3 * time.Hour}
+	result, err := srv.client.Window(context.Background(), "boiler", binding, testNow.Add(-6*time.Hour), testNow, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.RetentionLimited || !result.WindowClamped || !result.Truncated {
+		t.Fatalf("result = %+v, want retention limited, window clamped and truncated", result)
+	}
+	reqs := srv.snapshot(t)
+	parsed, err := url.ParseRequestURI(reqs[0].uri)
+	if err != nil {
+		t.Fatal(err)
+	}
+	startText := strings.TrimPrefix(parsed.Path, "/api/history/period/")
+	decoded, err := url.PathUnescape(startText)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotStart, err := time.Parse(time.RFC3339, decoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !gotStart.Equal(testNow.Add(-3 * time.Hour)) {
+		t.Fatalf("clamped start = %s, want %s", gotStart, testNow.Add(-3*time.Hour))
+	}
+}
+
+func TestWindowBoundsLogbookLimitAndTotal(t *testing.T) {
+	anchor := testNow.Add(-5 * time.Minute)
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/api/history/period/"):
+			rows := make([]string, 0, 10)
+			for index := 0; index < 10; index++ {
+				rows = append(rows, reducedRow("on", anchor.Add(-time.Duration(10-index)*time.Minute)))
+			}
+			_, _ = w.Write([]byte(historyBody(anchor, "off", rows...)))
+		default:
+			entries := make([]string, 0, 10)
+			for index := 0; index < 10; index++ {
+				entries = append(entries, `{"when":`+jsonString(anchor.Add(-time.Duration(10-index)*time.Minute).Format(time.RFC3339Nano))+`,"state":"on","entity_id":"`+fixtureEntity+`","name":"n"}`)
+			}
+			_, _ = w.Write([]byte(`[` + strings.Join(entries, ",") + `]`))
+		}
+	})
+	binding := Binding{Entities: []string{fixtureEntity}, History: true, Logbook: true, HistoryRetention: 24 * time.Hour, MaxWindow: 24 * time.Hour, LogbookLimit: 3}
+	result, err := srv.client.Window(context.Background(), "boiler", binding, anchor.Add(-time.Hour), anchor.Add(time.Hour), 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 8 || !result.Truncated {
+		t.Fatalf("items=%d truncated=%v, want 8 and truncated", len(result.Items), result.Truncated)
+	}
+	logCount := 0
+	for _, item := range result.Items {
+		if item.ID != "" && item.Attributes["entity"] == fixtureEntity && item.Attributes["state"] == nil {
+			logCount++
+		}
+	}
+	if logCount > binding.LogbookLimit {
+		t.Fatalf("logbook items = %d, want <= %d", logCount, binding.LogbookLimit)
+	}
+	srv.reset()
+	binding.Logbook = false
+	result, err = srv.client.Window(context.Background(), "boiler", binding, anchor.Add(-time.Hour), anchor.Add(time.Hour), 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 4 || !result.Truncated {
+		t.Fatalf("history only items=%d truncated=%v, want 4 and truncated", len(result.Items), result.Truncated)
+	}
+	if len(srv.snapshot(t)) != 1 {
+		t.Fatal("logbook disabled still made a request")
+	}
+}
+
+func TestWindowAuthFailureIsNotPartial(t *testing.T) {
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+	binding := Binding{Entities: []string{fixtureEntity}, History: true, HistoryRetention: 24 * time.Hour, MaxWindow: 24 * time.Hour}
+	_, err := srv.client.Window(context.Background(), "boiler", binding, testNow.Add(-time.Hour), testNow, 50)
+	if err == nil {
+		t.Fatal("expected an authentication error")
+	}
+	var coded interface{ Reason() string }
+	if !errors.As(err, &coded) || coded.Reason() != "authentication_failed" {
+		t.Fatalf("error = %v, want authentication_failed", err)
+	}
+}
+
+func TestWindowRouteFailureKeepsOtherResults(t *testing.T) {
+	anchor := testNow.Add(-5 * time.Minute)
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/history/period/") {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write([]byte(`[{"when":` + jsonString(anchor.Format(time.RFC3339Nano)) + `,"state":"on","entity_id":"` + fixtureEntity + `","name":"n"}]`))
+	})
+	binding := Binding{Entities: []string{fixtureEntity}, History: true, Logbook: true, HistoryRetention: 24 * time.Hour, MaxWindow: 24 * time.Hour, LogbookLimit: 100}
+	result, err := srv.client.Window(context.Background(), "boiler", binding, anchor.Add(-time.Hour), anchor.Add(time.Hour), 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 1 || !result.Partial {
+		t.Fatalf("result = %+v, want the logbook item and a partial read", result)
+	}
+}

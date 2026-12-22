@@ -1,0 +1,19 @@
+[
+  [
+    {
+      "entity_id": "sensor.boiler_room_temperature",
+      "state": "off",
+      "attributes": {},
+      "last_changed": "2026-12-20T07:00:00+00:00",
+      "last_updated": "2026-12-20T07:00:00+00:00"
+    },
+    {
+      "state": "on",
+      "last_changed": "2026-12-20T08:30:00.000000+00:00"
+    },
+    {
+      "state": "unavailable",
+      "last_changed": "2026-12-20T09:15:00.000000+00:00"
+    }
+  ]
+]

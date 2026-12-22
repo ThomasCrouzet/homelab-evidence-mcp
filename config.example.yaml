@@ -199,6 +199,15 @@ sources:
     #   username: evidence-reader
     #   password_file: /run/secrets/adguard_password
 
+  home-assistant:
+    kind: home_assistant
+    base_url: http://homeassistant.example.internal:8123
+    # Create a dedicated non-admin user and a long-lived access token for it.
+    # The adapter reads state, history and logbook only.
+    auth:
+      scheme: bearer
+      token_env: HOME_ASSISTANT_TOKEN
+
 # The auth block supports five schemes. Each one maps to one request header:
 #   bearer:        Authorization: Bearer TOKEN
 #   basic:         Authorization: Basic BASE64(USER_NAME:PASSWORD)
@@ -279,6 +288,16 @@ services:
         query_log_limit: 100
         query_log_window: 24h
         query_log_retention: 2160h
+      home_assistant:
+        source: home-assistant
+        # Each read uses GET /api/states/{entity_id} for these ids only.
+        # Do not select person, device_tracker or zone entities.
+        entities: [sensor.reverse_proxy_cpu_temperature]
+        history: true
+        logbook: false
+        history_retention: 24h
+        max_window: 6h
+        logbook_limit: 100
 
   - id: media
     display_name: Media Server

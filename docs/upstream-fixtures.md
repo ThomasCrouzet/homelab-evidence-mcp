@@ -156,6 +156,17 @@ release that the live check used.
   Gap: no live check. The web user database has no roles, so a credential
   that reads can also change the configuration. Versions `0.107.x` and
   `0.108.0-b.x` were not read and are not claimed
+- **HomeAssistant**:
+  Compatibility: unverified
+  Upstream version: Home Assistant Core 2026.12.3
+  Evidence: documented replay of the state, unavailable, unknown, 404, history
+  and logbook fixtures under `internal/adapters/upstream/testdata/homeassistant/`
+  Access path: `GET /api/states/{entity_id}` for each allowlisted entity, and
+  opt-in `GET /api/history/period/{start}` and `GET /api/logbook/{start}`
+  Gap: no live check. The adapter never calls `GET /api/states`, a write route,
+  or a service call. The binding refuses `person`, `device_tracker` and `zone`
+  entities because their state is a location. History and logbook need the
+  recorder. Logbook entries report only time, domain and configured entity.
 
 ## Read-only scopes
 
@@ -180,6 +191,10 @@ the upstream scope:
 - Alertmanager: use a basic authentication user. Alertmanager has no roles, so
   this user can also create a silence. The narrowest scope is a proxy rule that
   permits `GET` on the three routes of the adapter.
+- Home Assistant: create a dedicated non-admin user and a long-lived access
+  token for that user. Home Assistant filters history and logbook reads by the
+  read permission of the user. The adapter reads state, history and logbook
+  only and never calls a service.
 - Kubernetes: use a ServiceAccount with a Role and RoleBinding in each
   allowlisted namespace. Grant `list` on `pods` and `events` only. Do not grant
   `pods/log`, `pods/exec`, `secrets`, or a cluster-wide list. See the Role and
