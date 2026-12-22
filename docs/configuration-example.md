@@ -88,6 +88,13 @@ sources:
       scheme: pbs_api_token
       token_id: backup-reader@pbs!evidence
       secret_env: PBS_API_TOKEN_SECRET
+  opnsense:
+    kind: opnsense
+    base_url: https://opnsense.example.internal
+    auth:
+      scheme: basic
+      username: evidence-reader-key
+      password_env: OPNSENSE_API_SECRET
 services:
   - id: media
     display_name: Media
@@ -116,6 +123,11 @@ services:
         guests: [101]
         storages: [local]
       proxmox_backup: { source: proxmox-backup, datastore: store-a }
+      opnsense:
+        source: opnsense
+        gateways: [WAN_GW]
+        interfaces: [wan]
+        services: [openssh, unbound]
 ```
 
 On Unix, store the configuration file in a directory that is not in the

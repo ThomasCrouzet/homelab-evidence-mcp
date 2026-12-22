@@ -178,6 +178,17 @@ sources:
       token_id: backup-reader@pbs!evidence
       secret_env: PBS_API_TOKEN_SECRET
 
+  opnsense:
+    kind: opnsense
+    base_url: https://opnsense.example.internal
+    # The API key is the basic-auth user name. The secret is the password.
+    # The key cannot be limited to read operations. Use a separate user with
+    # only the read privileges of the four routes.
+    # auth:
+    #   scheme: basic
+    #   username: evidence-reader-key
+    #   password_env: OPNSENSE_API_SECRET
+
 # The auth block supports five schemes. Each one maps to one request header:
 #   bearer:        Authorization: Bearer TOKEN
 #   basic:         Authorization: Basic BASE64(USER_NAME:PASSWORD)
@@ -321,6 +332,14 @@ services:
         # max_storages: 32
         # task_limit: 50
         # task_retention: 168h
+      opnsense:
+        source: opnsense
+        # Name the objects that the binding reads. A listed object that the
+        # response omits is an explicit missing item. Without a list, the
+        # adapter reads no object of that kind.
+        gateways: [WAN_GW]
+        interfaces: [wan]
+        services: [openssh, unbound]
 
 # Optional incident scopes. A host names a fixed set of member services.
 hosts:

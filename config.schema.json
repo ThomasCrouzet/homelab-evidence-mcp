@@ -98,7 +98,7 @@
         "properties": {
           "kind": {
             "type": "string",
-            "enum": ["gatus", "docker", "loki", "healthchecks", "beszel", "ntfy", "prometheus", "alertmanager", "metrics", "kubernetes", "proxmox", "proxmox_backup"]
+            "enum": ["gatus", "docker", "loki", "healthchecks", "beszel", "ntfy", "prometheus", "alertmanager", "metrics", "kubernetes", "proxmox", "proxmox_backup", "opnsense"]
           },
           "base_url": {
             "type": "string",
@@ -571,6 +571,35 @@
                     "type": "string",
                     "pattern": "^[0-9]+(ns|us|ms|s|m|h)$",
                     "description": "Cap the time span of one task read. Use 1m through 720h. The default is 168h."
+                  }
+                }
+              },
+              "opnsense": {
+                "type": "object",
+                "required": ["source"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "gateways": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$" },
+                    "description": "Name the gateways that the binding reads. Without this list the adapter reads no gateway."
+                  },
+                  "interfaces": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$" },
+                    "description": "Name the interfaces that the binding reads. Without this list the adapter reads no interface."
+                  },
+                  "services": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$" },
+                    "description": "Name the services that the binding reads. Without this list the adapter reads no service."
                   }
                 }
               }

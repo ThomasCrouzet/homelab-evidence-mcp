@@ -64,6 +64,7 @@ All routes below use `GET`.
 | Kubernetes | `/api/v1/namespaces/{ns}/pods` | Pod state, events |
 | Proxmox | `/cluster/resources` and `/nodes/{node}/tasks` | State, tasks |
 | Proxmox Backup | `/status/datastore-usage` | Datastore state and tasks |
+| OPNsense | `/api/core/firmware/status` | Firmware and object state |
 
 Gatus selects the latest status by the greatest valid timestamp. An undated
 record or a record without a success field makes the snapshot coverage
@@ -82,6 +83,9 @@ Kubernetes reads pods and core v1 events for each allowlisted namespace and
 never sends a cluster-wide list. It reads no secret, log, or exec route.
 Proxmox VE also reads `/nodes/{node}/status` and `/nodes/{node}/storage`.
 Task history has a retention limit and is not a backup history.
+OPNsense reads firmware, gateway, interface, and service state only. It never
+calls `/api/core/system/status`, a log route, or a route that needs `POST`.
+A past window answers `unsupported_history`.
 See [tested API contracts](docs/api-compatibility.md) for formats and limits.
 
 ### Evidence model

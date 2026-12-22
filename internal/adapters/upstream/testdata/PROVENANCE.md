@@ -134,6 +134,51 @@ Verification levels:
   with free status text, and an active task with status `RUNNING` and without an
   end time. The status texts follow `PVE/API2/Tasks.pm` and `PVE/UPID.pm` on the
   master branch, read on 2026-12-22.
+- `opnsense/firmware-status-26.7.11.json`: OPNsense 26.7.11
+  `/api/core/firmware/status` response with `status: none` and a non-null
+  `product_check`. Level: documented-replay. Field names follow
+  `src/opnsense/mvc/app/controllers/OPNsense/Core/Api/FirmwareController.php`
+  lines 109 to 125 and 320 to 328 at tag 26.7.11, and the product keys follow
+  `src/opnsense/scripts/firmware/product.php` lines 32 to 56. The selected
+  fields are `status`, `product.product_version`, and
+  `product.product_check`. The mirror, licence, and message text are dropped.
+- `opnsense/firmware-status-no-check-26.7.11.json`: OPNsense 26.7.11
+  `/api/core/firmware/status` response with `status: none` and
+  `product_check: null`. Level: documented-replay. This is the first meaning of
+  `none`: no version check has run
+  (`FirmwareController.php` lines 115 to 120).
+- `opnsense/firmware-status-update-26.7.11.json`: OPNsense 26.7.11
+  `/api/core/firmware/status` response with `status: update`,
+  `status_reboot: "1"`, and the pass-through fields of
+  `/tmp/pkg_upgrade.json`. Level: documented-replay. Field names follow
+  `FirmwareController.php` lines 122 to 320 and the package arrays in lines
+  131 to 205. The adapter reads only `status`, `status_reboot`,
+  `needs_reboot`, `product.product_version`, and `product.product_check`.
+- `opnsense/gateway-status-26.7.11.json`: OPNsense 26.7.11
+  `/api/routes/gateway/status` response with `status: ok` and two gateway
+  records. Level: documented-replay. The envelope follows
+  `src/opnsense/mvc/app/controllers/OPNsense/Routes/Api/GatewayController.php`
+  lines 40 to 52. The record fields `name`, `status`, `loss`, `delay`, and
+  `stddev` follow `src/opnsense/scripts/routes/gateway_status.php` lines 38 to
+  79. The units and the `~` unknown value follow
+  `src/etc/inc/plugins.inc.d/dpinger.inc` lines 331 to 333 and 372 to 376.
+  Address, monitor, and translated text are dropped.
+- `opnsense/interfaces-info-26.7.11.json`: OPNsense 26.7.11
+  `/api/interfaces/overview/interfacesInfo` response with an up interface and a
+  not-up interface. Level: documented-replay. The recordset envelope follows
+  `src/opnsense/mvc/app/controllers/OPNsense/Base/ApiControllerBase.php` lines
+  185 to 189 and the route follows
+  `src/opnsense/mvc/app/controllers/OPNsense/Interfaces/Api/OverviewController.php`
+  lines 246 to 253. The fields `identifier`, `status`, and `enabled` follow
+  lines 164 to 183. Device, description, address, MAC, link type, and routes
+  are dropped.
+- `opnsense/service-search-26.7.11.json`: OPNsense 26.7.11
+  `/api/core/service/search` response with a running and a not-running service.
+  Level: documented-replay. The record fields `id`, `locked`, `running`,
+  `description`, and `name` follow
+  `src/opnsense/mvc/app/controllers/OPNsense/Core/Api/ServiceController.php`
+  lines 44 to 62. The recordset envelope follows `ApiControllerBase.php` lines
+  185 to 189. The adapter reads only `id`, `running`, and `locked`.
 
 ## Upstream references
 
@@ -157,6 +202,8 @@ Verification levels:
   and the core v1 PodList and EventList API documents
 - Proxmox VE: <https://pve.proxmox.com/wiki/Proxmox_VE_API> and
   <https://pve.proxmox.com/pve-docs/api-viewer/apidoc.js>
+- OPNsense: <https://github.com/opnsense/core/tree/26.7.11> and
+  <https://docs.opnsense.org/development/how-tos/api.html>
 
 ## Review
 

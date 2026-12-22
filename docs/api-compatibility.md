@@ -673,3 +673,56 @@ The Proxmox VE adapter has this behavior:
 - The adapter bounds the nodes of one read, the guests, the storages, the
   tasks, the task type text, and the total items. Each cut is visible in
   `omitted` or `truncated`. A null or absent data list is an error.
+
+## OPNsense
+
+The adapter reads four fixed GET routes of OPNsense 26.7.11:
+
+- `GET /api/core/firmware/status` returns the stored firmware status. A GET
+  never runs the probe. The adapter reads `status`, `status_reboot`,
+  `needs_reboot`, `product.product_version`, and `product.product_check`.
+- `GET /api/routes/gateway/status` returns the gateway list with `status`,
+  `delay`, `loss`, and `stddev`.
+- `GET /api/interfaces/overview/interfacesInfo` returns the recordset of
+  interfaces with `identifier`, `status`, and `enabled`.
+- `GET /api/core/service/search` returns the recordset of services with `id`,
+  `running`, and `locked`.
+
+The binding names the gateways, interfaces, and services to read. An empty list
+reads no object of that kind. A listed object that the response omits is an
+explicit missing item with `attributes.found: false` and
+`freshness: missing`. The read reports `complete: false` with
+`unmatched_binding`.
+
+The firmware `status` word is `none`, `error`, `update`, or `upgrade`. The word
+`none` has two meanings. With `product.product_check` null, the adapter reports
+`state: no_check` and severity `unknown`, because no version check has run.
+With a non-null `product.product_check`, it reports `state: none` and severity
+`info`. An `update` or `upgrade` state, and an `error` state, have severity
+`warning`. The firmware evidence is as fresh as the last stored check.
+
+A gateway state is `none`, `force_down`, `down`, `delay`, `loss`, `delay+loss`,
+or `unknown`. `down` and `force_down` have severity `error`. `delay`, `loss`,
+and `delay+loss` have severity `warning`. The adapter reads `delay_ms`,
+`loss_percent`, and `stddev_ms` only from a value with a known unit. A `~`
+value is unknown. An interface state is `up`, `not_up`, or `unknown`; only `up`
+is `info`. A service with `running` equal to 1 is `running` with severity
+`info`. A service with `running` equal to 0 is `not_reported_running` with
+severity `unknown` and `attributes.reported_running: false`; a zero does not
+prove that the service is stopped.
+
+The adapter drops addresses, MAC addresses, descriptions, routes, gateway
+monitor, firmware mirror, and licence data. It emits closed state words,
+configured object names, and bounded numeric values. A gateway, interface, or
+service identifier becomes a keyed opaque `source_id`. Each response holds
+configuration data, so the adapter stores no response in the source cache.
+Current state uses `observed_at` equal to the collection time, with the
+collection-derived time quality. A past window answers `unsupported_history`.
+
+The adapter never calls `/api/core/system/status`, a log route, or a route that
+needs `POST`. A second route that fails marks the read partial and keeps the
+other items. HTTP 401 or 403 fails the read with `authentication_failed`. The
+adapter bounds the rows of each route, the items of one read, the version text,
+and the summary text. Each cut reports `truncated`. The API key is the
+basic-auth user name and the secret is the password. Neither appears in an
+output, an error, or a log.

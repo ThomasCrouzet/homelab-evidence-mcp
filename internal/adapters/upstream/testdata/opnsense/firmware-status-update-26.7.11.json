@@ -1,0 +1,41 @@
+{
+  "status": "update",
+  "status_msg": "1 update(s) available.",
+  "status_reboot": "1",
+  "download_size": 0,
+  "connection": "ok",
+  "repository": "OPNsense",
+  "upgrade_packages": [
+    {
+      "name": "opnsense",
+      "old": "26.7.10",
+      "new": "26.7.11",
+      "reason": "update",
+      "repository": "OPNsense"
+    }
+  ],
+  "new_packages": [],
+  "remove_packages": [],
+  "upgrade_sets": [],
+  "needs_reboot": 1,
+  "upgrade_needs_reboot": 1,
+  "product_target": "26.7.11",
+  "last_check": "Mon Dec 21 09:00:00 UTC 2026",
+  "product": {
+    "product_name": "OPNsense",
+    "product_version": "26.7.10",
+    "product_arch": "amd64",
+    "product_series": "26.7",
+    "product_abi": "26.7",
+    "product_id": "opnsense",
+    "product_latest": "26.7.11",
+    "product_mirror": "https://pkg.opnsense.org/release/26.7",
+    "product_time": "Mon Dec 21 09:00:00 UTC 2026",
+    "product_log": 0,
+    "product_repos": "OPNsense",
+    "product_check": {
+      "connection": "ok"
+    },
+    "product_license": {}
+  }
+}

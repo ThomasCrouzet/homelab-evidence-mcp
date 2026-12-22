@@ -130,6 +130,19 @@ release that the live check used.
   Gap: no live check. `GET /version` is documented but the adapter does not call
   it. The task ACL needs `Sys.Audit` on `/system/tasks` to see tasks of other
   users. The adapter never calls `stop_task`.
+- **OPNsense**:
+  Compatibility: unverified
+  Upstream version: OPNsense 26.7.11
+  Evidence: documented replay of the six files under
+  `internal/adapters/upstream/testdata/opnsense/`, with synthetic coverage of a
+  failed route, an absent object, and a window that ends in the past
+  Access path: `GET /api/core/firmware/status`,
+  `GET /api/routes/gateway/status`,
+  `GET /api/interfaces/overview/interfacesInfo`, and
+  `GET /api/core/service/search` with basic authentication
+  Gap: no live check. The adapter never calls `/api/core/system/status`, a log
+  route, or a route that needs `POST`. The firmware state is as fresh as the
+  last manual `firmware check`
 
 ## Read-only scopes
 
@@ -167,6 +180,13 @@ the upstream scope:
   other users. Token permissions cannot exceed the user permissions. The
   narrowest scope is a proxy rule that permits `GET` on `/status/datastore-usage`,
   `/admin/datastore`, and `/nodes/{node}/tasks`.
+- OPNsense: an API key inherits the privileges of its user. The server cannot
+  limit the key to read operations. Use a separate user with only the Web GUI
+  privileges that grant read access to the Firmware Status, Interfaces Overview,
+  Gateway Status, and Services pages. Do not use the root or an administrator
+  user. The narrowest scope is a proxy rule that permits `GET` on
+  `/api/core/firmware/status`, `/api/routes/gateway/status`,
+  `/api/interfaces/overview/interfacesInfo`, and `/api/core/service/search`.
 
 The server does not refresh, rotate, or create credentials. Provision and rotate
 them outside the server. A restart reads the new value from `token_env` or

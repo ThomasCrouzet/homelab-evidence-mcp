@@ -1,0 +1,36 @@
+{
+  "total": 2,
+  "rowCount": 2,
+  "current": 1,
+  "rows": [
+    {
+      "identifier": "wan",
+      "device": "vtnet0",
+      "description": "WAN uplink",
+      "status": "up",
+      "enabled": true,
+      "link_type": "dhcp",
+      "addr4": "203.0.113.10/24",
+      "ipv4": [
+        {
+          "ipaddr": "203.0.113.10/24"
+        }
+      ],
+      "macaddr": "00:11:22:33:44:55",
+      "routes": [
+        "0.0.0.0/0"
+      ]
+    },
+    {
+      "identifier": "opt1",
+      "device": "vtnet2",
+      "description": "Lab segment",
+      "status": "no carrier",
+      "enabled": false,
+      "link_type": "static",
+      "addr4": "",
+      "ipv4": [],
+      "macaddr": "00:11:22:33:44:66"
+    }
+  ]
+}
