@@ -52,6 +52,7 @@ func gotifyKind() registry.Kind {
 					outcome.Reason = ""
 					outcome.Complete = true
 					outcome.RetentionLimited = false
+					markEmpty(&outcome)
 				}
 				return outcome, items
 			},

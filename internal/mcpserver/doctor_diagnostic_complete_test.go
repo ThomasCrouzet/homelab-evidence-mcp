@@ -107,13 +107,31 @@ func TestStdioDoctorHealthyBindingIsComplete(t *testing.T) {
 // A response above the body limit and an invalid record are real losses. The
 // doctor must report them.
 func TestStdioDoctorReportsRealLoss(t *testing.T) {
-	date := time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)
+	now := time.Now().UTC().Add(-time.Minute)
+	date := now.Format(time.RFC3339)
+	const lokiPage = `{"status":"success","data":{"resultType":"streams","result":[{"stream":{"container":"app"},"values":[["%d","b"],["%d","a"]%s]}]}}`
 	for name, test := range map[string]struct{ kind, limits, binding, contentType, body, reason string }{
 		"metrics cut body": {"metrics", ", max_body_bytes: 4096", "families: [lane_metric], labels: []", "text/plain; version=0.0.4",
 			"# TYPE lane_metric gauge\nlane_metric 1\n# TYPE other_metric gauge\n" + strings.Repeat("other_metric 1\n", 1000), "truncated"},
 		"gotify invalid record": {"gotify", "", "application_id: 7", "application/json",
 			`{"paging":{"size":2,"limit":200,"since":0},"messages":[{"id":9,"appid":7,"title":"a","message":"a","priority":4,"date":"` + date + `"},{"id":"bad"}]}`,
 			"partial_invalid_records"},
+		"gotify above the item limit": {"gotify", ", max_evidence_items: 1", "application_id: 7", "application/json",
+			`{"paging":{"size":2,"limit":200,"since":0},"messages":[` +
+				`{"id":9,"appid":7,"title":"a","message":"a","priority":4,"date":"` + date + `"},` +
+				`{"id":8,"appid":7,"title":"b","message":"b","priority":4,"date":"` + date + `"}]}`,
+			"truncated"},
+		"loki invalid record": {"loki", "", `selector: '{container="app"}'`, "application/json",
+			fmt.Sprintf(lokiPage, now.UnixNano(), now.UnixNano()-1000, `,["bad","c"]`), "partial_invalid_records"},
+		"loki cut body": {"loki", ", max_body_bytes: 1024", `selector: '{container="app"}'`, "application/json",
+			fmt.Sprintf(lokiPage, now.UnixNano(), now.UnixNano()-1000, "") + strings.Repeat(" ", 4096), "upstream_error"},
+		"grafana invalid record": {"grafana", "", `tags: ["env:test"]`, "application/json",
+			fmt.Sprintf(`[{"id":2,"time":%d,"tags":["env:test"],"text":"b"},{"id":"bad"}]`, now.UnixMilli()), "partial_invalid_records"},
+		"grafana cut body": {"grafana", ", max_body_bytes: 1024", `tags: ["env:test"]`, "application/json",
+			fmt.Sprintf(`[{"id":2,"time":%d,"tags":["env:test"],"text":"b"}]`, now.UnixMilli()) + strings.Repeat(" ", 4096), "upstream_error"},
+		"grafana record outside the window": {"grafana", "", `tags: ["env:test"]`, "application/json",
+			fmt.Sprintf(`[{"id":2,"time":%d,"tags":["env:test"],"text":"b"}]`, now.Add(-time.Hour).UnixMilli()), "truncated"},
+		"grafana empty list": {"grafana", "", `tags: ["env:test"]`, "application/json", `[]`, "empty_result"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			report := runDiagnostic(t, test.kind, test.limits, test.binding, test.contentType, test.body)
@@ -121,5 +139,15 @@ func TestStdioDoctorReportsRealLoss(t *testing.T) {
 				t.Fatalf("the doctor hides a loss: %+v", report)
 			}
 		})
+	}
+}
+
+// An empty Gotify history is a healthy binding, and the report must state that
+// the read gave no message.
+func TestStdioDoctorStatesAnEmptyGotifyHistory(t *testing.T) {
+	report := runDiagnostic(t, "gotify", "", "application_id: 7", "application/json",
+		`{"paging":{"size":0,"limit":200,"since":0},"messages":[]}`)
+	if source := report.Sources[0]; !report.Complete || source.Status != "ok" || source.Reason != "empty_result" {
+		t.Fatalf("empty Gotify history: %+v", report)
 	}
 }
