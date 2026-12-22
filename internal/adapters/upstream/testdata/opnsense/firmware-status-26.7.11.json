@@ -1,6 +1,10 @@
 {
   "status": "none",
   "status_msg": "There are no updates available on the selected mirror.",
+  "connection": "ok",
+  "repository": "ok",
+  "needs_reboot": "0",
+  "last_check": "Mon Dec 21 09:00:00 UTC 2026",
   "product": {
     "product_name": "OPNsense",
     "product_version": "26.7.11",
@@ -13,7 +17,12 @@
     "product_time": "Mon Dec 21 09:00:00 UTC 2026",
     "product_log": 0,
     "product_repos": "OPNsense",
-    "product_check": {},
-    "product_license": {}
+    "product_check": {
+      "connection": "ok",
+      "repository": "ok",
+      "needs_reboot": "0",
+      "last_check": "Mon Dec 21 09:00:00 UTC 2026"
+    },
+    "product_license": []
   }
 }

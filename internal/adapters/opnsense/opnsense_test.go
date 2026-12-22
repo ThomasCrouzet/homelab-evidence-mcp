@@ -3,6 +3,7 @@ package opnsense
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -203,11 +204,12 @@ func TestFirmwareNoneMeanings(t *testing.T) {
 		wantReboot any
 	}{
 		{"no check", fixture(t, "firmware-status-no-check-26.7.11.json"), "no_check", evidence.SeverityUnknown, false, "26.7.11", nil},
-		{"no updates", fixture(t, "firmware-status-26.7.11.json"), "none", evidence.SeverityInfo, true, "26.7.11", nil},
+		{"no updates", fixture(t, "firmware-status-26.7.11.json"), "none", evidence.SeverityInfo, true, "26.7.11", false},
 		{"update", fixture(t, "firmware-status-update-26.7.11.json"), "update", evidence.SeverityWarning, true, "26.7.10", true},
 		{"mirror error", `{"status":"error","status_msg":"text"}`, "error", evidence.SeverityWarning, false, "", nil},
-		{"unknown word", `{"status":"other","product":{"product_version":"26.7.11","product_check":{}}}`, "unknown", evidence.SeverityUnknown, true, "26.7.11", nil},
-		{"long version", `{"status":"none","product":{"product_version":"` + strings.Repeat("v", 80) + `","product_check":{}}}`, "none", evidence.SeverityInfo, true, "", nil},
+		{"unknown word", `{"status":"other","product":{"product_version":"26.7.11","product_check":{"connection":"ok"}}}`, "unknown", evidence.SeverityUnknown, true, "26.7.11", nil},
+		{"empty check", `{"status":"none","product":{"product_version":"26.7.11","product_check":[]}}`, "no_check", evidence.SeverityUnknown, false, "26.7.11", nil},
+		{"long version", `{"status":"none","product":{"product_version":"` + strings.Repeat("v", 80) + `","product_check":{"connection":"ok"}}}`, "none", evidence.SeverityInfo, true, "", nil},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
@@ -251,10 +253,11 @@ func TestGatewayStatesAndUnits(t *testing.T) {
 		`{"name":"GW_B","status":"delay","delay":"250.0 ms","loss":"0.5 %","stddev":"3.0 ms"},` +
 		`{"name":"GW_C","status":"loss","delay":"1.0 ms","loss":"10.0 %","stddev":"0.0 ms"},` +
 		`{"name":"GW_D","status":"delay+loss","delay":"50.0 ms","loss":"25.0 %","stddev":"1.0 ms"},` +
+		`{"name":"GW_F","status":"none","delay":"~","loss":"~","stddev":"~","monitor":"~"},` +
 		`{"name":"GW_E","status":"strange","delay":"bad","loss":"bad","stddev":"bad"}]}`
 	server := &testServer{bodies: map[string]string{GatewayPath: body}}
 	client := newTestClient(t, server)
-	names := []string{"GW_A", "GW_B", "GW_C", "GW_D", "GW_E"}
+	names := []string{"GW_A", "GW_B", "GW_C", "GW_D", "GW_E", "GW_F"}
 	result, err := client.Read(context.Background(), "svc", Options{Gateways: names})
 	if err != nil {
 		t.Fatal(err)
@@ -274,6 +277,10 @@ func TestGatewayStatesAndUnits(t *testing.T) {
 	}
 	if byObject["GW_C"].Severity != evidence.SeverityWarning || byObject["GW_D"].Severity != evidence.SeverityWarning {
 		t.Fatal("delay, loss, and delay+loss must be warning")
+	}
+	// The source sends none for a gateway that it does not monitor.
+	if byObject["GW_F"].Severity != evidence.SeverityUnknown || byObject["GW_F"].Attributes["state"] != "none" {
+		t.Fatalf("GW_F %s %+v", byObject["GW_F"].Severity, byObject["GW_F"].Attributes)
 	}
 	if byObject["GW_E"].Severity != evidence.SeverityUnknown || byObject["GW_E"].Attributes["state"] != "unknown" {
 		t.Fatalf("GW_E %+v", byObject["GW_E"].Attributes)
@@ -350,7 +357,7 @@ func TestMissingNamedObjectIsExplicit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !result.MissingExpected || !result.Partial || len(result.Items) != 2 {
+	if !result.MissingExpected || result.Partial || len(result.Items) != 2 {
 		t.Fatalf("missing=%t partial=%t items=%d", result.MissingExpected, result.Partial, len(result.Items))
 	}
 	missing := result.Items[1]
@@ -383,5 +390,92 @@ func TestItemBoundAndOneAbove(t *testing.T) {
 		if len(result.Items) != test.wantItems || result.Truncated != test.truncated {
 			t.Fatalf("limit=%d items=%d truncated=%t", test.limit, len(result.Items), result.Truncated)
 		}
+	}
+}
+
+// The body is already read, so the bound applies to the items and not to the
+// rows that the adapter compares with the binding.
+func TestNamedObjectAfterTheRowBoundIsFound(t *testing.T) {
+	var rows, gateways []string
+	for index := 0; index < 250; index++ {
+		rows = append(rows, fmt.Sprintf(`{"id":"svc%d","identifier":"opt%d","running":1,"locked":0,"status":"up","enabled":true}`, index, index))
+		gateways = append(gateways, fmt.Sprintf(`{"name":"GW%d","status":"none","delay":"1.0 ms","loss":"0.0 %%","stddev":"0.1 ms"}`, index))
+	}
+	set := `{"total":250,"rowCount":250,"current":1,"rows":[` + strings.Join(rows, ",") + `]}`
+	server := fixtureServer(t)
+	server.bodies[ServicesPath], server.bodies[InterfacesPath] = set, set
+	server.bodies[GatewayPath] = `{"status":"ok","items":[` + strings.Join(gateways, ",") + `]}`
+	result, err := newTestClient(t, server).Read(context.Background(), "svc", Options{
+		Gateways: []string{"GW249"}, Interfaces: []string{"opt249"}, Services: []string{"svc249"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.MissingExpected || result.Truncated || len(result.Items) != 4 {
+		t.Fatalf("missing=%t truncated=%t items=%d", result.MissingExpected, result.Truncated, len(result.Items))
+	}
+}
+
+// A list that is not complete cannot prove that an object is absent.
+func TestIncompleteListDoesNotProveAbsence(t *testing.T) {
+	for name, test := range map[string]struct {
+		body      string
+		truncated bool
+	}{
+		"fewer rows than total": {`{"total":9,"rowCount":1,"current":1,"rows":[{"id":"cron","running":1,"locked":0}]}`, true},
+		"unreadable row":        {`{"total":1,"rowCount":1,"current":1,"rows":[{"id":"openssh","running":"many","locked":0}]}`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := fixtureServer(t)
+			server.bodies[ServicesPath] = test.body
+			result, err := newTestClient(t, server).Read(context.Background(), "svc", Options{Services: []string{"openssh"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.MissingExpected || result.UpstreamTruncated != test.truncated || (result.Discarded > 0) == test.truncated {
+				t.Fatalf("missing=%t truncated=%t discarded=%d", result.MissingExpected, result.UpstreamTruncated, result.Discarded)
+			}
+		})
+	}
+}
+
+func TestDisabledInterfaceIsNotAWarning(t *testing.T) {
+	result, err := newTestClient(t, fixtureServer(t)).Read(context.Background(), "svc", Options{Interfaces: []string{"opt1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := result.Items[1]
+	if item.Severity != evidence.SeverityInfo || item.Attributes["state"] != "not_up" || item.Attributes["enabled"] != false {
+		t.Fatalf("severity=%s attributes=%+v", item.Severity, item.Attributes)
+	}
+}
+
+// OPNsense grants a privilege for each page, so HTTP 403 is the answer of one
+// route and not of the credential.
+func TestForbiddenRouteKeepsOtherItems(t *testing.T) {
+	server := fixtureServer(t)
+	server.status = map[string]int{FirmwarePath: http.StatusForbidden}
+	result, err := newTestClient(t, server).Read(context.Background(), "svc", Options{Services: []string{"openssh"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Partial || len(result.Items) != 1 || result.Items[0].Attributes["object"] != "openssh" {
+		t.Fatalf("partial=%t items=%+v", result.Partial, result.Items)
+	}
+}
+
+// The request budget can end between two routes.
+func TestRequestBudgetKeepsEarlierItems(t *testing.T) {
+	server := fixtureServer(t)
+	client := newTestClient(t, server)
+	if err := client.HTTP.SetSourceLimits("firewall", httpx.SourceLimits{MaxRequestsPerMinute: 2}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := client.Read(context.Background(), "svc", Options{Gateways: []string{"WAN_GW"}, Interfaces: []string{"wan"}, Services: []string{"openssh"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Partial || result.MissingExpected || len(result.Items) != 2 || len(server.paths) != 2 {
+		t.Fatalf("partial=%t missing=%t items=%d requests=%d", result.Partial, result.MissingExpected, len(result.Items), len(server.paths))
 	}
 }

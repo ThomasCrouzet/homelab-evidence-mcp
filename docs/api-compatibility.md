@@ -762,14 +762,18 @@ The firmware `status` word is `none`, `error`, `update`, or `upgrade`. The word
 `state: no_check` and severity `unknown`, because no version check has run.
 With a non-null `product.product_check`, it reports `state: none` and severity
 `info`. An `update` or `upgrade` state, and an `error` state, have severity
-`warning`. The firmware evidence is as fresh as the last stored check.
+`warning`. The firmware evidence is as fresh as the last stored check, and
+`attributes.firmware_check_age_unknown` is `true`.
 
 A gateway state is `none`, `force_down`, `down`, `delay`, `loss`, `delay+loss`,
 or `unknown`. `down` and `force_down` have severity `error`. `delay`, `loss`,
 and `delay+loss` have severity `warning`. The adapter reads `delay_ms`,
 `loss_percent`, and `stddev_ms` only from a value with a known unit. A `~`
-value is unknown. An interface state is `up`, `not_up`, or `unknown`; only `up`
-is `info`. A service with `running` equal to 1 is `running` with severity
+value is unknown. OPNsense also sends `none` for a gateway that it does not
+monitor. A `none` state without a measurement thus has severity `unknown`.
+
+An interface state is `up`, `not_up`, or `unknown`. A `not_up` interface has
+severity `warning`, or `info` if the configuration disables it. A service with `running` equal to 1 is `running` with severity
 `info`. A service with `running` equal to 0 is `not_reported_running` with
 severity `unknown` and `attributes.reported_running: false`; a zero does not
 prove that the service is stopped.
@@ -783,10 +787,13 @@ Current state uses `observed_at` equal to the collection time, with the
 collection-derived time quality. A past window answers `unsupported_history`.
 
 The adapter never calls `/api/core/system/status`, a log route, or a route that
-needs `POST`. A second route that fails marks the read partial and keeps the
-other items. HTTP 401 or 403 fails the read with `authentication_failed`. The
-adapter bounds the rows of each route, the items of one read, the version text,
-and the summary text. Each cut reports `truncated`. The API key is the
+needs `POST`. A route that fails marks the read partial and keeps the items of
+the other routes. This rule includes HTTP 403, because OPNsense grants a
+privilege for each page. If no route answers, the read fails. HTTP 401 stops
+the read. The adapter compares all the rows with the binding, then bounds the
+items of one read. Each cut reports `truncated`. A list with fewer rows than
+its `total`, or with a row that does not decode, never reports a missing
+object. The adapter drops a version text above 64 characters. The API key is the
 basic-auth user name and the secret is the password. Neither appears in an
 output, an error, or a log.
 

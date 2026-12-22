@@ -36,15 +36,7 @@ const (
 	ServicesPath   = "/api/core/service/search"
 )
 
-// Bounds of one read.
-const (
-	maxNameRunes    = 64
-	maxVersionRunes = 64
-	defaultMaxRows  = 200
-)
-
 var (
-	nameRe    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$`)
 	versionRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+~-]{0,63}$`)
 	delayRe   = regexp.MustCompile(`^([0-9]{1,7}(?:\.[0-9]{1,3})?) ms$`)
 	lossRe    = regexp.MustCompile(`^([0-9]{1,7}(?:\.[0-9]{1,3})?) %$`)
@@ -79,9 +71,13 @@ type Options struct {
 
 // Result states what one read gave and what it left out.
 type Result struct {
-	Items           []evidence.Item
-	Discarded       int
-	Truncated       bool
+	Items     []evidence.Item
+	Discarded int
+	// Truncated reports that the item bound dropped items.
+	Truncated bool
+	// UpstreamTruncated reports a list with fewer rows than its total.
+	UpstreamTruncated bool
+	// Partial reports a route that failed or was not read.
 	Partial         bool
 	MissingExpected bool
 }
@@ -157,11 +153,12 @@ func (c *Client) get(ctx context.Context, path string) ([]byte, time.Time, time.
 	return body, collectedAt, retrievedAt, nil
 }
 
-// fatalError reports an error that stops the whole read.
-func fatalError(err error) bool {
+// stopsRead reports an error that the next route also gets. HTTP 403 is not one
+// of them, because OPNsense grants a privilege for each page.
+func stopsRead(err error) bool {
 	var status *statusError
 	if errors.As(err, &status) {
-		return status.code == http.StatusUnauthorized || status.code == http.StatusForbidden
+		return status.code == http.StatusUnauthorized
 	}
 	return errors.Is(err, httpx.ErrRateLimitExceeded) ||
 		errors.Is(err, httpx.ErrConcurrencyLimitExceeded) ||
@@ -178,24 +175,16 @@ func (c *Client) Read(ctx context.Context, serviceID string, opts Options) (Resu
 	if c.HTTP == nil || c.DestName == "" {
 		return result, errors.New("the opnsense adapter has no destination")
 	}
-	maxRows := c.MaxItems
-	if maxRows <= 0 || maxRows > defaultMaxRows {
-		maxRows = defaultMaxRows
-	}
-
 	var firstErr error
-	fatalErr := error(nil)
+	stopped := false
 	okRoutes := 0
 	run := func(fn func() (routeRead, error)) {
-		if fatalErr != nil {
+		if stopped {
 			return
 		}
 		read, err := fn()
 		if err != nil {
-			if fatalError(err) {
-				fatalErr = err
-				return
-			}
+			stopped = stopsRead(err)
 			if firstErr == nil {
 				firstErr = err
 			}
@@ -205,11 +194,8 @@ func (c *Client) Read(ctx context.Context, serviceID string, opts Options) (Resu
 		okRoutes++
 		result.Items = append(result.Items, read.items...)
 		result.Discarded += read.discarded
-		result.Truncated = result.Truncated || read.truncated
-		if read.missing {
-			result.MissingExpected = true
-			result.Partial = true
-		}
+		result.UpstreamTruncated = result.UpstreamTruncated || read.truncated
+		result.MissingExpected = result.MissingExpected || read.missing
 	}
 
 	run(func() (routeRead, error) {
@@ -217,27 +203,21 @@ func (c *Client) Read(ctx context.Context, serviceID string, opts Options) (Resu
 	})
 	if len(opts.Gateways) > 0 {
 		run(func() (routeRead, error) {
-			return c.readGateways(ctx, serviceID, opts.Gateways, maxRows)
+			return c.readGateways(ctx, serviceID, opts.Gateways)
 		})
 	}
 	if len(opts.Interfaces) > 0 {
 		run(func() (routeRead, error) {
-			return c.readInterfaces(ctx, serviceID, opts.Interfaces, maxRows)
+			return c.readInterfaces(ctx, serviceID, opts.Interfaces)
 		})
 	}
 	if len(opts.Services) > 0 {
 		run(func() (routeRead, error) {
-			return c.readServices(ctx, serviceID, opts.Services, maxRows)
+			return c.readServices(ctx, serviceID, opts.Services)
 		})
 	}
 
-	if fatalErr != nil {
-		return Result{}, fatalErr
-	}
 	if okRoutes == 0 {
-		if firstErr == nil {
-			firstErr = errors.New("the opnsense read failed")
-		}
 		return Result{}, firstErr
 	}
 	if c.MaxItems > 0 && len(result.Items) > c.MaxItems {
@@ -326,7 +306,8 @@ func (c *Client) readFirmware(ctx context.Context, serviceID string) (routeRead,
 			version = prod.Version
 		}
 		check := bytes.TrimSpace(prod.Check)
-		checkRun = len(check) > 0 && !bytes.Equal(check, []byte("null"))
+		// PHP compares the value with null, so an empty list is no check too.
+		checkRun = len(check) > 2 && !bytes.Equal(check, []byte("null"))
 	}
 	state := "unknown"
 	selection := evidence.SeverityUnknown
@@ -379,52 +360,39 @@ func reportedFirmwareStatus(status string) string {
 	}
 }
 
-// parseReboot reads the 0/1 reboot flag. The source can send a string, a
-// number, or a boolean.
+// parseReboot reads the reboot flag, which the source sends as the text 0 or 1.
 func parseReboot(raw json.RawMessage) (bool, bool) {
-	value := bytes.TrimSpace(raw)
-	if len(value) == 0 || bytes.Equal(value, []byte("null")) {
+	switch string(bytes.Trim(raw, "\" ")) {
+	case "0":
+		return false, true
+	case "1":
+		return true, true
+	default:
 		return false, false
 	}
-	var text string
-	if err := json.Unmarshal(value, &text); err == nil {
-		switch text {
-		case "0":
-			return false, true
-		case "1":
-			return true, true
-		default:
-			return false, false
-		}
-	}
-	var boolean bool
-	if err := json.Unmarshal(value, &boolean); err == nil {
-		return boolean, true
-	}
-	return false, false
 }
 
-// recordset is the friend-of-the-API list envelope that OPNsense search
-// actions return.
+// recordset is the list envelope that OPNsense search actions return. The total
+// counts the records before the page cut.
 type recordset struct {
-	Total    *int              `json:"total"`
-	RowCount *int              `json:"rowCount"`
-	Rows     []json.RawMessage `json:"rows"`
+	Total int               `json:"total"`
+	Rows  []json.RawMessage `json:"rows"`
 }
 
-func decodeRecordset(body []byte) ([]json.RawMessage, error) {
+// decodeRecordset gives the rows and reports a page cut of the source.
+func decodeRecordset(body []byte) ([]json.RawMessage, bool, error) {
 	trimmed := bytes.TrimSpace(body)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
-		return nil, errors.New("the opnsense response is not a JSON object")
+		return nil, false, errors.New("the opnsense response is not a JSON object")
 	}
 	var set recordset
 	if err := json.Unmarshal(trimmed, &set); err != nil {
-		return nil, errors.New("the opnsense response does not decode")
+		return nil, false, errors.New("the opnsense response does not decode")
 	}
 	if set.Rows == nil {
-		return nil, errors.New("the opnsense response has no rows field")
+		return nil, false, errors.New("the opnsense response has no rows field")
 	}
-	return set.Rows, nil
+	return set.Rows, set.Total > len(set.Rows), nil
 }
 
 type gatewayRow struct {
@@ -435,7 +403,7 @@ type gatewayRow struct {
 	Stddev string `json:"stddev"`
 }
 
-func (c *Client) readGateways(ctx context.Context, serviceID string, names []string, maxRows int) (routeRead, error) {
+func (c *Client) readGateways(ctx context.Context, serviceID string, names []string) (routeRead, error) {
 	var out routeRead
 	body, collectedAt, retrievedAt, err := c.get(ctx, GatewayPath)
 	if err != nil {
@@ -451,10 +419,6 @@ func (c *Client) readGateways(ctx context.Context, serviceID string, names []str
 	if strings.TrimSpace(envelope.Status) != "ok" {
 		return out, errors.New("the opnsense gateway route reported a failed status")
 	}
-	if len(envelope.Items) > maxRows {
-		envelope.Items = envelope.Items[:maxRows]
-		out.truncated = true
-	}
 	allow := map[string]bool{}
 	for _, name := range names {
 		allow[name] = true
@@ -463,10 +427,6 @@ func (c *Client) readGateways(ctx context.Context, serviceID string, names []str
 	for _, raw := range envelope.Items {
 		var row gatewayRow
 		if err := json.Unmarshal(raw, &row); err != nil {
-			out.discarded++
-			continue
-		}
-		if !nameRe.MatchString(row.Name) {
 			out.discarded++
 			continue
 		}
@@ -495,11 +455,17 @@ func (c *Client) readGateways(ctx context.Context, serviceID string, names []str
 		if stddevOK {
 			attrs["stddev_ms"] = stddevMs
 		}
+		if state == "none" && !delayOK && !lossOK {
+			// The source also sends none for a gateway that it does not
+			// monitor. The word then proves no connection.
+			selection = evidence.SeverityUnknown
+		}
 		summary := "opnsense gateway " + row.Name + " state=" + state
 		out.items = append(out.items, newItem(serviceID, c.opaque("gateway", row.Name), summary, selection, attrs, collectedAt, retrievedAt))
 	}
 	for _, name := range names {
-		if seen[name] {
+		if seen[name] || out.truncated || out.discarded > 0 {
+			// A list that is not complete cannot prove an absence.
 			continue
 		}
 		out.missing = true
@@ -550,20 +516,17 @@ type interfaceRow struct {
 	Enabled    *bool  `json:"enabled"`
 }
 
-func (c *Client) readInterfaces(ctx context.Context, serviceID string, names []string, maxRows int) (routeRead, error) {
+func (c *Client) readInterfaces(ctx context.Context, serviceID string, names []string) (routeRead, error) {
 	var out routeRead
 	body, collectedAt, retrievedAt, err := c.get(ctx, InterfacesPath)
 	if err != nil {
 		return out, err
 	}
-	rows, err := decodeRecordset(body)
+	rows, cut, err := decodeRecordset(body)
 	if err != nil {
 		return out, err
 	}
-	if len(rows) > maxRows {
-		rows = rows[:maxRows]
-		out.truncated = true
-	}
+	out.truncated = cut
 	allow := map[string]bool{}
 	for _, name := range names {
 		allow[name] = true
@@ -572,14 +535,6 @@ func (c *Client) readInterfaces(ctx context.Context, serviceID string, names []s
 	for _, raw := range rows {
 		var row interfaceRow
 		if err := json.Unmarshal(raw, &row); err != nil {
-			out.discarded++
-			continue
-		}
-		if row.Identifier == "" {
-			// An unassigned interface has no configured identity.
-			continue
-		}
-		if !nameRe.MatchString(row.Identifier) {
 			out.discarded++
 			continue
 		}
@@ -594,6 +549,10 @@ func (c *Client) readInterfaces(ctx context.Context, serviceID string, names []s
 			selection = evidence.SeverityInfo
 		case "not_up":
 			selection = evidence.SeverityWarning
+			if row.Enabled != nil && !*row.Enabled {
+				// The configuration disables this interface.
+				selection = evidence.SeverityInfo
+			}
 		default:
 			selection = evidence.SeverityUnknown
 		}
@@ -608,7 +567,8 @@ func (c *Client) readInterfaces(ctx context.Context, serviceID string, names []s
 		out.items = append(out.items, newItem(serviceID, c.opaque("interface", row.Identifier), summary, selection, attrs, collectedAt, retrievedAt))
 	}
 	for _, name := range names {
-		if seen[name] {
+		if seen[name] || out.truncated || out.discarded > 0 {
+			// A list that is not complete cannot prove an absence.
 			continue
 		}
 		out.missing = true
@@ -637,20 +597,17 @@ type serviceRow struct {
 	Locked  *int   `json:"locked"`
 }
 
-func (c *Client) readServices(ctx context.Context, serviceID string, names []string, maxRows int) (routeRead, error) {
+func (c *Client) readServices(ctx context.Context, serviceID string, names []string) (routeRead, error) {
 	var out routeRead
 	body, collectedAt, retrievedAt, err := c.get(ctx, ServicesPath)
 	if err != nil {
 		return out, err
 	}
-	rows, err := decodeRecordset(body)
+	rows, cut, err := decodeRecordset(body)
 	if err != nil {
 		return out, err
 	}
-	if len(rows) > maxRows {
-		rows = rows[:maxRows]
-		out.truncated = true
-	}
+	out.truncated = cut
 	allow := map[string]bool{}
 	for _, name := range names {
 		allow[name] = true
@@ -659,10 +616,6 @@ func (c *Client) readServices(ctx context.Context, serviceID string, names []str
 	for _, raw := range rows {
 		var row serviceRow
 		if err := json.Unmarshal(raw, &row); err != nil {
-			out.discarded++
-			continue
-		}
-		if !nameRe.MatchString(row.ID) {
 			out.discarded++
 			continue
 		}
@@ -697,7 +650,8 @@ func (c *Client) readServices(ctx context.Context, serviceID string, names []str
 		out.items = append(out.items, newItem(serviceID, c.opaque("service", row.ID), summary, selection, attrs, collectedAt, retrievedAt))
 	}
 	for _, name := range names {
-		if seen[name] {
+		if seen[name] || out.truncated || out.discarded > 0 {
+			// A list that is not complete cannot prove an absence.
 			continue
 		}
 		out.missing = true

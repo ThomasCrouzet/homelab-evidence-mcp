@@ -16,8 +16,8 @@
       "address": "198.51.100.1",
       "status": "down",
       "loss": "100.0 %",
-      "delay": "~",
-      "stddev": "~",
+      "delay": "0.0 ms",
+      "stddev": "0.0 ms",
       "monitor": "198.51.100.1",
       "status_translated": "Offline"
     }

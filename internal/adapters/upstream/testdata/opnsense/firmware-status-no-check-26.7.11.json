@@ -14,6 +14,6 @@
     "product_log": 0,
     "product_repos": "OPNsense",
     "product_check": null,
-    "product_license": {}
+    "product_license": []
   }
 }

@@ -142,8 +142,7 @@ release that the live check used.
   `GET /api/core/service/search` with basic authentication
   Gap: no live check. The adapter never calls `/api/core/system/status`, a log
   route, or a route that needs `POST`. The firmware state is as fresh as the
-  last manual `firmware check`
-
+  last `firmware check`
 - **AdGuardHome**:
   Compatibility: unverified
   Upstream version: AdGuard Home v1.0.3

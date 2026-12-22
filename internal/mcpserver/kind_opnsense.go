@@ -77,7 +77,7 @@ func collectOpnsense(ctx context.Context, host registry.Host, serviceID string, 
 	outcome.ServiceID = serviceID
 	if outcome.Status == "ok" {
 		markDiscarded(&outcome, result.Discarded)
-		markTruncated(&outcome, false, result.Truncated)
+		markTruncated(&outcome, result.UpstreamTruncated, result.Truncated)
 		if result.Partial {
 			outcome.Complete = false
 			if outcome.Reason == "" {
