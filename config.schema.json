@@ -502,7 +502,14 @@
                     "items": { "type": "string", "maxLength": 63, "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" },
                     "description": "Allowlist of namespaces. The adapter reads one pod list and one event list for each namespace and never a cluster-wide list."
                   },
-                  "label_selector": { "type": "string", "maxLength": 256, "description": "Selects the pods. An event is evidence when it names a selected pod or a direct owner of the pod. Without a selector, each event of the namespaces is evidence." },
+                  "label_selector": { "type": "string", "maxLength": 256, "description": "Selects the pods. An event is evidence when it names a selected pod, a direct owner of the pod, the owner of that owner, or a workload object of the workloads list. Without a selector, each event of the namespaces is evidence." },
+                  "workloads": {
+                    "type": "array",
+                    "maxItems": 16,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "maxLength": 80, "pattern": "^(Deployment|ReplicaSet|StatefulSet|DaemonSet|Job|CronJob)/[a-z0-9]([-a-z0-9]*[a-z0-9])?$" },
+                    "description": "Names the workload objects of the service as Kind/name. An event of a named object is evidence without the get permission on ReplicaSets. An event of another workload of a known kind does not make the read incomplete."
+                  },
                   "page_limit": { "type": "integer", "minimum": 1, "maximum": 500 },
                   "restart_warning": { "type": "integer", "minimum": 1, "maximum": 1000 },
                   "include_message": { "type": "boolean" },

@@ -600,13 +600,25 @@ Kubernetes v1.36.8. It has this behavior:
   `labelSelector` query parameter of the pod list and does not read a pod
   outside that selector.
 - An event does not have the labels of its pod, so the event list has no
-  selector. With a selector, the adapter first lists the selected pods of the
-  namespace. An event is evidence when `involvedObject` names one of these pods
-  or a direct owner of the pod, such as a ReplicaSet. A Deployment is not a
-  direct owner. The other events of the window are not reported, and the read
-  is incomplete with `identity_unverified`, because one of them can name a
-  deleted pod of the service. Without a selector, each event of the allowlisted
-  namespaces is evidence.
+  labels selector. When `label_selector` is set, the adapter lists the selected
+  pods of the namespace and reads the objects that can hold them. An event is
+  evidence only for an object of the service. The next table gives the rule.
+  Without a selector, each event of the allowlisted namespaces is evidence.
+- The rule for a service with a label selector:
+
+  | involvedObject of the event | Data the adapter read | Result |
+  | --- | --- | --- |
+  | A selected pod | The pod list with the selector | Evidence |
+  | A direct owner of a selected pod: ReplicaSet, StatefulSet, DaemonSet, Job | `metadata.ownerReferences` of the pod | Evidence |
+  | The owner of such a ReplicaSet, usually a Deployment | `GET /apis/apps/v1/namespaces/{namespace}/replicasets/{name}` by name | Evidence. Needs `get` on `replicasets` in the `apps` group |
+  | A workload object that the binding names in `workloads` | The binding | Evidence. Needs no extra permission |
+  | A pod outside the selector | The pod list | Not evidence. `identity_unverified`, and the read is incomplete |
+  | A workload kind outside these objects: Deployment, ReplicaSet, StatefulSet, DaemonSet, Job, CronJob | The pod list, the ReplicaSet read, and `workloads` | Not evidence. With `workloads`, another workload, and the read stays complete. Without it, `identity_unverified`, because a second workload of the selector can have no pod now |
+  | A node, a service, or another kind that holds no pod | The event record | Not evidence. Another object, and the read stays complete |
+  | A Deployment whose ReplicaSet read returned HTTP 403 | HTTP 403 | Keeps the scope of the pods. `identity_unverified` and a sentence that names the missing permission |
+
+  The adapter reads at most 8 ReplicaSets for one read. These reads have a
+  separate bound, so they cannot stop a page walk.
 - Each list follows `metadata.continue` with a `limit` from the binding. The
   adapter sends at most 10 pages for one list and 40 list requests for one read.
   It stops with `pagination_unverified: true` and reports a partial read when a
@@ -666,7 +678,10 @@ Kubernetes v1.36.8. It has this behavior:
   adapter sends an event item only when the API returns it.
 - The adapter never sends a request to a secret, log, or exec route. Grant a
   read-only Role and RoleBinding in each allowlisted namespace for pods and
-  events only. For example, in namespace `media`:
+  events. Add `get` on `replicasets` in the `apps` group to read the Deployment
+  of an event. This one rule is optional: without it, the adapter keeps the
+  scope of the pods and names the missing permission in the outcome. For
+  example, in namespace `media`:
 
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
@@ -675,6 +690,9 @@ metadata:
   name: homelab-evidence-reader
   namespace: media
 rules:
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get"]
   - apiGroups: [""]
     resources: ["pods", "events"]
     verbs: ["list"]

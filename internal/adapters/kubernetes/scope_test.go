@@ -60,15 +60,16 @@ func TestWindowScopesTheEventsWithTheSelectedPods(t *testing.T) {
 	if got := reasons(res); got != "own owner" || res.Unattributed != 0 {
 		t.Fatalf("reasons %q unattributed %d, want the events of the pod and of its owner", got, res.Unattributed)
 	}
-	if got := len(f.requests()); got != 2 {
-		t.Fatalf("requests=%d, want one pod list and one event list", got)
+	if got := len(f.requests()); got != 3 {
+		t.Fatalf("requests=%d, want one pod list, one ReplicaSet get, and one event list", got)
 	}
-	// Another object is not evidence. It can be a deleted pod of the service,
-	// so the read cannot claim full coverage.
+	// Another workload object is not certain. It can be the service without a
+	// current pod, so the read cannot claim full coverage. A Service event
+	// cannot name a pod of the service.
 	events = append(events, eventFor("other", "Pod", "database-0"), eventFor("kind", "Service", "media-1"))
 	res = read()
-	if got := reasons(res); got != "own owner" || res.Unattributed != 2 {
-		t.Fatalf("reasons %q unattributed %d", got, res.Unattributed)
+	if got := reasons(res); got != "own owner" || res.Unattributed != 1 || res.OtherObjects != 1 {
+		t.Fatalf("reasons %q unattributed %d other %d", got, res.Unattributed, res.OtherObjects)
 	}
 }
 

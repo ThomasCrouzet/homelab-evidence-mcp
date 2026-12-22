@@ -152,8 +152,9 @@ sources:
     kind: kubernetes
     base_url: https://kubernetes.example.internal:6443
     # Use a ServiceAccount with a Role and RoleBinding in each allowlisted
-    # namespace. Grant list on pods and events only. Do not grant secret, log,
-    # or exec access.
+    # namespace. Grant list on pods and events. Add get on replicasets in apps
+    # to read the Deployment of an event. Do not grant secret, log, or exec
+    # access.
     # auth:
     #   scheme: bearer
     #   token_file: /run/secrets/kubernetes_reader_token
@@ -380,8 +381,13 @@ services:
         source: kubernetes
         namespaces: [media]
         # The selector applies to the pods. An event is evidence when it names
-        # a selected pod or a direct owner of the pod.
+        # a selected pod, a direct owner of the pod, the owner of that owner,
+        # or a workload object of this list.
         label_selector: app=media
+        # Optional. State the workload objects of the service as Kind/name.
+        # Without this list, an event of a workload of another kind outside the
+        # scope keeps the read incomplete with identity_unverified.
+        # workloads: [Deployment/media-api]
         page_limit: 200
         restart_warning: 5
         include_message: false

@@ -63,6 +63,11 @@ func TestStdioKubernetesEvidence(t *testing.T) {
 		if r.Method != http.MethodGet {
 			nonGET.Add(1)
 		}
+		if strings.HasPrefix(r.URL.Path, "/apis/apps/v1/namespaces/media/replicasets/") {
+			// The optional permission get on replicasets in apps is absent.
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
 		switch r.URL.Path {
 		case "/api/v1/namespaces/media/pods":
 			_, _ = w.Write([]byte(podsBody))
@@ -245,6 +250,35 @@ services:
 	for _, source := range selected.Sources {
 		if source.Kind == "kubernetes" && (source.Complete || source.Reason != "identity_unverified") {
 			t.Fatalf("an event of another object must make the read incomplete: %+v", source)
+		}
+	}
+
+	// A Deployment is not a direct owner of a pod. The adapter reads the
+	// ReplicaSet of the pod by name to find the Deployment. Without get on
+	// replicasets in apps the read keeps the pod scope and states the cause.
+	podsBody = strings.Replace(podsBody, `"labels":{"app":"media"}`,
+		`"labels":{"app":"media"},"ownerReferences":[{"kind":"ReplicaSet","name":"media-api-6f8c"}]`, 1)
+	eventsBody = strings.Replace(eventsBody, `"involvedObject":{"kind":"Pod","name":"database-0","namespace":"media"}`,
+		`"involvedObject":{"kind":"Deployment","name":"media-api","namespace":"media"}`, 1)
+	rbacRaw := executableE2ECall(t, ctx, selectorSession, "incident_context", map[string]any{
+		"service_id": "media",
+		"start":      base.Add(-5 * time.Minute).Format(time.RFC3339),
+		"end":        base.Add(5 * time.Minute).Format(time.RFC3339),
+	})
+	var rbac executableE2EResponse
+	executableE2EDecode(t, rbacRaw, &rbac)
+	if len(rbac.Items) != 1 || !strings.Contains(string(rbacRaw), "reason=Killing") {
+		t.Fatalf("item count=%d, want the event of the selected pod: %s", len(rbac.Items), rbacRaw)
+	}
+	for _, source := range rbac.Sources {
+		if source.Kind != "kubernetes" {
+			continue
+		}
+		if source.Complete || source.Reason != "identity_unverified" {
+			t.Fatalf("a refused optional permission keeps the present reason: %+v", source)
+		}
+		if !strings.Contains(source.Error, "replicasets") {
+			t.Fatalf("the outcome does not state the missing permission: %+v", source)
 		}
 	}
 

@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,11 +33,13 @@ const (
 	maxPageLimit       = 500
 	pagesMaxPerList    = 10
 	requestsMaxPerRead = 40
-	messageMax         = 512
-	reasonMax          = 128
-	summaryMax         = 512
-	defaultRetention   = time.Hour
-	defaultMaxItems    = 200
+	// replicaSetGetsMaxPerRead bounds the ReplicaSet reads of one read.
+	replicaSetGetsMaxPerRead = 8
+	messageMax               = 512
+	reasonMax                = 128
+	summaryMax               = 512
+	defaultRetention         = time.Hour
+	defaultMaxItems          = 200
 )
 
 // Binding gives the namespace allowlist and the read bounds of one binding.
@@ -47,6 +50,8 @@ type Binding struct {
 	RestartWarning int
 	IncludeMessage bool
 	EventRetention time.Duration
+	// Workloads names the workload objects of the service as "Kind/name".
+	Workloads []string
 }
 
 // Result holds the items and the loss flags of one read.
@@ -62,6 +67,12 @@ type Result struct {
 	// Unattributed counts the events in the window that the label selector
 	// cannot link to the service.
 	Unattributed int
+	// OtherObjects counts the events of an object that cannot name a pod of
+	// the service.
+	OtherObjects int
+	// ReplicaSetForbidden counts the ReplicaSet get requests that returned
+	// HTTP 403.
+	ReplicaSetForbidden int
 }
 
 // Client reads one Kubernetes API through the shared HTTP client.
@@ -168,13 +179,20 @@ func decodeList(body []byte) (listEnvelope, []json.RawMessage, error) {
 	return env, items, nil
 }
 
-type requestBudget struct{ used int }
+type requestBudget struct {
+	used int
+	// replicaSetGets counts the ReplicaSet reads of one read. It has its own
+	// bound, so the optional lookup cannot stop a page walk.
+	replicaSetGets int
+}
 
 type listOutcome struct {
 	items                []evidence.Item
 	discarded            int
 	unknownTime          int
 	unattributed         int
+	otherObjects         int
+	replicaSetForbidden  int
 	paginationUnverified bool
 	partial              bool
 }
@@ -188,7 +206,12 @@ const (
 	recordOutside
 	// recordSpan is a repeated event without a dated occurrence in the window.
 	recordSpan
+	// recordUnattributed is an event that can name a deleted pod of the
+	// service.
 	recordUnattributed
+	// recordOtherObject is an event of an object that cannot name a pod of the
+	// service.
+	recordOtherObject
 )
 
 // itemBuilder makes one item. collected is the time of the upstream response,
@@ -215,7 +238,7 @@ func (c *Client) list(ctx context.Context, namespace, resource string, binding B
 
 	for attempt := 0; attempt < 2; attempt++ {
 		var items []evidence.Item
-		discarded, unknownTime, unattributed, span := 0, 0, 0, false
+		discarded, unknownTime, unattributed, otherObjects, span := 0, 0, 0, 0, false
 		continueToken := ""
 		pages := 0
 		restart := false
@@ -288,6 +311,8 @@ func (c *Client) list(ctx context.Context, namespace, resource string, binding B
 					span = true
 				case recordUnattributed:
 					unattributed++
+				case recordOtherObject:
+					otherObjects++
 				}
 			}
 			if env.Metadata.Continue == "" {
@@ -303,6 +328,7 @@ func (c *Client) list(ctx context.Context, namespace, resource string, binding B
 		out.discarded = discarded
 		out.unknownTime = unknownTime
 		out.unattributed = unattributed
+		out.otherObjects = otherObjects
 		out.partial = out.partial || span
 		break
 	}
@@ -376,6 +402,8 @@ func (c *Client) eachNamespace(binding Binding, read func(namespace string, budg
 		result.Discarded += outcome.discarded
 		result.UnknownTime += outcome.unknownTime
 		result.Unattributed += outcome.unattributed
+		result.OtherObjects += outcome.otherObjects
+		result.ReplicaSetForbidden += outcome.replicaSetForbidden
 		result.Partial = result.Partial || outcome.partial
 		result.PaginationUnverified = result.PaginationUnverified || outcome.paginationUnverified
 	}
@@ -629,7 +657,7 @@ func (c *Client) Window(ctx context.Context, serviceID string, binding Binding, 
 	}
 	limited := start.Before(c.now().Add(-effectiveRetention))
 	result, err := c.eachNamespace(binding, func(namespace string, budget *requestBudget) (listOutcome, error) {
-		var scope map[objectKey]bool
+		var scope *eventScope
 		var pods listOutcome
 		if binding.LabelSelector != "" {
 			var err error
@@ -643,6 +671,7 @@ func (c *Client) Window(ctx context.Context, serviceID string, binding Binding, 
 		events.discarded += pods.discarded
 		events.partial = events.partial || pods.partial
 		events.paginationUnverified = events.paginationUnverified || pods.paginationUnverified
+		events.replicaSetForbidden += pods.replicaSetForbidden
 		return events, err
 	})
 	if err != nil {
@@ -661,10 +690,76 @@ func (c *Client) Window(ctx context.Context, serviceID string, binding Binding, 
 // objectKey names one object of a namespace.
 type objectKey struct{ kind, name string }
 
-// selectedObjects gives the pods of the label selector and their direct owners.
-// An event names its object, but it does not have the labels of the object.
-func (c *Client) selectedObjects(ctx context.Context, namespace string, binding Binding, budget *requestBudget) (map[objectKey]bool, listOutcome, error) {
-	scope := map[objectKey]bool{}
+// objectKind gives the closed word of an object kind.
+func objectKind(raw string) string {
+	return strings.ToLower(strings.TrimSpace(raw))
+}
+
+// workloadKinds are the object kinds that can hold a pod of the service. An
+// event of one of these kinds can name the service without a current pod.
+var workloadKinds = map[string]bool{
+	"pod": true, "replicaset": true, "deployment": true, "statefulset": true,
+	"daemonset": true, "job": true, "cronjob": true,
+}
+
+// eventVerdict states what one event tells about the service.
+type eventVerdict int
+
+const (
+	// eventOfService is an object of the service.
+	eventOfService eventVerdict = iota
+	// eventOfOtherObject is an object that cannot name a pod of the service.
+	eventOfOtherObject
+	// eventUncertain is a pod or a workload object outside the scope.
+	eventUncertain
+)
+
+// eventScope holds the objects of the service that an event can name.
+type eventScope struct {
+	objects map[objectKey]bool
+	// statedWorkloads reports that the binding names the workload objects of
+	// the service, so a workload event outside the scope belongs to another
+	// workload.
+	statedWorkloads bool
+}
+
+// classify gives the verdict of one event object.
+func (s *eventScope) classify(kind, name string) eventVerdict {
+	normalized := objectKind(kind)
+	if s.objects[objectKey{normalized, name}] {
+		return eventOfService
+	}
+	if !workloadKinds[normalized] {
+		return eventOfOtherObject
+	}
+	if normalized == "pod" || !s.statedWorkloads {
+		return eventUncertain
+	}
+	return eventOfOtherObject
+}
+
+// parseWorkload reads one "Kind/name" entry of the binding.
+func parseWorkload(entry string) (objectKey, bool) {
+	kind, name, found := strings.Cut(strings.TrimSpace(entry), "/")
+	kind, name = objectKind(kind), strings.TrimSpace(name)
+	if !found || name == "" || !workloadKinds[kind] || kind == "pod" {
+		return objectKey{}, false
+	}
+	return objectKey{kind, name}, true
+}
+
+// selectedObjects gives the pods of the label selector, their direct owners,
+// and the workload objects of the binding. An event names its object, but it
+// does not have the labels of the object.
+func (c *Client) selectedObjects(ctx context.Context, namespace string, binding Binding, budget *requestBudget) (*eventScope, listOutcome, error) {
+	scope := &eventScope{objects: map[objectKey]bool{}}
+	for _, entry := range binding.Workloads {
+		if key, ok := parseWorkload(entry); ok {
+			scope.objects[key] = true
+			scope.statedWorkloads = true
+		}
+	}
+	var replicaSets []string
 	outcome, err := c.list(ctx, namespace, "pods", binding, budget, func(raw json.RawMessage, _, _ time.Time) (evidence.Item, recordOutcome) {
 		var pod struct {
 			Metadata struct {
@@ -678,13 +773,70 @@ func (c *Client) selectedObjects(ctx context.Context, namespace string, binding 
 		if err := json.Unmarshal(raw, &pod); err != nil || pod.Metadata.Name == "" {
 			return evidence.Item{}, recordDiscard
 		}
-		scope[objectKey{"Pod", pod.Metadata.Name}] = true
+		scope.objects[objectKey{"pod", pod.Metadata.Name}] = true
 		for _, owner := range pod.Metadata.Owners {
-			scope[objectKey{owner.Kind, owner.Name}] = true
+			kind := objectKind(owner.Kind)
+			if kind == "" || owner.Name == "" {
+				continue
+			}
+			scope.objects[objectKey{kind, owner.Name}] = true
+			if kind == "replicaset" {
+				replicaSets = append(replicaSets, owner.Name)
+			}
 		}
 		return evidence.Item{}, recordOutside
 	})
-	return scope, outcome, err
+	if err != nil {
+		return scope, outcome, err
+	}
+	outcome.replicaSetForbidden += c.replicaSetOwners(ctx, namespace, replicaSets, budget, scope)
+	return scope, outcome, nil
+}
+
+// replicaSetOwners reads each ReplicaSet that directly owns a selected pod, by
+// name, and adds its owners. The count of these reads has a fixed bound. HTTP
+// 403 stops the resolution and keeps the scope of the pods.
+func (c *Client) replicaSetOwners(ctx context.Context, namespace string, names []string, budget *requestBudget, scope *eventScope) int {
+	sort.Strings(names)
+	previous := ""
+	for _, name := range names {
+		if name == previous {
+			continue
+		}
+		previous = name
+		if budget.replicaSetGets >= replicaSetGetsMaxPerRead {
+			break
+		}
+		budget.replicaSetGets++
+		// The pod template of a ReplicaSet holds environment values, so the
+		// body stays out of the source cache.
+		path := "/apis/apps/v1/namespaces/" + url.PathEscape(namespace) + "/replicasets/" + url.PathEscape(name)
+		body, _, err := c.get(httpx.WithoutStore(ctx), path)
+		if err != nil {
+			var se *httpStatusError
+			if errors.As(err, &se) && se.code == http.StatusForbidden {
+				return 1
+			}
+			continue
+		}
+		var record struct {
+			Metadata struct {
+				Owners []struct {
+					Kind string `json:"kind"`
+					Name string `json:"name"`
+				} `json:"ownerReferences"`
+			} `json:"metadata"`
+		}
+		if err := json.Unmarshal(body, &record); err != nil {
+			continue
+		}
+		for _, owner := range record.Metadata.Owners {
+			if kind := objectKind(owner.Kind); kind != "" && owner.Name != "" {
+				scope.objects[objectKey{kind, owner.Name}] = true
+			}
+		}
+	}
+	return 0
 }
 
 type eventRecord struct {
@@ -742,7 +894,7 @@ func firstTime(fields ...[2]string) (timeField, bool) {
 
 // eventItem builds the evidence of one event. A nil scope selects each object
 // of the namespace.
-func (c *Client) eventItem(raw json.RawMessage, serviceID, namespace string, binding Binding, scope map[objectKey]bool, start, end, retrievedAt time.Time) (evidence.Item, recordOutcome) {
+func (c *Client) eventItem(raw json.RawMessage, serviceID, namespace string, binding Binding, scope *eventScope, start, end, retrievedAt time.Time) (evidence.Item, recordOutcome) {
 	var event eventRecord
 	if err := json.Unmarshal(raw, &event); err != nil {
 		return evidence.Item{}, recordDiscard
@@ -776,8 +928,13 @@ func (c *Client) eventItem(raw json.RawMessage, serviceID, namespace string, bin
 	if observed.at.Before(start) {
 		return evidence.Item{}, recordOutside
 	}
-	if scope != nil && !scope[objectKey{event.InvolvedObject.Kind, event.InvolvedObject.Name}] {
-		return evidence.Item{}, recordUnattributed
+	if scope != nil {
+		switch scope.classify(event.InvolvedObject.Kind, event.InvolvedObject.Name) {
+		case eventOfOtherObject:
+			return evidence.Item{}, recordOtherObject
+		case eventUncertain:
+			return evidence.Item{}, recordUnattributed
+		}
 	}
 	eventType := "unknown"
 	severity := evidence.SeverityUnknown
