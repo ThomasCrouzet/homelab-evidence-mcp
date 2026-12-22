@@ -89,12 +89,22 @@ func runNativeInitChecks(t *testing.T, binary string) {
 	})
 
 	t.Run("validation-command", func(t *testing.T) {
-		command := ""
+		// Follow the printed steps: set the named variables, then run the
+		// command. The validation refuses an empty credential.
+		command, variables := "", 0
 		for _, line := range strings.Split(forceOut, "\n") {
+			if _, rest, ok := strings.Cut(line, "Set these environment variables: "); ok {
+				for _, name := range strings.Split(rest, ",") {
+					t.Setenv(strings.TrimSpace(name), "native-smoke-value")
+					variables++
+				}
+			}
 			if _, rest, ok := strings.Cut(line, "Validate: "); ok {
 				command = strings.TrimSpace(rest)
-				break
 			}
+		}
+		if variables == 0 {
+			t.Fatalf("no environment variable in the next steps: %q", forceOut)
 		}
 		if !strings.HasPrefix(command, "homelab-evidence-mcp ") {
 			t.Fatalf("no validation command in the next steps: %q", forceOut)
