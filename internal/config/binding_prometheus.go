@@ -1,8 +1,10 @@
 package config
 
 import (
+	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +20,16 @@ type PrometheusQuery struct {
 	WarningBelow *float64
 }
 
+// GoString prints the threshold value and not its address. The server compares
+// bindings by their Go text, so two equal bindings need equal text.
+func (q PrometheusQuery) GoString() string {
+	threshold := "none"
+	if q.WarningBelow != nil {
+		threshold = strconv.FormatFloat(*q.WarningBelow, 'g', -1, 64)
+	}
+	return fmt.Sprintf("{%q %q %s}", q.Name, q.Expression, threshold)
+}
+
 // PrometheusRef connects a service to named PromQL queries of a Prometheus
 // source.
 type PrometheusRef struct {
@@ -28,6 +40,9 @@ type PrometheusRef struct {
 	Metrics []string
 	// Labels is the allowlist of label names that may reach the evidence.
 	Labels []string
+	// Rules names the alerting and recording rules of the service. The adapter
+	// reads no rule and no alert when the list is empty.
+	Rules []string
 	// Step is the fixed sample step of a range read.
 	Step time.Duration
 	// SeriesLimit caps the series of one query.
@@ -50,6 +65,7 @@ type filePrometheusRef struct {
 	Queries     []filePrometheusQuery `yaml:"queries"`
 	Metrics     []string              `yaml:"metrics"`
 	Labels      []string              `yaml:"labels"`
+	Rules       []string              `yaml:"rules"`
 	Step        string                `yaml:"step"`
 	Retention   string                `yaml:"retention"`
 	SeriesLimit *int                  `yaml:"series_limit"`
@@ -69,6 +85,8 @@ const (
 	prometheusMaxQueries         = 16
 	prometheusMaxMetrics         = 64
 	prometheusMaxLabels          = 32
+	prometheusMaxRules           = 64
+	prometheusMaxRuleRunes       = 128
 	prometheusMaxNameRunes       = 64
 	prometheusMaxExpressionRunes = 1024
 	prometheusMaxMetricRunes     = 256
@@ -181,6 +199,21 @@ func validatePrometheusBinding(file any, path string, sources map[string]Source)
 		labels = append(labels, name)
 	}
 
+	rules := make([]string, 0, len(ref.Rules))
+	if len(ref.Rules) > prometheusMaxRules {
+		errs = append(errs, ValidationError{path + ".rules", "must have <= 64 entries"})
+	}
+	for i, name := range ref.Rules {
+		entryPath := path + ".rules[" + strconv.Itoa(i) + "]"
+		switch {
+		case name == "" || name != strings.TrimSpace(name) || hasControl(name) || len([]rune(name)) > prometheusMaxRuleRunes:
+			errs = append(errs, ValidationError{entryPath, "must be a rule name of 1 to 128 characters"})
+		case slices.Contains(rules, name):
+			errs = append(errs, ValidationError{entryPath, "must be unique"})
+		}
+		rules = append(rules, name)
+	}
+
 	var step time.Duration
 	if strings.TrimSpace(ref.Step) == "" {
 		errs = append(errs, ValidationError{path + ".step", "required"})
@@ -217,6 +250,7 @@ func validatePrometheusBinding(file any, path string, sources map[string]Source)
 		Queries:     queries,
 		Metrics:     metrics,
 		Labels:      labels,
+		Rules:       rules,
 		Step:        step,
 		SeriesLimit: seriesLimit,
 		SampleLimit: sampleLimit,

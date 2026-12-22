@@ -36,6 +36,7 @@ func testRef() config.PrometheusRef {
 		}},
 		Metrics:     []string{"up"},
 		Labels:      []string{"job", "instance"},
+		Rules:       []string{"ApiDown", "ApiSlow"},
 		Step:        time.Minute,
 		SeriesLimit: 10,
 		SampleLimit: 10,
@@ -76,7 +77,7 @@ func newClient(t *testing.T, handler http.HandlerFunc) *Client {
 }
 
 func emptyRules() string {
-	return `{"status":"success","data":{"groups":[{"name":"api","rules":[{"name":"ApiDown","type":"alerting","health":"ok"}]}]}}`
+	return `{"status":"success","data":{"groups":[{"name":"api","rules":[{"name":"ApiDown","type":"alerting","health":"ok"},{"name":"ApiSlow","type":"alerting","health":"ok"}]}]}}`
 }
 
 func emptyAlerts() string { return `{"status":"success","data":{"alerts":[]}}` }

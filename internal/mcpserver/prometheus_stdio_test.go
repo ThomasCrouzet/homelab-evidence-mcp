@@ -31,7 +31,7 @@ func TestStdioPrometheusSnapshot(t *testing.T) {
 	window := fmt.Sprintf(
 		`{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"up","job":"api"},"values":[[%d,"1"],[%d,"0"]]}]}}`,
 		older.Unix(), t0.Unix())
-	rules := `{"status":"success","data":{"groups":[]}}`
+	rules := `{"status":"success","data":{"groups":[{"rules":[{"name":"ApiDown","type":"alerting","health":"ok"}]}]}}`
 	alerts := fmt.Sprintf(
 		`{"status":"success","data":{"alerts":[{"labels":{"alertname":"ApiDown","severity":"critical"},"annotations":{"summary":"api is down"},"state":"firing","activeAt":%q,"value":"0"}]}}`,
 		older.Format(time.RFC3339))
@@ -76,6 +76,7 @@ services:
             warning_below: 1
         metrics: [up]
         labels: [job]
+        rules: [ApiDown]
         step: 1m
         retention: 720h
         series_limit: 50

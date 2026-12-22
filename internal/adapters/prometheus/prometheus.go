@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -40,8 +41,11 @@ type Result struct {
 	Truncated bool
 	// Partial reports an upstream warning or info that limits the result.
 	Partial bool
-	// RetentionLimited reports a window longer than the configured retention.
+	// RetentionLimited reports a window that starts before the configured
+	// retention.
 	RetentionLimited bool
+	// MissingRules counts the configured rules that the server does not have.
+	MissingRules int
 }
 
 // Client reads one Prometheus server.
@@ -53,10 +57,10 @@ type Client struct {
 	Now      func() time.Time
 }
 
-// Snapshot reads every configured instant query, the rules, and the active
-// alerts.
+// Snapshot reads every configured instant query. It reads the state and the
+// active alerts of the configured rules only, because the server cannot tell
+// which of its rules belong to the service.
 func (c *Client) Snapshot(ctx context.Context, serviceID string, ref config.PrometheusRef) (Result, error) {
-	now := c.now()
 	var out Result
 	allowedMetrics := setOf(ref.Metrics)
 	for _, query := range ref.Queries {
@@ -65,7 +69,7 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, ref config.Prom
 			return Result{}, err
 		}
 		out.Partial = out.Partial || env.partial
-		items, discarded, truncated, err := c.instantItems(serviceID, query, ref.SeriesLimit, env.data, allowedMetrics, ref.Labels, now)
+		items, discarded, truncated, err := c.instantItems(serviceID, query, ref.SeriesLimit, env.data, allowedMetrics, ref.Labels, env.retrievedAt)
 		if err != nil {
 			return Result{}, err
 		}
@@ -74,21 +78,24 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, ref config.Prom
 		out.Truncated = out.Truncated || truncated
 	}
 
-	ruleItems, partial, err := c.ruleItems(ctx, serviceID, now)
-	if err != nil {
-		return Result{}, err
-	}
-	out.Items = append(out.Items, ruleItems...)
-	out.Partial = out.Partial || partial
+	if len(ref.Rules) > 0 {
+		ruleItems, missing, partial, err := c.ruleItems(ctx, serviceID, ref.Rules)
+		if err != nil {
+			return Result{}, err
+		}
+		out.Items = append(out.Items, ruleItems...)
+		out.MissingRules = missing
+		out.Partial = out.Partial || partial
 
-	alertItems, discarded, truncated, partial, err := c.alertItems(ctx, serviceID, ref.Labels, now)
-	if err != nil {
-		return Result{}, err
+		alertItems, discarded, truncated, partial, err := c.alertItems(ctx, serviceID, ref)
+		if err != nil {
+			return Result{}, err
+		}
+		out.Items = append(out.Items, alertItems...)
+		out.Discarded += discarded
+		out.Truncated = out.Truncated || truncated
+		out.Partial = out.Partial || partial
 	}
-	out.Items = append(out.Items, alertItems...)
-	out.Discarded += discarded
-	out.Truncated = out.Truncated || truncated
-	out.Partial = out.Partial || partial
 	orderItems(out.Items)
 	if ref.SeriesLimit > 0 && len(out.Items) > ref.SeriesLimit {
 		// The bound covers every item of the read, alerts included.
@@ -100,9 +107,10 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, ref config.Prom
 
 // Window reads every configured range query.
 func (c *Client) Window(ctx context.Context, serviceID string, ref config.PrometheusRef, start, end time.Time, limit int) (Result, error) {
-	now := c.now()
 	var out Result
-	if ref.Retention > 0 && end.Sub(start) > ref.Retention {
+	// The server answers a window before its retention with an empty matrix and
+	// no error. The age of the window start decides, not the window length.
+	if ref.Retention > 0 && c.now().Sub(start) > ref.Retention {
 		out.RetentionLimited = true
 	}
 	if limit <= 0 {
@@ -115,7 +123,7 @@ func (c *Client) Window(ctx context.Context, serviceID string, ref config.Promet
 			return Result{}, err
 		}
 		out.Partial = out.Partial || env.partial
-		items, discarded, truncated, err := c.rangeItems(serviceID, query, ref, env.data, allowedMetrics, start, end, now)
+		items, discarded, truncated, err := c.rangeItems(serviceID, query, ref, env.data, allowedMetrics, start, end, env.retrievedAt)
 		if err != nil {
 			return Result{}, err
 		}
@@ -123,11 +131,11 @@ func (c *Client) Window(ctx context.Context, serviceID string, ref config.Promet
 		out.Discarded += discarded
 		out.Truncated = out.Truncated || truncated
 	}
+	orderItems(out.Items)
 	if len(out.Items) > limit {
-		out.Items = out.Items[:limit]
+		out.Items = out.Items[len(out.Items)-limit:]
 		out.Truncated = true
 	}
-	orderItems(out.Items)
 	return out, nil
 }
 
@@ -138,19 +146,21 @@ func (c *Client) now() time.Time {
 	return time.Now().UTC()
 }
 
-func (c *Client) get(ctx context.Context, path string) ([]byte, error) {
+// get gives the body and its collection time. A cache hit keeps the time of the
+// upstream read.
+func (c *Client) get(ctx context.Context, path string) ([]byte, time.Time, error) {
 	if c == nil || c.HTTP == nil {
-		return nil, errors.New("prometheus: http client missing")
+		return nil, time.Time{}, errors.New("prometheus: http client missing")
 	}
 	resp, body, err := c.HTTP.Get(ctx, c.DestName, path, c.Headers) //nolint:bodyclose
 	if err != nil {
-		return nil, err
+		return nil, time.Time{}, err
 	}
 	if resp.StatusCode != http.StatusOK {
 		// Do not repeat the upstream error text. It can echo a secret.
-		return nil, fmt.Errorf("prometheus: upstream status %d", resp.StatusCode)
+		return nil, time.Time{}, fmt.Errorf("prometheus: upstream status %d", resp.StatusCode)
 	}
-	return body, nil
+	return body, httpx.CollectionTime(resp, c.now()), nil
 }
 
 func instantPath(expression string, seriesLimit int) string {
@@ -165,41 +175,43 @@ func rangePath(expression string, start, end time.Time, step time.Duration, seri
 	values.Set("query", expression)
 	values.Set("start", strconv.FormatInt(start.Unix(), 10))
 	values.Set("end", strconv.FormatInt(end.Unix(), 10))
-	values.Set("step", strconv.Itoa(int(step/time.Second)))
+	values.Set("step", strconv.FormatFloat(step.Seconds(), 'f', -1, 64))
 	values.Set("limit", strconv.Itoa(seriesLimit))
 	return "/api/v1/query_range?" + values.Encode()
 }
 
+// rulesPath selects the configured rules upstream. Alerts have their own route,
+// so the response does not repeat them.
+func rulesPath(names []string) string {
+	return "/api/v1/rules?" + url.Values{"exclude_alerts": {"true"}, "rule_name[]": names}.Encode()
+}
+
 // envelope is the response of every Prometheus API route.
 type envelope struct {
-	data     json.RawMessage
-	partial  bool
-	warnings int
-	infos    int
+	data        json.RawMessage
+	partial     bool
+	retrievedAt time.Time
 }
 
 func (c *Client) getEnvelope(ctx context.Context, path string) (envelope, error) {
-	raw, err := c.get(ctx, path)
+	raw, retrievedAt, err := c.get(ctx, path)
 	if err != nil {
 		return envelope{}, err
 	}
 	var wire struct {
-		Status    string          `json:"status"`
-		Data      json.RawMessage `json:"data"`
-		ErrorType string          `json:"errorType"`
-		Warnings  []string        `json:"warnings"`
-		Infos     []string        `json:"infos"`
+		Status   string          `json:"status"`
+		Data     json.RawMessage `json:"data"`
+		Warnings []string        `json:"warnings"`
+		Infos    []string        `json:"infos"`
 	}
 	if err := json.Unmarshal(raw, &wire); err != nil {
 		return envelope{}, fmt.Errorf("prometheus: decode response: %w", err)
 	}
 	if wire.Status != "success" {
-		// The status and the error type are upstream enums, but they are still
-		// upstream input. Do not repeat the upstream error message.
 		// The upstream message can echo a secret. Report the failure without it.
 		return envelope{}, errors.New("prometheus: the source reported an error")
 	}
-	return envelope{data: wire.Data, warnings: len(wire.Warnings), infos: len(wire.Infos),
+	return envelope{data: wire.Data, retrievedAt: retrievedAt,
 		partial: len(wire.Warnings) > 0 || len(wire.Infos) > 0}, nil
 }
 
@@ -216,6 +228,8 @@ type vectorRecord struct {
 type matrixRecord struct {
 	Metric map[string]string `json:"metric"`
 	Values []json.RawMessage `json:"values"`
+	// Histograms holds native histogram samples, which the adapter does not read.
+	Histograms []json.RawMessage `json:"histograms"`
 }
 
 type samplePair struct {
@@ -250,6 +264,9 @@ func decodeInstant(raw json.RawMessage) (instantData, error) {
 	var data instantData
 	if err := json.Unmarshal(raw, &data); err != nil {
 		return data, fmt.Errorf("prometheus: decode result: %w", err)
+	}
+	if missingValue(data.Result) {
+		return data, errors.New("prometheus: the response has no result")
 	}
 	return data, nil
 }
@@ -336,8 +353,11 @@ func (c *Client) matrixItems(serviceID string, query config.PrometheusQuery, ser
 			discarded++
 			continue
 		}
+		discarded += len(record.Histograms)
 		if len(record.Values) == 0 {
-			discarded++
+			if len(record.Histograms) == 0 {
+				discarded++
+			}
 			continue
 		}
 		series++
@@ -393,8 +413,9 @@ func (c *Client) singleItems(serviceID string, query config.PrometheusQuery, res
 	return []evidence.Item{item}, 0, cut, nil
 }
 
-// sampleItem builds one metric_sample item. The sample time stays the event
-// time; the read time stays separate.
+// sampleItem builds one metric_sample item. Prometheus stamps a query result
+// with the evaluation time. The scraped sample below it can be older by the
+// lookback delta, so the item states the time basis and no freshness.
 func (c *Client) sampleItem(serviceID string, query config.PrometheusQuery, resultType, metric string, metricSet map[string]string, value string, observed time.Time, allowedLabels []string, now time.Time, windowStart, windowEnd *time.Time) (evidence.Item, bool) {
 	state, number, ok := classifyValue(value)
 	if resultType == "string" {
@@ -406,12 +427,12 @@ func (c *Client) sampleItem(serviceID string, query config.PrometheusQuery, resu
 	}
 	text, redactions, cut := redaction.ApplyAndTruncate(c.Redact, redaction.SanitizeControl(value), valueTextLimit)
 	attributes := map[string]any{
-		"result_type":        resultType,
-		"value":              text,
-		"value_state":        state,
-		"source_time_known":  true,
-		"source_zone_known":  true,
-		"sample_age_seconds": maxInt64(0, int64(now.Sub(observed)/time.Second)),
+		"result_type":       resultType,
+		"value":             text,
+		"value_state":       state,
+		"time_basis":        "evaluation",
+		"source_time_known": true,
+		"source_zone_known": true,
 	}
 	if metric != "" {
 		attributes["metric"] = metric
@@ -452,7 +473,7 @@ func (c *Client) sampleItem(serviceID string, query config.PrometheusQuery, resu
 		WindowEnd:         windowEnd,
 		Summary:           summary,
 		Severity:          sampleSeverity(state, number, query.WarningBelow),
-		Freshness:         evidence.ComputeFreshness(observed, now),
+		Freshness:         evidence.FreshnessUnknown,
 		Attributes:        attributes,
 		Truncated:         cut,
 		RedactionsApplied: redactions,
@@ -539,35 +560,45 @@ func sampleSeverity(state string, number float64, threshold *float64) evidence.S
 	return evidence.SeverityInfo
 }
 
-type rulesData struct {
-	Groups []struct {
-		Rules []struct {
-			Name   string `json:"name"`
-			Type   string `json:"type"`
-			Health string `json:"health"`
-		} `json:"rules"`
-	} `json:"groups"`
+type ruleGroup struct {
+	Rules []struct {
+		Name   string `json:"name"`
+		Type   string `json:"type"`
+		Health string `json:"health"`
+	} `json:"rules"`
 }
 
-// ruleItems reports a rule whose evaluation state is not ok. A rule state is
+// ruleItems reports a configured rule whose evaluation state is not ok, and the
+// number of configured rules that the server does not have. A rule state is
 // computed at read time, so it carries the read time and no source time.
-func (c *Client) ruleItems(ctx context.Context, serviceID string, now time.Time) ([]evidence.Item, bool, error) {
-	env, err := c.getEnvelope(ctx, "/api/v1/rules?exclude_alerts=true")
+func (c *Client) ruleItems(ctx context.Context, serviceID string, names []string) ([]evidence.Item, int, bool, error) {
+	env, err := c.getEnvelope(ctx, rulesPath(names))
 	if err != nil {
-		return nil, false, err
+		return nil, 0, false, err
 	}
-	var data rulesData
+	now := env.retrievedAt
+	var data struct {
+		Groups *[]ruleGroup `json:"groups"`
+	}
 	if err := json.Unmarshal(env.data, &data); err != nil {
-		return nil, false, fmt.Errorf("prometheus: decode rules: %w", err)
+		return nil, 0, false, fmt.Errorf("prometheus: decode rules: %w", err)
 	}
+	if data.Groups == nil {
+		return nil, 0, false, errors.New("prometheus: the response has no rule groups")
+	}
+	missing := setOf(names)
 	var items []evidence.Item
-	for _, group := range data.Groups {
+	for _, group := range *data.Groups {
 		for _, rule := range group.Rules {
+			if !slices.Contains(names, rule.Name) {
+				continue
+			}
+			delete(missing, rule.Name)
 			if rule.Health == "ok" {
 				continue
 			}
 			health := normalizeRuleHealth(rule.Health)
-			name, redactions, _ := redaction.ApplyAndTruncate(c.Redact, rule.Name, ruleNameLimit)
+			name, redactions, cut := redaction.ApplyAndTruncate(c.Redact, rule.Name, ruleNameLimit)
 			attributes := map[string]any{
 				"object":            "rule",
 				"state":             health,
@@ -589,12 +620,13 @@ func (c *Client) ruleItems(ctx context.Context, serviceID string, now time.Time)
 				Severity:          ruleSeverity(health),
 				Freshness:         evidence.FreshnessUnknown,
 				Attributes:        attributes,
+				Truncated:         cut,
 				RedactionsApplied: redactions,
 				Untrusted:         true,
 			})
 		}
 	}
-	return items, env.partial, nil
+	return items, len(missing), env.partial, nil
 }
 
 func normalizeRuleHealth(value string) string {
@@ -620,48 +652,60 @@ func ruleSeverity(health string) evidence.Severity {
 	return evidence.SeverityUnknown
 }
 
+// alertRecord holds the alert fields that the evidence keeps. An annotation is
+// free text of the rule author, so the adapter does not decode it.
 type alertRecord struct {
-	Labels      map[string]string `json:"labels"`
-	Annotations map[string]string `json:"annotations"`
-	State       string            `json:"state"`
-	ActiveAt    string            `json:"activeAt"`
-	Value       string            `json:"value"`
+	Labels   map[string]string `json:"labels"`
+	State    string            `json:"state"`
+	ActiveAt string            `json:"activeAt"`
+	Value    string            `json:"value"`
 }
 
-// alertItems reads the current alerts. Each alert keeps its activeAt as the
-// event time and its upstream state as the severity source.
-func (c *Client) alertItems(ctx context.Context, serviceID string, allowedLabels []string, now time.Time) ([]evidence.Item, int, bool, bool, error) {
+// alertItems reads the current alerts of the configured rules. Each alert keeps
+// its activeAt as the event time and its upstream state as the severity source.
+func (c *Client) alertItems(ctx context.Context, serviceID string, ref config.PrometheusRef) ([]evidence.Item, int, bool, bool, error) {
 	env, err := c.getEnvelope(ctx, "/api/v1/alerts")
 	if err != nil {
 		return nil, 0, false, false, err
 	}
+	now := env.retrievedAt
 	var data struct {
-		Alerts []json.RawMessage `json:"alerts"`
+		Alerts *[]json.RawMessage `json:"alerts"`
 	}
 	if err := json.Unmarshal(env.data, &data); err != nil {
 		return nil, 0, false, false, fmt.Errorf("prometheus: decode alerts: %w", err)
 	}
-	items := make([]evidence.Item, 0, len(data.Alerts))
+	if data.Alerts == nil {
+		return nil, 0, false, false, errors.New("prometheus: the response has no alert list")
+	}
+	var items []evidence.Item
 	discarded, truncated := 0, false
-	for _, entry := range data.Alerts {
+	for _, entry := range *data.Alerts {
 		var record alertRecord
 		if err := json.Unmarshal(entry, &record); err != nil {
 			discarded++
 			continue
 		}
+		// Prometheus gives an alert the name of its rule.
+		rule := record.Labels["alertname"]
+		if !slices.Contains(ref.Rules, rule) {
+			continue
+		}
 		activeAt, err := time.Parse(time.RFC3339Nano, record.ActiveAt)
-		if err != nil || activeAt.IsZero() {
+		activeAt = activeAt.UTC()
+		if err != nil || activeAt.IsZero() || !encodableTime(activeAt) {
 			discarded++
 			continue
 		}
 		state := normalizeAlertState(record.State)
+		name, redactions, cut := redaction.ApplyAndTruncate(c.Redact, rule, ruleNameLimit)
 		attributes := map[string]any{
+			"name":              name,
 			"state":             state,
 			"source_time_known": true,
 			"source_zone_known": true,
 		}
-		redactions, cut := 0, false
-		if labels := c.labelValues(record.Labels, allowedLabels); len(labels) > 0 {
+		if labels := c.labelValues(record.Labels, ref.Labels); len(labels) > 0 {
 			out := make(map[string]string, len(labels))
 			for name, value := range labels {
 				out[name] = value.value
@@ -669,14 +713,6 @@ func (c *Client) alertItems(ctx context.Context, serviceID string, allowedLabels
 				cut = cut || value.truncated
 			}
 			attributes["labels"] = out
-		}
-		// An annotation is upstream text. It passes the same redaction and the
-		// same cut as a label value.
-		if summary, ok := record.Annotations["summary"]; ok && summary != "" {
-			text, applied, limitHit := redaction.ApplyAndTruncate(c.Redact, redaction.SanitizeControl(summary), valueTextLimit)
-			attributes["annotation_summary"] = text
-			redactions += applied
-			cut = cut || limitHit
 		}
 		if record.Value != "" {
 			if valueState, _, ok := classifyValue(record.Value); ok {
@@ -785,12 +821,20 @@ func parseSampleTime(number json.Number) (time.Time, error) {
 	if negative {
 		seconds, nanos = -seconds, -nanos
 	}
-	return time.Unix(seconds, nanos).UTC(), nil
+	at := time.Unix(seconds, nanos).UTC()
+	if !encodableTime(at) {
+		return time.Time{}, errors.New("timestamp")
+	}
+	return at, nil
 }
 
-func maxInt64(a, b int64) int64 {
-	if a > b {
-		return a
-	}
-	return b
+// encodableTime reports a time that JSON can hold. One other time makes the
+// complete tool response unencodable.
+func encodableTime(at time.Time) bool {
+	return at.Year() >= 1 && at.Year() <= 9999
+}
+
+// missingValue reports an absent or a null JSON value.
+func missingValue(raw json.RawMessage) bool {
+	return len(raw) == 0 || string(raw) == "null"
 }

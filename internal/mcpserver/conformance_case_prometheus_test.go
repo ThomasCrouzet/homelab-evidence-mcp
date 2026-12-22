@@ -112,10 +112,12 @@ func binding(source string) config.Binding {
 		}},
 		Metrics:     []string{"up"},
 		Labels:      []string{"job", "instance"},
+		Rules:       []string{"ApiDown"},
 		Step:        time.Minute,
 		SeriesLimit: 3,
 		SampleLimit: 3,
-		Retention:   720 * time.Hour,
+		// The fixture has a fixed date, so its window must stay retained.
+		Retention: 100 * 365 * 24 * time.Hour,
 	}
 }
 

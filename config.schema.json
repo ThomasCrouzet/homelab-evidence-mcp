@@ -432,6 +432,13 @@
                     "maxItems": 32,
                     "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$" }
                   },
+                  "rules": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "minLength": 1, "maxLength": 128 },
+                    "description": "Name the alerting and recording rules of the service. The adapter reads no rule and no alert without this list."
+                  },
                   "step": { "type": "string", "pattern": "^[0-9]+(ns|us|ms|s|m|h)$" },
                   "retention": { "type": "string", "pattern": "^[0-9]+(ns|us|ms|s|m|h)$" },
                   "series_limit": { "type": "integer", "minimum": 1, "maximum": 1000 },

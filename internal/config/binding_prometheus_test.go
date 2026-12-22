@@ -260,3 +260,32 @@ func TestPrometheusBindingRejectsBadInput(t *testing.T) {
 		})
 	}
 }
+
+func TestPrometheusBindingRuleAllowlist(t *testing.T) {
+	const base = `        source: prom
+        queries: [{name: api_up, query: up}]
+        metrics: [up]
+        labels: [job]
+        step: 1m
+        retention: 24h
+`
+	cfg, err := parsePrometheus(t, base+"        rules: [ApiDown, 'job:up:sum']\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := cfg.Services[0].Sources.Binding("prometheus").(PrometheusRef)
+	if strings.Join(ref.Rules, ",") != "ApiDown,job:up:sum" {
+		t.Fatalf("rules %v", ref.Rules)
+	}
+	for name, rules := range map[string]string{
+		"empty name":     "['']",
+		"padded name":    "[' ApiDown']",
+		"repeated name":  "[ApiDown, ApiDown]",
+		"too long":       "[" + strings.Repeat("a", 129) + "]",
+		"too many names": "[" + strings.Repeat("a,", 64) + "b]",
+	} {
+		if _, err := parsePrometheus(t, base+"        rules: "+rules+"\n"); err == nil || !strings.Contains(err.Error(), "prometheus.rules") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

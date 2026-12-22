@@ -42,8 +42,8 @@ func prometheusKind() registry.Kind {
 	}
 }
 
-// collectPrometheusSnapshot reads the named instant queries, the rules, and
-// the current alerts.
+// collectPrometheusSnapshot reads the named instant queries, and the state and
+// the current alerts of the named rules.
 func collectPrometheusSnapshot(ctx context.Context, host registry.Host, serviceID string, ref config.PrometheusRef) (evidence.SourceOutcome, []evidence.Item) {
 	var result prometheus.Result
 	outcome, items := host.RunSource(ctx, ref.Source, prometheus.Kind, func(ctx context.Context) ([]evidence.Item, error) {
@@ -79,7 +79,8 @@ func collectPrometheusWindow(ctx context.Context, host registry.Host, serviceID 
 }
 
 // applyPrometheusResult reports every loss of a Prometheus read. An upstream
-// warning, a cut list, or a cut label value makes the read partial.
+// warning, a cut list, a cut label value, or a configured rule that the server
+// does not have makes the read partial.
 func applyPrometheusResult(outcome *evidence.SourceOutcome, result prometheus.Result) {
 	if outcome.Status != "ok" {
 		return
@@ -95,6 +96,9 @@ func applyPrometheusResult(outcome *evidence.SourceOutcome, result prometheus.Re
 	case result.Discarded > 0:
 		outcome.Complete = false
 		outcome.Reason = "partial_invalid_records"
+	case result.MissingRules > 0:
+		outcome.Complete = false
+		outcome.Reason = "unmatched_binding"
 	case result.Truncated:
 		outcome.Reason = "truncated"
 	}

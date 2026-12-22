@@ -123,10 +123,12 @@ sources:
   prometheus:
     kind: prometheus
     base_url: https://prometheus.example.internal
-    # Add a token only when the query API needs authorization.
+    # Prometheus has basic authentication only. A bearer token needs a reverse
+    # proxy. Prometheus has no roles: each user can read every series.
     # auth:
-    #   scheme: bearer
-    #   token_env: PROMETHEUS_TOKEN
+    #   scheme: basic
+    #   username: evidence-reader
+    #   password_file: /run/secrets/prometheus_reader_password
 
   alertmanager:
     kind: alertmanager
@@ -195,6 +197,9 @@ services:
             warning_below: 1
         metrics: [up]
         labels: [job, instance]
+        # Name the rules of this service. Without this list, the adapter reads
+        # no rule state and no alert.
+        rules: [ProxyDown]
         step: 1m
         retention: 720h
         series_limit: 50
