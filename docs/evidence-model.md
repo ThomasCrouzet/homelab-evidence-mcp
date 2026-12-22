@@ -8,7 +8,8 @@ Each evidence item has these fields:
 - `service_id` is the canonical service identifier.
 - `source` is `gatus`, `docker`, `loki`, `healthchecks`, `beszel`, `ntfy`,
   `prometheus`, `alertmanager`, `metrics`, `kubernetes`, `proxmox`,
-  `proxmox_backup`, or `tailscale`.
+  `proxmox_backup`, `opnsense`, `adguard_home`, `home_assistant`, or
+  `tailscale`.
 - `source_id` is the source-specific identity.
 - `kind` is `endpoint_check`, `container_state`, `log_line`, `cron_check`,
   `metric_sample`, `notification`, `alert_state`, `event`, or `resource_state`.

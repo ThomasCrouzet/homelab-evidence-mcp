@@ -9,7 +9,8 @@ This example has this topology:
 - The MCP client host runs `homelab-evidence-mcp` as a stdio process.
 - The monitoring host gives access to Gatus, Loki, Healthchecks, Beszel, ntfy,
   Prometheus, Alertmanager, the metrics endpoints, the Kubernetes API, Proxmox
-  VE, Proxmox Backup Server, and AdGuard Home.
+  VE, Proxmox Backup Server, OPNsense, AdGuard Home, Home Assistant, and the
+  Tailscale API.
 - Each Docker host gives access through a read-limited socket proxy.
 
 ## Pilot services

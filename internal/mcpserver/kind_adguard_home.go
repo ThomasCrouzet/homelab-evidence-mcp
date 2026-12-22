@@ -2,7 +2,6 @@ package mcpserver
 
 import (
 	"context"
-	"time"
 
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/adapters/adguardhome"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/config"
@@ -143,5 +142,3 @@ func applyAdGuardHomeResult(outcome *evidence.SourceOutcome, result adguardhome.
 	}
 	markEmpty(outcome)
 }
-
-var _ = time.Second

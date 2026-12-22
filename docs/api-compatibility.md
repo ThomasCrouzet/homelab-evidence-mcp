@@ -507,6 +507,26 @@ The metrics adapter has this behavior:
   complete lines before the cut, sets `local_truncated: true`, and reports the
   partial result. It does not report a complete body.
 
+## AdGuard Home
+
+The AdGuard Home adapter reads DNS state, statistics, and an optional query log
+from AdGuard Home v1.0.3. It has this behavior:
+
+- `service_status` sends `GET /control/status` and `GET /control/stats`. It
+  gives one `resource_state` item with the collection time.
+- The item contains counters only. It never contains a domain, a client, or an
+  upstream name from the statistics.
+- The query log is off by default, because it is a browsing history. With
+  `query_log: true`, `incident_context` sends `GET /control/querylog` for two
+  pages at most. The binding fixes the page size and the reason filter.
+- A query-log item contains the DNS status, the filtering reason, and keyed
+  identifiers of the domain and the client. The key changes at each start of
+  the server. The domain, the client address, and the answer stay out.
+- Each query-log read reports `retention_limited` and stays incomplete.
+- With the query log off, a past window reports `unsupported_history`.
+- The response bodies stay out of the source response cache.
+- `search_logs` does not use this kind.
+
 ## Home Assistant
 
 The Home Assistant adapter reads entity state, bounded history and bounded
