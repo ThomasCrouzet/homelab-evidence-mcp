@@ -216,3 +216,163 @@ func TestWindowBoundsTheReplicaSetGets(t *testing.T) {
 		t.Fatalf("ReplicaSet reads = %d, want the fixed bound of %d", got, replicaSetGetsMaxPerRead)
 	}
 }
+
+// TestWindowKeepsAChildOfWorkloadUncertain detects an event of an old
+// ReplicaSet of a named Deployment that the read drops as another workload.
+func TestWindowKeepsAChildOfWorkloadUncertain(t *testing.T) {
+	const live = "media-api-7c9f8b6d5"
+	f := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/pods"):
+			_, _ = w.Write([]byte(podList("", podOwnedBy("media-api-7c9f8b6d5-x2k4q", "ReplicaSet", live))))
+		case strings.HasPrefix(r.URL.Path, "/apis/apps/v1/namespaces/media/replicasets/"):
+			_, _ = w.Write([]byte(replicaSetBody(live, "Deployment", "media-api")))
+		case strings.HasSuffix(r.URL.Path, "/events"):
+			_, _ = w.Write([]byte(eventList("", eventFor("old-set", "ReplicaSet", "media-api-5b8d4c3a2"))))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	binding := scopeBinding()
+	binding.Workloads = []string{"Deployment/media-api"}
+	res, err := f.client.Window(context.Background(), "svc", binding, readTime.Add(-time.Hour), readTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 0 || res.Unattributed != 1 || res.OtherObjects != 0 {
+		t.Fatalf("items %d unattributed %d other %d, want an uncertain ReplicaSet of the named Deployment",
+			len(res.Items), res.Unattributed, res.OtherObjects)
+	}
+}
+
+// TestWindowKeepsAJobOfANamedCronJobUncertain detects a Job event of a named
+// CronJob that the read drops.
+func TestWindowKeepsAJobOfANamedCronJobUncertain(t *testing.T) {
+	f := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/pods"):
+			_, _ = w.Write([]byte(podList("", podOwnedBy("media-report-29123-k8x2p", "Job", "media-report-29123"))))
+		case strings.HasSuffix(r.URL.Path, "/events"):
+			_, _ = w.Write([]byte(eventList("", eventFor("old-job", "Job", "media-report-29001"))))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	binding := scopeBinding()
+	binding.Workloads = []string{"CronJob/media-report"}
+	res, err := f.client.Window(context.Background(), "svc", binding, readTime.Add(-time.Hour), readTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 0 || res.Unattributed != 1 || res.OtherObjects != 0 {
+		t.Fatalf("items %d unattributed %d other %d, want an uncertain Job of the named CronJob",
+			len(res.Items), res.Unattributed, res.OtherObjects)
+	}
+}
+
+// TestWindowKeepsAnUnknownKindUncertain detects a kind outside the known
+// workload set that the read drops as another object.
+func TestWindowKeepsAnUnknownKindUncertain(t *testing.T) {
+	f := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/pods"):
+			_, _ = w.Write([]byte(podList("", podOwnedBy("media-api-9a8b7c6d5", "ReplicaSet", "media-api-rs"))))
+		case strings.HasPrefix(r.URL.Path, "/apis/apps/v1/namespaces/media/replicasets/"):
+			_, _ = w.Write([]byte(replicaSetBody("media-api-rs", "Deployment", "media-api")))
+		case strings.HasSuffix(r.URL.Path, "/events"):
+			_, _ = w.Write([]byte(eventList("",
+				eventFor("scale", "HorizontalPodAutoscaler", "media-api"),
+				eventFor("service", "Service", "media-api"),
+				eventFor("claim", "PersistentVolumeClaim", "media-cache"),
+				eventFor("node", "Node", "node-a"))))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	res, err := f.client.Window(context.Background(), "svc", scopeBinding(), readTime.Add(-time.Hour), readTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 0 || res.Unattributed != 3 || res.OtherObjects != 1 {
+		t.Fatalf("items %d unattributed %d other %d, want three uncertain kinds and one node event",
+			len(res.Items), res.Unattributed, res.OtherObjects)
+	}
+}
+
+// TestWindowKeepsAWorkloadUncertainWhenTheReplicaSetReadFails detects a
+// Deployment event that the read drops after a failed ReplicaSet read.
+func TestWindowKeepsAWorkloadUncertainWhenTheReplicaSetReadFails(t *testing.T) {
+	serveFailing := func(t *testing.T) *fixture {
+		return serve(t, func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/pods"):
+				_, _ = w.Write([]byte(podList("", podOwnedBy("media-api-4d5e6f7a8-x2k4q", "ReplicaSet", "media-api-rs"))))
+			case strings.HasPrefix(r.URL.Path, "/apis/apps/v1/namespaces/media/replicasets/"):
+				status(w, http.StatusInternalServerError)
+			case strings.HasSuffix(r.URL.Path, "/events"):
+				_, _ = w.Write([]byte(eventList("",
+					eventFor("named", "Deployment", "media-api"),
+					eventFor("other", "Deployment", "media-other"),
+					eventFor("pod", "Pod", "media-api-4d5e6f7a8-x2k4q"))))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+	}
+	t.Run("without the workloads list", func(t *testing.T) {
+		f := serveFailing(t)
+		res, err := f.client.Window(context.Background(), "svc", scopeBinding(), readTime.Add(-time.Hour), readTime)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := reasons(res); got != "pod" || res.Unattributed != 2 || res.OtherObjects != 0 {
+			t.Fatalf("reasons %q unattributed %d other %d, want the pod and two uncertain Deployments",
+				got, res.Unattributed, res.OtherObjects)
+		}
+	})
+	t.Run("with the workloads list", func(t *testing.T) {
+		f := serveFailing(t)
+		binding := scopeBinding()
+		binding.Workloads = []string{"Deployment/media-api"}
+		res, err := f.client.Window(context.Background(), "svc", binding, readTime.Add(-time.Hour), readTime)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := reasons(res); got != "named pod" || res.Unattributed != 1 || res.OtherObjects != 0 {
+			t.Fatalf("reasons %q unattributed %d other %d, want the unnamed Deployment to stay uncertain",
+				got, res.Unattributed, res.OtherObjects)
+		}
+	})
+}
+
+// TestWindowKeepsAWorkloadUncertainWhenTheBoundStopsTheReads detects a
+// Deployment event that the read drops after the ReplicaSet bound.
+func TestWindowKeepsAWorkloadUncertainWhenTheBoundStopsTheReads(t *testing.T) {
+	var pods []string
+	for index := 0; index < 12; index++ {
+		pods = append(pods, podOwnedBy("media-api-"+string(rune('a'+index))+"-x1y2z", "ReplicaSet", "media-api-rs-"+string(rune('a'+index))))
+	}
+	f := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/pods"):
+			_, _ = w.Write([]byte(podList("", pods...)))
+		case strings.HasPrefix(r.URL.Path, "/apis/apps/v1/namespaces/media/replicasets/"):
+			name := strings.TrimPrefix(r.URL.Path, "/apis/apps/v1/namespaces/media/replicasets/")
+			_, _ = w.Write([]byte(replicaSetBody(name, "Deployment", "media-api")))
+		case strings.HasSuffix(r.URL.Path, "/events"):
+			_, _ = w.Write([]byte(eventList("", eventFor("other", "Deployment", "media-other"))))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	binding := scopeBinding()
+	binding.Workloads = []string{"Deployment/media-api"}
+	res, err := f.client.Window(context.Background(), "svc", binding, readTime.Add(-time.Hour), readTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 0 || res.Unattributed != 1 || res.OtherObjects != 0 {
+		t.Fatalf("items %d unattributed %d other %d, want an uncertain Deployment after the bound",
+			len(res.Items), res.Unattributed, res.OtherObjects)
+	}
+}

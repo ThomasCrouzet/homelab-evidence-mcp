@@ -615,14 +615,27 @@ Kubernetes v1.36.8. It has this behavior:
   | The owner of such a ReplicaSet, usually a Deployment | `GET /apis/apps/v1/namespaces/{namespace}/replicasets/{name}` by name | Evidence. Needs `get` on `replicasets` in the `apps` group |
   | A workload object that the binding names in `workloads` | The binding | Evidence. Needs no extra permission |
   | A pod outside the selector | The pod list | Not evidence. `identity_unverified`, and the read is incomplete |
-  | A workload kind outside these objects: Deployment, ReplicaSet, StatefulSet, DaemonSet, Job, CronJob | The pod list, the ReplicaSet read, and `workloads` | Not evidence. With `workloads`, another workload, and the read stays complete. Without it, `identity_unverified`, because a second workload of the selector can have no pod now |
-  | A node, a service, or another kind that holds no pod | The event record | Not evidence. Another object, and the read stays complete |
+  | A ReplicaSet or a Job outside the scope | The pod list and the ReplicaSet read | Not evidence. `identity_unverified`, because it can be a child of a workload of the service with no pod now. The adapter does not read the owner of an unknown ReplicaSet or Job |
+  | A Deployment, StatefulSet, DaemonSet, or CronJob outside the scope, with `workloads` set, and every ReplicaSet read complete | The pod list, the ReplicaSet read, and `workloads` | Not evidence. Another workload, and the read stays complete |
+  | The same kinds without `workloads`, or after a ReplicaSet read that failed with a code other than 403 or a stop at the bound of 8 | The pod list and the ReplicaSet read | Not evidence. `identity_unverified`, because the scope can miss a workload of the service |
+  | A kind outside the known workload set, for example a Service, a HorizontalPodAutoscaler, a PersistentVolumeClaim, a PodDisruptionBudget, or a custom controller | The event record | Not evidence. `identity_unverified`, because such an object can concern the service |
+  | A Node | The event record | Not evidence. A node holds no pod of the service, and the read stays complete |
   | A Deployment whose ReplicaSet read returned HTTP 403 | HTTP 403 | Keeps the scope of the pods. `identity_unverified` and a sentence that names the missing permission |
 
   The adapter reads at most 8 ReplicaSets for one read. These reads have a
-  separate bound, so they cannot stop a page walk.
+  separate bound, so they cannot stop a page walk. A read that stops at this
+  bound or that fails with a code other than 403 keeps a workload event
+  unverified, because the scope can miss a workload of the service.
 
 <!-- markdownlint-enable MD013 -->
+
+- The optional key `workloads` holds one `Kind/name` value for each workload
+  object of the service. It accepts the kinds Deployment, ReplicaSet,
+  StatefulSet, DaemonSet, Job, and CronJob. It refuses another kind, for example
+  a Pod, a Service, or a custom kind such as an Argo Rollout. The name is a DNS
+  subdomain of 1 to 253 characters, so it can hold dots. The list must name each
+  workload object that can hold a pod of the service, because the adapter does
+  not list the ReplicaSets of a named Deployment or the Jobs of a named CronJob.
 
 - Each list follows `metadata.continue` with a `limit` from the binding. The
   adapter sends at most 10 pages for one list and 40 list requests for one read.

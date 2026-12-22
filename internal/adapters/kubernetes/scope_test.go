@@ -64,11 +64,11 @@ func TestWindowScopesTheEventsWithTheSelectedPods(t *testing.T) {
 		t.Fatalf("requests=%d, want one pod list, one ReplicaSet get, and one event list", got)
 	}
 	// Another workload object is not certain. It can be the service without a
-	// current pod, so the read cannot claim full coverage. A Service event
-	// cannot name a pod of the service.
+	// current pod, so the read cannot claim full coverage. A kind outside the
+	// known workload set can concern the service too, so it stays uncertain.
 	events = append(events, eventFor("other", "Pod", "database-0"), eventFor("kind", "Service", "media-1"))
 	res = read()
-	if got := reasons(res); got != "own owner" || res.Unattributed != 1 || res.OtherObjects != 1 {
+	if got := reasons(res); got != "own owner" || res.Unattributed != 2 || res.OtherObjects != 0 {
 		t.Fatalf("reasons %q unattributed %d other %d", got, res.Unattributed, res.OtherObjects)
 	}
 }

@@ -702,6 +702,12 @@ var workloadKinds = map[string]bool{
 	"daemonset": true, "job": true, "cronjob": true,
 }
 
+// topWorkloadKinds are the workload kinds that no other workload owns. An
+// event of another object of one of these kinds belongs to another workload.
+var topWorkloadKinds = map[string]bool{
+	"deployment": true, "statefulset": true, "daemonset": true, "cronjob": true,
+}
+
 // eventVerdict states what one event tells about the service.
 type eventVerdict int
 
@@ -718,9 +724,11 @@ const (
 type eventScope struct {
 	objects map[objectKey]bool
 	// statedWorkloads reports that the binding names the workload objects of
-	// the service, so a workload event outside the scope belongs to another
-	// workload.
+	// the service.
 	statedWorkloads bool
+	// resolutionIncomplete reports that the adapter did not read every
+	// ReplicaSet of a selected pod. The scope can then miss a workload.
+	resolutionIncomplete bool
 }
 
 // classify gives the verdict of one event object.
@@ -729,10 +737,16 @@ func (s *eventScope) classify(kind, name string) eventVerdict {
 	if s.objects[objectKey{normalized, name}] {
 		return eventOfService
 	}
-	if !workloadKinds[normalized] {
+	// A node holds no pod of the service, and no workload of the service is a
+	// node.
+	if normalized == "node" {
 		return eventOfOtherObject
 	}
-	if normalized == "pod" || !s.statedWorkloads {
+	// A ReplicaSet or a Job outside the scope can be the child of a named
+	// workload, and a pod can be a deleted pod of the service. The adapter does
+	// not read the owner of an unknown ReplicaSet or Job, so these kinds stay
+	// uncertain.
+	if !s.statedWorkloads || s.resolutionIncomplete || !topWorkloadKinds[normalized] {
 		return eventUncertain
 	}
 	return eventOfOtherObject
@@ -789,23 +803,28 @@ func (c *Client) selectedObjects(ctx context.Context, namespace string, binding 
 	if err != nil {
 		return scope, outcome, err
 	}
-	outcome.replicaSetForbidden += c.replicaSetOwners(ctx, namespace, replicaSets, budget, scope)
+	forbidden, unread := c.replicaSetOwners(ctx, namespace, replicaSets, budget, scope)
+	outcome.replicaSetForbidden += forbidden
+	scope.resolutionIncomplete = unread > 0
 	return scope, outcome, nil
 }
 
 // replicaSetOwners reads each ReplicaSet that directly owns a selected pod, by
 // name, and adds its owners. The count of these reads has a fixed bound. HTTP
-// 403 stops the resolution and keeps the scope of the pods.
-func (c *Client) replicaSetOwners(ctx context.Context, namespace string, names []string, budget *requestBudget, scope *eventScope) int {
+// 403 stops the resolution and keeps the scope of the pods. The second value
+// counts the ReplicaSets that the adapter did not read.
+func (c *Client) replicaSetOwners(ctx context.Context, namespace string, names []string, budget *requestBudget, scope *eventScope) (forbidden, unread int) {
 	sort.Strings(names)
-	previous := ""
-	for _, name := range names {
-		if name == previous {
-			continue
+	unique := names[:0]
+	for index, name := range names {
+		if index == 0 || name != names[index-1] {
+			unique = append(unique, name)
 		}
-		previous = name
+	}
+	for index, name := range unique {
 		if budget.replicaSetGets >= replicaSetGetsMaxPerRead {
-			break
+			// The bound stops the reads. The scope can miss a workload.
+			return forbidden, unread + len(unique) - index
 		}
 		budget.replicaSetGets++
 		// The pod template of a ReplicaSet holds environment values, so the
@@ -815,8 +834,9 @@ func (c *Client) replicaSetOwners(ctx context.Context, namespace string, names [
 		if err != nil {
 			var se *httpStatusError
 			if errors.As(err, &se) && se.code == http.StatusForbidden {
-				return 1
+				return 1, unread
 			}
+			unread++
 			continue
 		}
 		var record struct {
@@ -828,6 +848,7 @@ func (c *Client) replicaSetOwners(ctx context.Context, namespace string, names [
 			} `json:"metadata"`
 		}
 		if err := json.Unmarshal(body, &record); err != nil {
+			unread++
 			continue
 		}
 		for _, owner := range record.Metadata.Owners {
@@ -836,7 +857,7 @@ func (c *Client) replicaSetOwners(ctx context.Context, namespace string, names [
 			}
 		}
 	}
-	return 0
+	return forbidden, unread
 }
 
 type eventRecord struct {
