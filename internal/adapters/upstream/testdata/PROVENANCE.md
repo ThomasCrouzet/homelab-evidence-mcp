@@ -61,8 +61,9 @@ Verification levels:
 - `prometheus/query-empty-v3.17.0.json`: Prometheus v3.17.0 HTTP API.
   Level: documented-replay. Covers an empty instant vector.
 - `alertmanager/alerts-v0.35.1.json`: Alertmanager v0.35.1 API v2 alerts
-  route. Level: documented-replay. Covers an active alert, a silenced alert, and
-  a record whose `endsAt` has passed.
+  route. Level: synthetic-contract. Covers an active alert, a silenced alert, and
+  a record whose `endsAt` has passed. The record shape follows the OpenAPI
+  document. The server does not send a zero or a passed `endsAt`.
 - `alertmanager/silences-v0.35.1.json`: Alertmanager v0.35.1 API v2
   silences route. Level: documented-replay. Covers an active and an expired
   silence with matchers.

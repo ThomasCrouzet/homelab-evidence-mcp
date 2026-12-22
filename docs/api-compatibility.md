@@ -2,7 +2,6 @@
 
 Project support covers the data structures in local `httptest` fixtures.
 The executable E2E suite connects the real stdio binary to every adapter.
-The executable E2E suite connects the real stdio binary to every adapter.
 It uses local fixtures and does not contact live upstream services.
 Other versions can be compatible without project support.
 
@@ -295,24 +294,34 @@ The ntfy adapter has this behavior:
 
 ## Prometheus
 
-The Prometheus adapter reads the query API of a Prometheus-compatible server:
+The Prometheus adapter reads the query API of a Prometheus server. The project
+claims no compatible product:
 
 | Read | Endpoint |
 | --- | --- |
 | Instant query | `GET /api/v1/query` |
 | Range query | `GET /api/v1/query_range` |
-| Rules | `GET /api/v1/rules?exclude_alerts=true` |
+| Rules | `GET /api/v1/rules` with `exclude_alerts` and `rule_name[]` |
 | Current alerts | `GET /api/v1/alerts` |
 
 The operator names every PromQL query in the configuration. A tool argument
 cannot carry a query, a matcher, a step, or a URL.
 
+- `service_status` reads the instant queries, the rules, and the alerts.
+  `incident_context` reads the range queries only, so it does not show a rule or
+  an alert.
+- `rules` names the alerting and recording rules of the service. The adapter
+  shows the state and the alerts of these rules only. Without the list, it reads
+  no rule and no alert. A named rule that the server does not have makes the read
+  incomplete with `unmatched_binding`.
 - Only metrics named in `metrics` produce items. A series whose `__name__` is
   not allowlisted is discarded and counted.
 - Only labels named in `labels` reach the item attributes.
-- The sample time is `observed_at`, and the alert active time is `observed_at`.
-  The read time stays in `retrieved_at`. A rule has no source time, so its
-  freshness is `unknown`.
+- `observed_at` of a sample is the evaluation time that Prometheus returns, and
+  `attributes.time_basis` is `evaluation`. The scraped sample can be older by the
+  lookback delta of the server, so the freshness is `unknown`.
+- `observed_at` of an alert is its active time. A rule has no source time, so its
+  `observed_at` is the read time and its freshness is `unknown`.
 - `NaN`, `+Inf`, and `-Inf` keep their state in `attributes.value_state`. The
   adapter never turns them into zero. A string result is text with state
   `string`. A stale marker also reads `NaN`, so `NaN` is not evidence of zero.
@@ -323,9 +332,11 @@ cannot carry a query, a matcher, a step, or a URL.
   `partial_fetch`. A cut sample list uses `truncated`.
 - A rule whose health is `ok` is not evidence. A rule whose health is `err` or
   `unknown` produces an `alert_state` item.
-- Alert labels and the `summary` annotation pass redaction and truncation
-  before they reach the item attributes.
-- A window longer than the configured `retention` sets `retention_limited`.
+- Alert labels and rule names pass redaction and truncation before they reach
+  the item attributes. Annotations never reach the evidence.
+- A native histogram sample is discarded and counted.
+- A window that starts before the configured `retention` sets
+  `retention_limited`. The server gives no error for such a window.
 
 ## Alertmanager
 
@@ -336,8 +347,8 @@ The Alertmanager adapter has this behavior:
   rejects a redirect and cannot change the method.
 - The status route proves that the instance serves API v2. A failed status route
   fails the whole read, so a v1 instance cannot look like an instance without
-  alerts. The adapter keeps only `cluster.status` and discards the running
-  configuration.
+  alerts. The adapter checks `cluster.status` only. It does not decode the
+  running configuration, and the status body stays out of the source cache.
 - The matcher filters of both routes come from the configuration. A tool
   argument cannot add or change a query value.
 - An alert maps to `alert_state` with `attributes.state` equal to `active`,
@@ -346,7 +357,8 @@ The Alertmanager adapter has this behavior:
   `state: suppressed`, stays evidence, and keeps a severity above `info`. The
   adapter reports `attributes.silenced_by_count` and
   `attributes.inhibited_by_count`, so a covered alert is never shown as firing
-  and is never shown as resolved.
+  and is never shown as resolved. `attributes.muted_by_count` counts mute time
+  intervals. An interval is not a silence.
 - Silence identifiers become keyed opaque identifiers. An alert points at the
   same key as its silence, and the evidence never shows the upstream identifier.
   The list is bound to eight entries and `attributes.silenced_by_count` stays
@@ -360,6 +372,9 @@ The Alertmanager adapter has this behavior:
 - The API does not return a resolved alert. An absent alert is not a resolved
   alert. Every windowed read reports `complete: false` with
   `retention_limited`, because no read can prove that an alert did not fire.
+- A window keeps the records whose `startsAt` is in the window. An alert that
+  started before the window and still fires is not in it. Use `service_status` to
+  read the current alerts.
 - A record without a `fingerprint` has no stable identity and is discarded and
   counted. A record without a usable `source_time` is kept with the read time
   and counted in `unknown_time_records`.
@@ -398,7 +413,14 @@ The metrics adapter has this behavior:
   A sample without a timestamp uses the read time, and
   `attributes.source_time_known` is `false`.
 - The evidence item `kind` is `metric_sample`. The attributes hold `family`,
-  `type`, `value`, `value_text`, and the allowed `labels`.
+  `type`, `value`, `value_state`, `value_text`, and the allowed `labels`. JSON has
+  no `NaN` and no infinity, so such a sample has no `value`: `value_state` and
+  `value_text` carry it.
+- The declared type selects the samples of a family. For example,
+  `foo_bucket`, `foo_sum`, and `foo_count` belong to the histogram `foo`, but
+  `foo_count` next to the gauge `foo` is another family.
+- `attributes.labels_dropped` counts the labels outside the allowlist. Add `le`
+  or `quantile` to `labels` to separate the samples of a histogram or a summary.
 - The adapter bounds the families of one body, the labels of one sample, the
   length of a sample line, the label values, the summary, and the source id. A
   cut value marks the item `truncated`.

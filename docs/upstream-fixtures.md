@@ -72,7 +72,7 @@ release that the live check used.
   Evidence: documented replay of the six responses under
   `internal/adapters/upstream/testdata/prometheus/`
   Access path: `GET /api/v1/query`, `GET /api/v1/query_range`,
-  `GET /api/v1/rules`, and `GET /api/v1/alerts` with an optional token
+  `GET /api/v1/rules`, and `GET /api/v1/alerts` with an optional credential
   Gap: no live Prometheus or token-scope check. No scrape target is queried.
 - **ntfy**:
   Compatibility: unverified
@@ -114,13 +114,16 @@ the upstream scope:
 - Loki: use a token with query permission only.
 - Beszel: use a token with read access to the systems collection.
 - ntfy: use a token that can read the configured topic.
-- Prometheus: use a token that can read the query API. The queries are
-  read-only PromQL expressions that the operator names in the configuration.
+- Prometheus: use a basic authentication user. Prometheus has no roles, so this
+  user can read every series, rule, and alert. A bearer token needs a reverse
+  proxy. The narrowest scope is a proxy rule that permits `GET` on the four
+  routes of the adapter.
 - Metrics: use a token that can read the metrics route of the exporter.
 - Gatus: the status route is read-only. If the deployment uses a token, give it
   read access only.
-- Alertmanager: the v2 routes are read-only. If the deployment uses a token or
-  basic auth, give it read access only.
+- Alertmanager: use a basic authentication user. Alertmanager has no roles, so
+  this user can also create a silence. The narrowest scope is a proxy rule that
+  permits `GET` on the three routes of the adapter.
 
 The server does not refresh, rotate, or create credentials. Provision and rotate
 them outside the server. A restart reads the new value from `token_env` or

@@ -19,7 +19,6 @@
         "interval": 60,
         "evaluationTime": 0.0004
       }
-    ],
-    "groupNextToken": ""
+    ]
   }
 }

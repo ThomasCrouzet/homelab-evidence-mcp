@@ -84,9 +84,10 @@ The sources set `observed_at` as follows:
   never a substitute source time.
   The ntfy replay endpoint is a short-lived cache. Every ntfy source reports
   `retention_limited: true` and `complete: false`.
-- **Prometheus**: `observed_at` contains the sample time, or the alert active
-  time. It never contains the read time. A rule has no source time, so its
-  freshness is `unknown`.
+- **Prometheus**: `observed_at` contains the evaluation time of a query result,
+  or the alert active time. The scraped sample can be older than the evaluation
+  time, so its freshness is `unknown`. A rule has no source time, so
+  `observed_at` contains the read time and the freshness is `unknown`.
 
 When the source response cache supplies a current snapshot, `observed_at`
 keeps its initial time. `retrieved_at` contains the time the source response
