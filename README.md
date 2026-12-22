@@ -65,7 +65,7 @@ All routes below use `GET`.
 | Proxmox | `/cluster/resources` and `/nodes/{node}/tasks` | State, tasks |
 | Proxmox Backup | `/status/datastore-usage` | Datastore state and tasks |
 | OPNsense | `/api/core/firmware/status` | Firmware and object state |
-| AdGuard Home | `/control/status` and `/control/stats` | DNS state, opt-in |
+| AdGuard Home | `/control/status` and `/control/stats` | DNS state, query log |
 | Home Assistant | `/api/states/{entity_id}` | State, history, logbook |
 | Tailscale | `/tailnet/{tailnet}/devices` | Device control state |
 

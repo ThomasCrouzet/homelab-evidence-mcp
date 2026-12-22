@@ -103,6 +103,12 @@ sources:
     #   scheme: basic
     #   username: evidence-reader
     #   password_file: /run/secrets/adguard_password
+  home-assistant:
+    kind: home_assistant
+    base_url: http://homeassistant.example.internal:8123
+    auth:
+      scheme: bearer
+      token_env: HOME_ASSISTANT_TOKEN
   tailscale:
     kind: tailscale
     base_url: https://api.tailscale.com/api/v2
@@ -143,6 +149,9 @@ services:
         interfaces: [wan]
         services: [openssh, unbound]
       adguard_home: { source: adguard-home, query_log: false }
+      home_assistant:
+        source: home-assistant
+        entities: [sensor.media_cpu_temperature]
       tailscale: { source: tailscale, tailnet: "-", devices: [nmedia0001CNTRL] }
 ```
 

@@ -218,8 +218,8 @@ Verification levels:
   2026.12.3 HTTP 404 body of the entity state view, from
   `components/api/__init__.py`. Level: documented-replay.
 - `homeassistant/history-minimal-2026.12.3.json`: Home Assistant Core 2026.12.3
-  `GET /api/history/period/{start}` with `minimal_response` and
-  `no_attributes`. Level: documented-replay. The first inner row follows the
+  `GET /api/history/period/{start}` with `skip_initial_state`,
+  `minimal_response` and `no_attributes`. Level: documented-replay. The first inner row follows the
   5-key `LazyState.as_dict` shape in `components/recorder/models/state.py`.
   Reduced rows carry `state` and `last_changed`, as
   `_sorted_significant_states_json` returns them in

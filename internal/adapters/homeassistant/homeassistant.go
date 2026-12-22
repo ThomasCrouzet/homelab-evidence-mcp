@@ -162,9 +162,10 @@ func stateSeverity(state string) evidence.Severity {
 }
 
 // get sends one GET request and maps the HTTP status. The collection time is
-// present for every response, including error responses.
+// present for every response, including error responses. Each body holds
+// personal data, so it stays out of the source cache.
 func (c *Client) get(ctx context.Context, name, path string) ([]byte, time.Time, error) {
-	resp, body, err := c.HTTP.Get(ctx, c.DestName, path, c.Headers) //nolint:bodyclose // the client closes the body
+	resp, body, err := c.HTTP.Get(httpx.WithoutStore(ctx), c.DestName, path, c.Headers) //nolint:bodyclose // the client closes the body
 	if err != nil {
 		return nil, time.Time{}, err
 	}
@@ -210,7 +211,7 @@ func decodeStateObject(raw []byte) (stateRecord, error) {
 		return stateRecord{}, err
 	}
 	rawState, ok := fields["state"]
-	if !ok {
+	if !ok || isNull(rawState) {
 		return stateRecord{}, errors.New("state object lacks state")
 	}
 	var record stateRecord
@@ -325,7 +326,14 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 			var status *statusError
 			if errors.As(err, &status) {
 				if status.Reason() == "authentication_failed" {
-					return Result{}, err
+					if len(result.Items) == 0 {
+						return Result{}, err
+					}
+					// The token works, and the user cannot read this entity.
+					// Each HTTP 401 counts toward an address ban, so the read
+					// sends no more requests.
+					firstErr = err
+					break
 				}
 				if status.code == http.StatusNotFound {
 					retrieved := c.now()
@@ -337,7 +345,9 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 			if firstErr == nil {
 				firstErr = err
 			}
-			result.Partial = true
+			if errors.Is(err, httpx.ErrRateLimitExceeded) {
+				break
+			}
 			continue
 		}
 		record, decodeErr := decodeStateObject(body)
@@ -367,12 +377,20 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 	if missing > 0 || firstErr != nil || result.Discarded > 0 {
 		result.Partial = true
 	}
+	setOrder(result.Items)
 	max := c.limit(limit)
 	if len(result.Items) > max {
 		result.Items = result.Items[:max]
 		result.Truncated = true
 	}
 	return result, nil
+}
+
+// setOrder keeps the binding order of two items with the same time.
+func setOrder(items []evidence.Item) {
+	for index := range items {
+		items[index].Order = index
+	}
 }
 
 func explicitOffset(t time.Time) string {
@@ -382,7 +400,10 @@ func explicitOffset(t time.Time) string {
 func (c *Client) historyPath(entity string, start, end time.Time) string {
 	query := url.Values{}
 	query.Set("filter_entity_id", entity)
-	query.Set("end_time", explicitOffset(end))
+	query.Set("end_time", explicitOffset(end.Add(time.Second-time.Nanosecond)))
+	// Without this flag, the first row is the state at the window start with
+	// the window start as its time. That row is not a change.
+	query.Set("skip_initial_state", "")
 	query.Set("minimal_response", "")
 	query.Set("no_attributes", "")
 	query.Set("significant_changes_only", "0")
@@ -392,7 +413,7 @@ func (c *Client) historyPath(entity string, start, end time.Time) string {
 func (c *Client) logbookPath(entity string, start, end time.Time) string {
 	query := url.Values{}
 	query.Set("entity", entity)
-	query.Set("end_time", explicitOffset(end))
+	query.Set("end_time", explicitOffset(end.Add(time.Second-time.Nanosecond)))
 	return logbookPathPrefix + url.QueryEscape(explicitOffset(start)) + "?" + query.Encode()
 }
 
@@ -414,11 +435,12 @@ func parseTimestamp(raw string) parsedTimestamp {
 
 // decodeHistory reads one Home Assistant history body. The outer array has one
 // inner array for the one requested entity. Rows are either full state objects
-// or reduced objects with state and last_changed.
+// or reduced objects with state and last_changed. A row that repeats the last
+// change is an attribute update and not a change.
 func decodeHistory(body []byte, entity string, start, end time.Time) ([]stateRow, bool, int) {
 	trimmed := bytes.TrimSpace(body)
 	if len(trimmed) == 0 || isNull(trimmed) {
-		return nil, false, 0
+		return nil, false, 1
 	}
 	var outer []json.RawMessage
 	if err := json.Unmarshal(trimmed, &outer); err != nil {
@@ -447,7 +469,10 @@ func decodeHistory(body []byte, entity string, start, end time.Time) ([]stateRow
 				discarded++
 				continue
 			}
-			if row.at.Before(start) || row.at.After(end) {
+			if !row.at.After(start) || row.at.After(end) {
+				continue
+			}
+			if len(rows) > 0 && row.at.Equal(rows[len(rows)-1].at) && row.state == rows[len(rows)-1].state {
 				continue
 			}
 			rows = append(rows, row)
@@ -470,7 +495,7 @@ func decodeHistoryRow(raw []byte, entity string) (stateRow, bool) {
 		return stateRow{}, false
 	}
 	rawState, ok := fields["state"]
-	if !ok {
+	if !ok || isNull(rawState) {
 		return stateRow{}, false
 	}
 	var state string
@@ -511,7 +536,7 @@ type logbookRow struct {
 func decodeLogbook(body []byte) ([]logbookRow, bool, int) {
 	trimmed := bytes.TrimSpace(body)
 	if len(trimmed) == 0 || isNull(trimmed) {
-		return nil, false, 0
+		return nil, false, 1
 	}
 	var entries []json.RawMessage
 	if err := json.Unmarshal(trimmed, &entries); err != nil {
@@ -705,6 +730,7 @@ func (c *Client) Window(ctx context.Context, serviceID string, binding Binding, 
 	if len(result.Items) == 0 && firstErr != nil {
 		return Result{}, firstErr
 	}
+	setOrder(result.Items)
 	max := c.limit(limit)
 	if len(result.Items) > max {
 		kept, _ := evidence.KeepNewest(result.Items, max)

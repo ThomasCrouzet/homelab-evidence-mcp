@@ -545,7 +545,9 @@ logbook entries from Home Assistant Core 2026.12.3. It has this behavior:
   never sends `GET /api/states`, a write route, or a service call.
 - The binding gives an entity allowlist of one to 64 entity ids. It refuses
   `person`, `device_tracker` and `zone` entities because their state is a
-  location. No tool argument can change the entity list or path.
+  location. An entity of another domain can also have a location as its state.
+  Do not select such an entity. No tool argument can change the entity list or
+  path.
 - An entity state row reports only the entity id, the state string, and the
   attributes `unit_of_measurement` and `device_class`. The adapter redacts and
   bounds all text. Other attributes and metadata never enter the evidence.
@@ -553,11 +555,20 @@ logbook entries from Home Assistant Core 2026.12.3. It has this behavior:
   `found: false` and `freshness: missing`. It does not hide the other entities
   and makes the read partial. If every configured entity is absent, the read
   fails with `unmatched_binding`.
+- Home Assistant answers HTTP 401 for a bad token, and also for an entity that
+  the user cannot read. After one good answer, the adapter keeps its items,
+  sends no more state requests, and reports a partial read.
+- One read sends one request for each entity. The source request limit can end
+  a read of many entities. The adapter then keeps the items that it has and
+  reports a partial read.
+- The response bodies stay out of the source response cache.
 - `unavailable` and `unknown` are plain state strings. They give severity
   `error` and `unknown` with the normal item shape.
 - History and logbook reads are opt-in on the binding. `incident_context` uses
   `GET /api/history/period/{start}` with `filter_entity_id`, `end_time`,
-  `minimal_response`, `no_attributes` and `significant_changes_only=0`. It uses
+  `skip_initial_state`, `minimal_response`, `no_attributes` and
+  `significant_changes_only=0`. The state at the window start is not a change,
+  so the evidence does not contain it. The adapter uses
   `GET /api/logbook/{start}` with `entity` and `end_time`. It sends an explicit
   time offset in each path and query value.
 - The adapter clamps a window to `max_window` and reports `truncated`. It

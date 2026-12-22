@@ -33,6 +33,7 @@ type recordedRequest struct {
 
 type testServer struct {
 	client *Client
+	serve  http.HandlerFunc
 	mu     sync.Mutex
 	reqs   []recordedRequest
 	nonGET int
@@ -41,7 +42,7 @@ type testServer struct {
 func newTestServer(t *testing.T, handler http.HandlerFunc) *testServer {
 	t.Helper()
 	ts := &testServer{}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ts.serve = func(w http.ResponseWriter, r *http.Request) {
 		ts.mu.Lock()
 		ts.reqs = append(ts.reqs, recordedRequest{method: r.Method, uri: r.RequestURI, auth: r.Header.Get("Authorization")})
 		if r.Method != http.MethodGet {
@@ -49,7 +50,8 @@ func newTestServer(t *testing.T, handler http.HandlerFunc) *testServer {
 		}
 		ts.mu.Unlock()
 		handler(w, r)
-	}))
+	}
+	srv := httptest.NewServer(http.HandlerFunc(ts.serve))
 	t.Cleanup(srv.Close)
 	hc := httpx.NewLockedClient(httpx.Options{Timeout: 2 * time.Second, Now: func() time.Time { return testNow }})
 	if err := hc.RegisterDestination("ha", srv.URL); err != nil {
@@ -304,6 +306,10 @@ func TestWindowUsesEscapedHistoryPathAndLogbookNeverLeaksText(t *testing.T) {
 	if _, ok := query["minimal_response"]; !ok {
 		t.Fatalf("history query lacks minimal_response: %v", query)
 	}
+	// Without this flag, the first row is the state at the window start.
+	if _, ok := query["skip_initial_state"]; !ok {
+		t.Fatalf("history query lacks skip_initial_state: %v", query)
+	}
 	if _, ok := query["no_attributes"]; !ok {
 		t.Fatalf("history query lacks no_attributes: %v", query)
 	}
@@ -473,5 +479,128 @@ func TestWindowRouteFailureKeepsOtherResults(t *testing.T) {
 	}
 	if len(result.Items) != 1 || !result.Partial {
 		t.Fatalf("result = %+v, want the logbook item and a partial read", result)
+	}
+}
+
+func historyBinding(logbook bool) Binding {
+	return Binding{Entities: []string{fixtureEntity}, History: true, Logbook: logbook, HistoryRetention: 24 * time.Hour, MaxWindow: 24 * time.Hour, LogbookLimit: 100}
+}
+
+// The state at the window start has the window start as its time. It is not a
+// change. A climate entity also repeats a full row for each attribute change.
+func TestWindowReportsStateChangesOnly(t *testing.T) {
+	start := testNow.Add(-time.Hour)
+	full := func(state string, changed, updated time.Time) string {
+		return `{"entity_id":"` + fixtureEntity + `","state":` + jsonString(state) + `,"attributes":{},"last_changed":` + jsonString(changed.Format(time.RFC3339Nano)) + `,"last_updated":` + jsonString(updated.Format(time.RFC3339Nano)) + `}`
+	}
+	changed := start.Add(10 * time.Minute)
+	srv := newTestServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[[` + full("off", start, start) + `,` + full("heat", changed, changed) + `,` + full("heat", changed, changed.Add(time.Minute)) + `]]`))
+	})
+	result, err := srv.client.Window(context.Background(), "boiler", historyBinding(false), start, testNow, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 1 || result.Items[0].Attributes["state"] != "heat" || result.Discarded != 0 {
+		t.Fatalf("want one change to heat: %+v", result)
+	}
+}
+
+func TestWindowAbsentBodyIsNotAnEmptyRead(t *testing.T) {
+	for _, body := range []string{"null", "", `[[{"state":null,"last_changed":"2026-12-22T11:30:00+00:00"}]]`} {
+		srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/api/logbook/") {
+				_, _ = w.Write([]byte("null"))
+				return
+			}
+			_, _ = w.Write([]byte(body))
+		})
+		result, err := srv.client.Window(context.Background(), "boiler", historyBinding(true), testNow.Add(-time.Hour), testNow, 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.Discarded != 2 || len(result.Items) != 0 {
+			t.Fatalf("history body %q and a null logbook: %+v, want two discarded records", body, result)
+		}
+	}
+}
+
+// Each body holds personal data, so no read goes in the source response cache.
+func TestReadsStayOutOfTheSourceCache(t *testing.T) {
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/states/") {
+			_, _ = w.Write([]byte(stateBody(fixtureEntity, "on")))
+			return
+		}
+		_, _ = w.Write([]byte("[]"))
+	})
+	srv.client.HTTP = httpx.NewLockedClient(httpx.Options{Timeout: 2 * time.Second, CacheTTL: time.Minute})
+	upstream := httptest.NewServer(http.HandlerFunc(srv.serve))
+	t.Cleanup(upstream.Close)
+	if err := srv.client.HTTP.RegisterDestination("ha", upstream.URL); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := srv.client.Snapshot(context.Background(), "boiler", historyBinding(true), 50); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := srv.client.Window(context.Background(), "boiler", historyBinding(true), testNow.Add(-time.Hour), testNow, 50); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := len(srv.snapshot(t)); got != 6 {
+		t.Fatalf("two reads of three routes send %d requests, want 6", got)
+	}
+}
+
+// Home Assistant answers HTTP 401 for an entity that the user cannot read.
+func TestSnapshotDeniedEntityKeepsOtherItems(t *testing.T) {
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/states/sensor.denied" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte(stateBody(strings.TrimPrefix(r.URL.Path, "/api/states/"), "on")))
+	})
+	result, err := srv.client.Snapshot(context.Background(), "boiler", Binding{Entities: []string{"sensor.a", "sensor.denied", "sensor.b"}}, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Each HTTP 401 counts toward an address ban, so the read stops there.
+	if len(result.Items) != 1 || !result.Partial || len(srv.snapshot(t)) != 2 {
+		t.Fatalf("items=%d partial=%t requests=%d", len(result.Items), result.Partial, len(srv.snapshot(t)))
+	}
+}
+
+// The request budget of a source can end between two entities.
+func TestSnapshotBudgetEndIsPartial(t *testing.T) {
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(stateBody(strings.TrimPrefix(r.URL.Path, "/api/states/"), "on")))
+	})
+	if err := srv.client.HTTP.SetSourceLimits("ha", httpx.SourceLimits{MaxRequestsPerMinute: 2}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := srv.client.Snapshot(context.Background(), "boiler", Binding{Entities: []string{"sensor.a", "sensor.b", "sensor.c", "sensor.d"}}, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 2 || !result.Partial || len(srv.snapshot(t)) != 2 {
+		t.Fatalf("items=%d partial=%t", len(result.Items), result.Partial)
+	}
+	for index, item := range result.Items {
+		if item.Attributes["found"] == false || item.Order != index {
+			t.Fatalf("item %d: order=%d %+v", index, item.Order, item.Attributes)
+		}
+	}
+}
+
+// The request has whole seconds, so the end goes up to the next second.
+func TestWindowEndKeepsTheLastSecond(t *testing.T) {
+	end := testNow.Add(-500 * time.Millisecond)
+	client := &Client{}
+	for _, path := range []string{client.historyPath(fixtureEntity, end.Add(-time.Hour), end), client.logbookPath(fixtureEntity, end.Add(-time.Hour), end)} {
+		if !strings.Contains(path, "end_time="+url.QueryEscape("2026-12-22T12:00:00+00:00")) {
+			t.Fatalf("the request loses the last second: %s", path)
+		}
 	}
 }

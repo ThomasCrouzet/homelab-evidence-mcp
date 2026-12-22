@@ -96,6 +96,15 @@ The sources set `observed_at` as follows:
   or a storage, and the start time of a task.
 - **Proxmox Backup Server**: `observed_at` contains the collection time of a
   datastore and the start time of a task.
+- **OPNsense**: `observed_at` contains the collection time of each state. The
+  firmware state can be older, because it comes from the last stored check.
+- **AdGuard Home**: `observed_at` contains the collection time of the DNS state,
+  and the request time of a query-log record. Every query-log read reports
+  `retention_limited: true` and `complete: false`.
+- **Home Assistant**: `observed_at` contains the collection time of an entity
+  state, the time of a state change, or the time of a logbook entry.
+- **Tailscale**: `observed_at` contains the collection time of the device list.
+  `attributes.last_seen` contains the time that the control API reports.
 
 When the source response cache supplies a current snapshot, `observed_at`
 keeps its initial time, and `retrieved_at` contains the time of the current

@@ -1,6 +1,6 @@
 [
   {
-    "when": "2026-12-20T08:30:00.000000+00:00",
+    "when": "2026-12-20T08:30:00+00:00",
     "state": "21.5",
     "entity_id": "sensor.boiler_room_temperature",
     "name": "Boiler Room Temperature",

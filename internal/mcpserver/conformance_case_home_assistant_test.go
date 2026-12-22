@@ -58,6 +58,7 @@ func init() {
 		Text: func(value string) string {
 			return stateBody(conformanceHomeAssistantEntity, value)
 		},
+		NoSourceCacheReason:  "each body holds personal data, so the adapter stores no response body",
 		CollectionTimeReason: "an entity state has no source time; observed_at is the collection time",
 		WrongTypes:           `{"entity_id":"sensor.boiler_room_temperature","state":42,"attributes":{},"last_changed":"2026-12-20T08:30:00+00:00"}`,
 		PartialReason:        "a malformed entity state fails the read; the adapter keeps no partial state record",
