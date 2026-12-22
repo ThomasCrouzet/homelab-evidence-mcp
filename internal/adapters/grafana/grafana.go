@@ -153,7 +153,9 @@ func (c *Client) Window(ctx context.Context, serviceID string, binding Binding, 
 		result.Truncated = true
 	}
 	for index := range result.Items {
-		result.Items[index].Order = index
+		// Grafana answers with the newest annotation first. The order of two
+		// equal times is the time order, so the last record comes first.
+		result.Items[index].Order = len(result.Items) - 1 - index
 	}
 	return result, nil
 }

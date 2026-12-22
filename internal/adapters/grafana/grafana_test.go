@@ -350,23 +350,21 @@ func TestWindowEmptyAndMalformed(t *testing.T) {
 	}
 }
 
-func TestWindowPreservesStoreOrder(t *testing.T) {
-	payload := body(
-		record(map[string]any{"id": 1, "time": ms(testStart.Add(10 * time.Minute)), "timeEnd": ms(testStart.Add(30 * time.Minute)), "tags": []string{"env:prod"}}),
-		record(map[string]any{"id": 2, "time": ms(testStart.Add(20 * time.Minute)), "timeEnd": ms(testStart.Add(20 * time.Minute)), "tags": []string{"env:prod"}}),
-		record(map[string]any{"id": 3, "time": ms(testStart.Add(10 * time.Minute)), "timeEnd": ms(testStart.Add(20 * time.Minute)), "tags": []string{"env:prod"}}),
-	)
+// Grafana answers with the newest annotation first (xorm_store.go 445). Two
+// state changes of one time keep the order in which they occurred.
+func TestWindowEqualTimesKeepTheStoredOrder(t *testing.T) {
+	at := ms(testStart.Add(time.Minute))
 	client := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(payload))
+		_, _ = w.Write([]byte(body(
+			record(map[string]any{"id": 2, "time": at, "newState": "Alerting", "prevState": "Pending"}),
+			record(map[string]any{"id": 1, "time": at, "newState": "Pending", "prevState": "Normal"}))))
 	})
 	result, err := client.Window(context.Background(), "app", baseBinding(), testStart, testEnd, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Items) != 3 || result.Items[0].Order != 0 || result.Items[1].Order != 1 || result.Items[2].Order != 2 {
-		t.Fatalf("order not preserved: %+v", result.Items)
-	}
-	if len(result.Items[0].ID) == 0 || result.Items[0].SourceID == "" {
-		t.Fatalf("identity missing: %+v", result.Items[0])
+	evidence.SortItems(result.Items)
+	if len(result.Items) != 2 || result.Items[0].Attributes["new_state"] != "Pending" {
+		t.Fatalf("items %+v", result.Items)
 	}
 }
