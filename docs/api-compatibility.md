@@ -572,7 +572,10 @@ logbook entries from Home Assistant Core 2026.12.3. It has this behavior:
   false, because the threshold is then below one
   (`components/http/ban.py:170`). One read therefore accepts at most two HTTP
   401 answers and stops. The entities after that bound stay unread, the read is
-  partial, and the source status counts them in `omitted`.
+  partial, and the source status counts them in `omitted`. Only a local bound
+  counts as omitted: the 401 bound, the stop after a failed token probe, the
+  local rate limit and the byte limit. A source route that fails, with HTTP 500
+  or another code, does not add to `omitted`, and the read reports its error.
 - A token probe that fails for another reason than 401 proves nothing about the
   token. The read keeps its items, stops the requests that can answer 401, and
   reports a partial read. Without an item, the read fails with the probe error.
