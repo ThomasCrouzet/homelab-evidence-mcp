@@ -63,6 +63,7 @@ func opensearchKind() registry.Kind {
 					Query:          ref.Query,
 					TimeField:      ref.TimeField,
 					MessageField:   ref.MessageField,
+					SeverityField:  ref.SeverityField,
 					Fields:         ref.Fields,
 					Size:           ref.Size,
 					Timeout:        ref.Timeout,
@@ -106,6 +107,7 @@ func opensearchKind() registry.Kind {
 		Feature:           "opensearch",
 		CompatibilityNote: "OpenSearch uses GET / to prove the product, GET /_cluster/health?level=cluster for cluster health, " +
 			"and an optional GET /{indices}/_search with the fixed q, time field, and _source allowlist of the binding. " +
+			"The search severity comes from one allowlisted field path, then from the line text. " +
 			"The adapter sends no POST request, no request body, no scroll, and no source parameter. " +
 			"The kind is not part of search_logs. Elasticsearch is not supported.",
 		Binding: config.BindingCodecFor("opensearch"),

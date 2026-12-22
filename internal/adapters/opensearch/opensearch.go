@@ -44,7 +44,17 @@ const (
 	defaultTerminateAfter = 10000
 	trackTotalHitsLimit   = "10000"
 	maxAttributeRunes     = 128
+	// maxSeverityElements bounds the elements of one array in the severity
+	// walk. maxSeverityDepth bounds the object and array levels of the walk.
+	maxSeverityElements = 16
+	maxSeverityDepth    = 6
 )
+
+// commonSeverityFields are the common names of a severity field. The adapter
+// reads one only when the binding allowlists the same name. The list holds the
+// dotted form of the Elastic Common Schema log.level field, and the usual names
+// of the OpenTelemetry, Python logging, and Serilog models.
+var commonSeverityFields = []string{"log.level", "log_level", "loglevel", "severity_text", "levelname", "@level"}
 
 var (
 	structuredLevelRe = regexp.MustCompile(`(?i)(?:^|[\s,;{])\s*"?(?:level|severity|lvl)"?\s*[=:]\s*"?([a-z]+)"?`)
@@ -73,6 +83,7 @@ type Binding struct {
 	Query          string
 	TimeField      string
 	MessageField   string
+	SeverityField  string
 	Fields         []string
 	Size           int
 	Timeout        time.Duration
@@ -501,12 +512,15 @@ func (c *Client) Window(ctx context.Context, opts Options) (Result, error) {
 		line = redaction.NeutralizeInstructionLike(line)
 		line, lineTruncated := redaction.TruncateBytes(line, maxLine)
 		summary, summaryTruncated := c.cleanText(line, 200)
-		severity, severitySource := severityFor(hit.Source, allowed, binding.MessageField, line)
+		severity, severitySource, severityField := severityFor(hit.Source, allowed, binding.MessageField, binding.SeverityField, line)
 		attrs := map[string]any{
 			"line":              line,
 			"severity_source":   severitySource,
 			"source_time_known": true,
 			"source_zone_known": true,
+		}
+		if severityField != "" {
+			attrs["severity_field"] = severityField
 		}
 		redactions := rn
 		truncated := lineTruncated || summaryTruncated
@@ -663,40 +677,147 @@ func sourceTime(raw json.RawMessage) (time.Time, bool) {
 	return at, true
 }
 
-func severityFor(source map[string]json.RawMessage, allowed map[string]bool, messageField, line string) (evidence.Severity, string) {
-	for _, key := range []string{"level", "severity"} {
-		if !allowed[key] || key == messageField {
+func severityFor(source map[string]json.RawMessage, allowed map[string]bool, messageField, configured, line string) (evidence.Severity, string, string) {
+	for _, name := range severityNames(configured) {
+		if !allowed[name] || name == messageField {
 			continue
 		}
-		raw, ok := source[key]
-		if !ok {
+		severity, found, certain := severityAtPath(source, name)
+		if !found {
 			continue
 		}
-		var value string
-		if err := json.Unmarshal(raw, &value); err != nil {
-			continue
+		// The two present names keep the present output and state no path.
+		state := name
+		if name == "level" || name == "severity" {
+			state = ""
 		}
-		severity, known := severityFromLevel(value)
-		if known {
-			return severity, "field"
+		if !certain {
+			return evidence.SeverityUnknown, "field", state
 		}
-		return evidence.SeverityUnknown, "field"
+		return severity, "field", state
 	}
 	if match := structuredLevelRe.FindStringSubmatch(line); match != nil {
 		if severity, known := severityFromLevel(match[1]); known {
-			return severity, "structured"
+			return severity, "structured", ""
 		}
-		return evidence.SeverityUnknown, "structured"
+		return evidence.SeverityUnknown, "structured", ""
 	}
 	stripped := negatedIssueRe.ReplaceAllString(line, " ")
 	switch {
 	case errorWordRe.MatchString(stripped):
-		return evidence.SeverityError, "text"
+		return evidence.SeverityError, "text", ""
 	case warningWordRe.MatchString(stripped):
-		return evidence.SeverityWarning, "text"
+		return evidence.SeverityWarning, "text", ""
 	default:
-		return evidence.SeverityInfo, "text"
+		return evidence.SeverityInfo, "text", ""
 	}
+}
+
+// severityNames gives the field paths that can hold the severity, in read
+// order: the configured name, the two present names, and the common names.
+func severityNames(configured string) []string {
+	names := make([]string, 0, len(commonSeverityFields)+2)
+	if configured != "" {
+		names = append(names, configured)
+	}
+	names = append(names, "level", "severity")
+	return append(names, commonSeverityFields...)
+}
+
+// severityAtPath reads one dotted field path. found is false when the path
+// holds no text. certain is false when the walk stopped at a bound, when the
+// values disagree, or when one value is not a known severity.
+func severityAtPath(source map[string]json.RawMessage, path string) (severity evidence.Severity, found, certain bool) {
+	var values []json.RawMessage
+	complete := severityMapValues(source, strings.Split(path, "."), 0, &values)
+	if len(values) == 0 {
+		if complete {
+			return evidence.SeverityUnknown, false, true
+		}
+		// The walk stopped at a bound, so the path can hold a value that the
+		// adapter did not read.
+		return evidence.SeverityUnknown, true, false
+	}
+	severity = evidence.SeverityUnknown
+	for index, raw := range values {
+		var text string
+		if err := json.Unmarshal(raw, &text); err != nil {
+			return evidence.SeverityUnknown, true, false
+		}
+		next, known := severityFromLevel(text)
+		if !known || (index > 0 && next != severity) {
+			return evidence.SeverityUnknown, true, false
+		}
+		severity = next
+	}
+	if !complete {
+		return evidence.SeverityUnknown, true, false
+	}
+	return severity, true, true
+}
+
+// severityMapValues starts the severity walk at a _source object. The client can
+// index one dotted key, nested objects, or a mix, so the longest literal key has
+// priority. A cut by a bound reports false.
+func severityMapValues(object map[string]json.RawMessage, segments []string, depth int, out *[]json.RawMessage) bool {
+	if depth > maxSeverityDepth {
+		return false
+	}
+	if len(segments) == 0 {
+		return true
+	}
+	for cut := len(segments); cut > 0; cut-- {
+		child, ok := object[strings.Join(segments[:cut], ".")]
+		if !ok {
+			continue
+		}
+		return severityValues(child, segments[cut:], depth+1, out)
+	}
+	return true
+}
+
+// severityValues walks one path value through objects and arrays. An array of
+// objects gives one value for each element. The walk reads at most
+// maxSeverityElements elements of one array and stops after maxSeverityDepth
+// levels. A cut by a bound reports false.
+func severityValues(node json.RawMessage, segments []string, depth int, out *[]json.RawMessage) bool {
+	if depth > maxSeverityDepth {
+		return false
+	}
+	node = bytes.TrimSpace(node)
+	if len(node) == 0 || string(node) == "null" {
+		return true
+	}
+	if node[0] == '[' {
+		var items []json.RawMessage
+		if json.Unmarshal(node, &items) != nil {
+			return true
+		}
+		complete := true
+		for index, item := range items {
+			if index >= maxSeverityElements {
+				return false
+			}
+			if !severityValues(item, segments, depth+1, out) {
+				complete = false
+			}
+		}
+		return complete
+	}
+	if len(segments) == 0 {
+		if node[0] == '"' {
+			*out = append(*out, node)
+		}
+		return true
+	}
+	if node[0] != '{' {
+		return true
+	}
+	var nested map[string]json.RawMessage
+	if json.Unmarshal(node, &nested) != nil {
+		return true
+	}
+	return severityMapValues(nested, segments, depth, out)
 }
 
 func severityFromLevel(value string) (evidence.Severity, bool) {

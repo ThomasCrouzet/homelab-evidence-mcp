@@ -79,6 +79,17 @@ services:
         message_field: message
         fields: ["@timestamp", message, level, service]
         size: 10
+  - id: severity
+    sources:
+      opensearch:
+        source: os
+        indices: [app-logs]
+        query: "level:ERROR AND service:api"
+        time_field: "@timestamp"
+        message_field: message
+        severity_field: service
+        fields: ["@timestamp", message, service]
+        size: 10
   - id: cluster
     sources:
       opensearch:
@@ -144,6 +155,30 @@ services:
 		}
 	}
 
+	severityRead, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name: "incident_context", Arguments: map[string]any{
+			"service_id": "severity",
+			"start":      "2026-12-21T10:00:00Z",
+			"end":        "2026-12-21T10:08:00Z",
+		},
+	})
+	if err != nil || severityRead.IsError {
+		t.Fatalf("configured severity field read failed: %v\n%s", err, stderr.String())
+	}
+	sawSeverity := 0
+	for _, item := range decode(severityRead.StructuredContent) {
+		if item.Source != "opensearch" || item.Kind != evidence.KindLogLine {
+			continue
+		}
+		sawSeverity++
+		if item.Severity != evidence.SeverityUnknown || item.Attributes["severity_source"] != "field" ||
+			item.Attributes["severity_field"] != "service" {
+			t.Fatalf("configured severity field did not reach the evidence: %s", mustJSON(t, item))
+		}
+	}
+	if sawSeverity != 2 {
+		t.Fatalf("configured severity field gave %d log_line items, want 2", sawSeverity)
+	}
 	mu.Lock()
 	before := len(requests)
 	snapshot := append([]string(nil), requests...)

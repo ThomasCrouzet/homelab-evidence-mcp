@@ -405,6 +405,9 @@ services:
         query: "level:ERROR AND service:api"
         time_field: "@timestamp"
         message_field: message
+        # Optional. Name one allowlisted field that holds the severity, for
+        # example "log.level". A dotted path also reads an array of objects.
+        # severity_field: log.level
         fields: ["@timestamp", message, level, service]
         size: 100
         timeout: 1s

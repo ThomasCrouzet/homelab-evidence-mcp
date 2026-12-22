@@ -982,6 +982,18 @@ follow OpenSearch 3.10.1. The adapter has this behavior:
   nested objects.
 - The time field must hold an RFC 3339 text with a zone or an epoch in
   milliseconds. The adapter discards and counts a record with another time.
+- Severity comes from the configured `severity_field` first. The adapter then
+  reads an allowlisted `level` or `severity` field, then a small list of common
+  names: `log.level`, `log_level`, `loglevel`, `severity_text`, `levelname`, and
+  `@level`. It reads a name only when the binding allowlists that exact name.
+  A dotted name matches a dotted key, nested objects, and an array of objects.
+  The walk reads at most 16 elements of one array and stops after 6 levels. A
+  value outside those bounds, two values that disagree, or a value that is not a
+  known severity gives `unknown`. `attributes.severity_source` is `field` for
+  one of these reads. `attributes.severity_field` names the path from the
+  common list or from the binding. The two present names `level` and `severity`
+  keep their present output and state no path. Without a severity field, the
+  adapter reads a bounded `level=` field, then the text.
 - It sends no request body, no scroll request, and no `source` parameter.
 - A failed shard, a search without a shard, a search timeout, an early end, or a
   total that is only a lower bound makes the read incomplete. After an early end

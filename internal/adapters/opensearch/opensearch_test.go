@@ -469,3 +469,176 @@ func TestSearchKeepsARecordOfTheLastMillisecond(t *testing.T) {
 		t.Fatalf("the record of the last millisecond is lost: %+v", result)
 	}
 }
+
+// searchSeverity reads one record and gives the severity and its stated source.
+func searchSeverity(t *testing.T, source string, fields []string, severityField string) (evidence.Severity, map[string]any) {
+	t.Helper()
+	end := time.Date(2026, 12, 21, 11, 0, 0, 0, time.UTC)
+	server := &testServer{bodies: map[string]string{
+		"/app-logs/_search": searchFixture(`{"_source":`+source+`}`, 1),
+	}}
+	binding := Binding{Indices: []string{"app-logs"}, Query: "a", TimeField: "t", MessageField: "m",
+		SeverityField: severityField, Fields: fields}
+	result, err := newTestClient(t, server).Window(context.Background(), Options{Binding: binding, Start: end.Add(-time.Hour), End: end})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 1 {
+		t.Fatalf("items %d, result %+v", len(result.Items), result)
+	}
+	return result.Items[0].Severity, result.Items[0].Attributes
+}
+
+// #265: a record can hold its severity in a dotted key or in nested objects.
+// The adapter keeps the present names and reads a small list of common names,
+// but only when the binding allowlists the field.
+func TestSearchReadsSeverityFromCommonNames(t *testing.T) {
+	cases := []struct {
+		name     string
+		source   string
+		fields   []string
+		severity evidence.Severity
+		field    string
+	}{
+		{"dotted key", `{"log.level":"error"}`, []string{"t", "m", "log.level"}, evidence.SeverityError, "log.level"},
+		{"nested objects", `{"log":{"level":"warn"}}`, []string{"t", "m", "log.level"}, evidence.SeverityWarning, "log.level"},
+		{"mixed form", `{"log":{"level":"critical"}}`, []string{"t", "m", "log.level"}, evidence.SeverityCritical, "log.level"},
+		{"serilog level", `{"@level":"warning"}`, []string{"t", "m", "@level"}, evidence.SeverityWarning, "@level"},
+		{"otel severity", `{"severity_text":"INFO"}`, []string{"t", "m", "severity_text"}, evidence.SeverityInfo, "severity_text"},
+		{"python level name", `{"levelname":"ERROR"}`, []string{"t", "m", "levelname"}, evidence.SeverityError, "levelname"},
+		{"present name states no path", `{"level":"warning"}`, []string{"t", "m", "level"}, evidence.SeverityWarning, ""},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			source := `{"t":"2026-12-21T10:05:00.000Z","m":"disk full",` + strings.TrimPrefix(test.source, "{")
+			severity, attrs := searchSeverity(t, source, test.fields, "")
+			if severity != test.severity {
+				t.Fatalf("severity %s, want %s", severity, test.severity)
+			}
+			if attrs["severity_source"] != "field" {
+				t.Fatalf("severity_source %v", attrs["severity_source"])
+			}
+			if got, _ := attrs["severity_field"].(string); got != test.field {
+				t.Fatalf("severity_field %q, want %q", got, test.field)
+			}
+		})
+	}
+}
+
+// #265: the configured severity field is read before the common names, and it
+// can hold a path through an array of objects.
+func TestSearchReadsConfiguredSeverityField(t *testing.T) {
+	cases := []struct {
+		name     string
+		source   string
+		field    string
+		fields   []string
+		severity evidence.Severity
+		stated   string
+	}{
+		{"array of objects", `{"t":"2026-12-21T10:05:00.000Z","m":"disk full","checks":[{"level":"error"}]}`,
+			"checks.level", []string{"t", "m", "checks.level"}, evidence.SeverityError, "checks.level"},
+		{"nested array", `{"t":"2026-12-21T10:05:00.000Z","m":"disk full","a":{"b":[{"c":{"level":"warn"}}]}}`,
+			"a.b.c.level", []string{"t", "m", "a.b.c.level"}, evidence.SeverityWarning, "a.b.c.level"},
+		{"field before common name", `{"t":"2026-12-21T10:05:00.000Z","m":"disk full","sev":"critical","log.level":"info"}`,
+			"sev", []string{"t", "m", "sev", "log.level"}, evidence.SeverityCritical, "sev"},
+		{"absent path falls back to the text", `{"t":"2026-12-21T10:05:00.000Z","m":"connection refused"}`,
+			"checks.level", []string{"t", "m", "checks.level"}, evidence.SeverityError, ""},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			severity, attrs := searchSeverity(t, test.source, test.fields, test.field)
+			if severity != test.severity {
+				t.Fatalf("severity %s, want %s", severity, test.severity)
+			}
+			if got, _ := attrs["severity_field"].(string); got != test.stated {
+				t.Fatalf("severity_field %q, want %q", got, test.stated)
+			}
+			if test.stated == "" && attrs["severity_source"] == "field" {
+				t.Fatalf("absent path claims a field source: %v", attrs)
+			}
+			if test.stated != "" && attrs["severity_source"] != "field" {
+				t.Fatalf("severity_source %v", attrs["severity_source"])
+			}
+		})
+	}
+}
+
+// #265: different values in one array, or one value that is not a known
+// severity, give an unknown severity. The adapter does not guess.
+func TestSearchSeverityInArraysStaysUnknownOnDisagreement(t *testing.T) {
+	cases := []struct {
+		name   string
+		source string
+		field  string
+		fields []string
+	}{
+		{"different severities", `{"t":"2026-12-21T10:05:00.000Z","m":"disk full","checks":[{"level":"error"},{"level":"info"}]}`,
+			"checks.level", []string{"t", "m", "checks.level"}},
+		{"one unknown value", `{"t":"2026-12-21T10:05:00.000Z","m":"disk full","checks":[{"level":"error"},{"level":"verbose"}]}`,
+			"checks.level", []string{"t", "m", "checks.level"}},
+		{"list of values", `{"t":"2026-12-21T10:05:00.000Z","m":"disk full","sev":["error","warning"]}`,
+			"sev", []string{"t", "m", "sev"}},
+		{"unknown value in a common name", `{"t":"2026-12-21T10:05:00.000Z","m":"disk full","log.level":"verbose"}`,
+			"", []string{"t", "m", "log.level"}},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			severity, attrs := searchSeverity(t, test.source, test.fields, test.field)
+			if severity != evidence.SeverityUnknown {
+				t.Fatalf("severity %s, want unknown", severity)
+			}
+			if attrs["severity_source"] != "field" {
+				t.Fatalf("severity_source %v", attrs["severity_source"])
+			}
+		})
+	}
+}
+
+// #265: the walk has a fixed bound on elements and on depth. A walk that stops
+// at a bound cannot state the severity.
+func TestSearchSeverityWalkIsBounded(t *testing.T) {
+	parts := make([]string, 0, 17)
+	for index := 0; index < 17; index++ {
+		parts = append(parts, `{"level":"error"}`)
+	}
+	cases := []struct {
+		name   string
+		source string
+		field  string
+		fields []string
+	}{
+		{"too many elements", `{"t":"2026-12-21T10:05:00.000Z","m":"disk full","checks":[` + strings.Join(parts, ",") + `]}`,
+			"checks.level", []string{"t", "m", "checks.level"}},
+		{"too deep", `{"t":"2026-12-21T10:05:00.000Z","m":"disk full","a":{"b":{"c":{"d":{"e":{"f":{"g":{"level":"error"}}}}}}}}`,
+			"a.b.c.d.e.f.g.level", []string{"t", "m", "a.b.c.d.e.f.g.level"}},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			severity, attrs := searchSeverity(t, test.source, test.fields, test.field)
+			if severity != evidence.SeverityUnknown {
+				t.Fatalf("severity %s, want unknown", severity)
+			}
+			if attrs["severity_source"] != "field" {
+				t.Fatalf("severity_source %v", attrs["severity_source"])
+			}
+		})
+	}
+}
+
+// #265: only an allowlisted field can give the severity. A dotted field that
+// the binding does not allowlist stays out of the evidence.
+func TestSearchSeverityFieldNeedsTheAllowlist(t *testing.T) {
+	source := `{"t":"2026-12-21T10:05:00.000Z","m":"disk full","log.level":"error"}`
+	for name, severityField := range map[string]string{"common name": "", "configured name": "log.level"} {
+		t.Run(name, func(t *testing.T) {
+			severity, attrs := searchSeverity(t, source, []string{"t", "m"}, severityField)
+			if severity != evidence.SeverityInfo || attrs["severity_source"] != "text" {
+				t.Fatalf("not allowlisted field reached the evidence: %s %v", severity, attrs)
+			}
+			if attrs["field_log.level"] != nil {
+				t.Fatalf("not allowlisted field in attributes: %v", attrs)
+			}
+		})
+	}
+}
