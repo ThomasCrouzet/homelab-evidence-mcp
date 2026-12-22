@@ -76,6 +76,9 @@ type Result struct {
 	RetentionLimited bool
 	WindowClamped    bool
 	UnknownCoverage  bool
+	// Omitted counts configured entities that the read did not request because
+	// a local bound stopped it.
+	Omitted int
 }
 
 // Client reads evidence from one Home Assistant source.
@@ -326,7 +329,12 @@ type readAuth struct {
 	unauthorized int
 	probed       bool
 	tokenValid   bool
+	// stop reports that no further request may answer HTTP 401.
+	stop bool
 }
+
+// spent reports that the read used its bound of HTTP 401 answers.
+func (a *readAuth) spent() bool { return a.unauthorized >= maxUnauthorizedPerRead }
 
 // authOutcome says what one HTTP 401 answer means for the read.
 type authOutcome int
@@ -336,18 +344,22 @@ const (
 	authDenied authOutcome = iota
 	// authRevoked means that Home Assistant refuses the token itself.
 	authRevoked
-	// authBoundReached means that the read reached the 401 bound.
+	// authBoundReached means that the read used its bound of HTTP 401 answers.
 	authBoundReached
+	// authProbeFailed means that the token probe failed for another reason.
+	authProbeFailed
 )
 
 // classifyAuth answers what one HTTP 401 answer means. It sends one GET /api/
 // request when the state of the token is unknown. GET /api/ needs a valid token
 // and no entity permission, so it separates a denied entity from a revoked
 // token. The probe answers HTTP 401 for a revoked token, and that answer counts
-// toward the bound.
+// toward the bound. Another probe error proves nothing about the token, so the
+// read stops the requests that can answer HTTP 401.
 func (c *Client) classifyAuth(ctx context.Context, auth *readAuth) (authOutcome, error) {
 	auth.unauthorized++
 	if auth.unauthorized > maxUnauthorizedPerRead {
+		auth.stop = true
 		return authBoundReached, &statusError{
 			code:    http.StatusUnauthorized,
 			message: fmt.Sprintf("home_assistant read reached the limit of %d unauthenticated answers", maxUnauthorizedPerRead),
@@ -360,30 +372,36 @@ func (c *Client) classifyAuth(ctx context.Context, auth *readAuth) (authOutcome,
 			auth.tokenValid = true
 			return authDenied, nil
 		}
-		auth.unauthorized++
-		return authRevoked, err
-	}
-	if !auth.tokenValid {
-		return authRevoked, &statusError{
-			code:    http.StatusUnauthorized,
-			message: "home_assistant authentication failed with HTTP 401",
+		var status *statusError
+		if errors.As(err, &status) && status.code == http.StatusUnauthorized {
+			auth.unauthorized++
+			return authRevoked, err
 		}
+		auth.stop = true
+		return authProbeFailed, err
 	}
 	return authDenied, nil
 }
 
 // routeAuthFailure handles one HTTP 401 answer of a history or logbook request.
-// A valid token keeps the other results, and a revoked token fails the read.
+// A valid token keeps the other results, and only a revoked token fails the
+// read.
 func (c *Client) routeAuthFailure(ctx context.Context, auth *readAuth, routeErr error) (bool, error) {
 	var status *statusError
 	if !errors.As(routeErr, &status) || status.code != http.StatusUnauthorized {
 		return false, nil
 	}
 	outcome, authErr := c.classifyAuth(ctx, auth)
-	if outcome == authDenied {
-		return false, nil
+	if outcome == authRevoked {
+		return true, authErr
 	}
-	return true, authErr
+	if outcome == authDenied && auth.spent() {
+		// The bound is spent: no further request can answer HTTP 401.
+		auth.stop = true
+	}
+	// A denied route, a spent bound and a failed probe keep the other results
+	// and stop the reads that can answer HTTP 401.
+	return false, authErr
 }
 
 // deniedItem gives the explicit outcome of an entity that the token cannot
@@ -427,26 +445,41 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 	denied := 0
 	auth := &readAuth{}
 	var firstErr error
-	for _, entity := range binding.Entities {
+	for index, entity := range binding.Entities {
+		if auth.stop {
+			// The 401 bound or a failed probe left these entities unread.
+			result.Omitted += len(binding.Entities) - index
+			result.Partial = true
+			break
+		}
 		body, collected, err := c.get(ctx, "entity state", statePathPrefix+url.PathEscape(entity))
 		if err != nil {
 			var status *statusError
 			if errors.As(err, &status) && status.code == http.StatusUnauthorized {
 				outcome, authErr := c.classifyAuth(ctx, auth)
-				if outcome == authRevoked {
+				switch outcome {
+				case authRevoked:
 					return Result{}, authErr
-				}
-				if outcome == authBoundReached {
+				case authProbeFailed:
+					if len(result.Items) == 0 {
+						// The read cannot prove the token state, and it has no
+						// item to keep.
+						return Result{}, authErr
+					}
 					if firstErr == nil {
 						firstErr = authErr
 					}
-					break
+					continue
+				case authBoundReached:
+					if firstErr == nil {
+						firstErr = authErr
+					}
+					continue
 				}
 				result.Items = append(result.Items, c.deniedEntityItem(serviceID, entity, status.collected, c.now()))
 				denied++
-				// The bound is spent: no further request can answer HTTP 401.
-				if auth.unauthorized >= maxUnauthorizedPerRead {
-					break
+				if auth.spent() {
+					auth.stop = true
 				}
 				continue
 			}
@@ -490,7 +523,7 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 	if missing == len(binding.Entities) && firstErr == nil {
 		return Result{}, &reasonError{reason: "unmatched_binding", message: "home_assistant entity state route returned HTTP 404 for every configured entity"}
 	}
-	if missing > 0 || denied > 0 || firstErr != nil || result.Discarded > 0 {
+	if missing > 0 || denied > 0 || firstErr != nil || result.Discarded > 0 || result.Omitted > 0 {
 		result.Partial = true
 	}
 	setOrder(result.Items)
@@ -799,6 +832,65 @@ func (c *Client) logbookItem(serviceID, entity string, row logbookRow, index int
 	}
 }
 
+// readHistoryGroup reads one group of entities in one history request. When the
+// byte limit cuts the response, it splits the group and reads each half, so one
+// large entity does not hide the other entities of its group. The split stops at
+// one entity. A group of one entity above the byte limit stays unread, and the
+// read is partial.
+func (c *Client) readHistoryGroup(ctx context.Context, serviceID string, group []string, start, end time.Time, result *Result, auth *readAuth, readEntities map[string]bool) (bool, error) {
+	if auth.stop {
+		result.Partial = true
+		return false, nil
+	}
+	body, _, err := c.get(ctx, "history", c.historyPath(group, start, end))
+	if err != nil {
+		if errors.Is(err, httpx.ErrBodyTooLarge) && len(group) > 1 {
+			middle := len(group) / 2
+			if fatal, splitErr := c.readHistoryGroup(ctx, serviceID, group[:middle], start, end, result, auth, readEntities); fatal {
+				return true, splitErr
+			}
+			return c.readHistoryGroup(ctx, serviceID, group[middle:], start, end, result, auth, readEntities)
+		}
+		fatal, authErr := c.routeAuthFailure(ctx, auth, err)
+		if fatal {
+			return true, authErr
+		}
+		result.Partial = true
+		var status *statusError
+		if errors.As(err, &status) && status.code == http.StatusUnauthorized {
+			// A denied route keeps the other results.
+			return false, authErr
+		}
+		if errors.Is(err, httpx.ErrBodyTooLarge) {
+			// One entity alone is above the byte limit.
+			result.UnknownCoverage = true
+			return false, nil
+		}
+		return false, err
+	}
+	for _, entity := range group {
+		readEntities[entity] = true
+	}
+	rowsByEntity, empty, discarded := decodeHistory(body, group, start, end)
+	result.Discarded += discarded
+	if empty {
+		result.UnknownCoverage = true
+	}
+	for _, entity := range group {
+		rows, found := rowsByEntity[entity]
+		if !found {
+			// An entity without an inner array is not proof that nothing
+			// changed.
+			result.UnknownCoverage = true
+			continue
+		}
+		for _, row := range rows {
+			result.Items = append(result.Items, c.eventItem(serviceID, entity, "history", row, c.now()))
+		}
+	}
+	return false, nil
+}
+
 // Window reads bounded history and, when enabled, bounded logbook entries for
 // the allowlisted entities.
 func (c *Client) Window(ctx context.Context, serviceID string, binding Binding, start, end time.Time, limit int) (Result, error) {
@@ -835,57 +927,53 @@ func (c *Client) Window(ctx context.Context, serviceID string, binding Binding, 
 	}
 	var firstErr error
 	auth := &readAuth{}
+	// readEntities holds each configured entity that one route could read, so
+	// the read states exactly how many entities stay unread.
+	readEntities := make(map[string]bool, len(binding.Entities))
 	if binding.History {
-		for _, chunk := range historyEntityChunks(binding.Entities) {
-			body, _, err := c.get(ctx, "history", c.historyPath(chunk, start, end))
-			if err != nil {
-				if fatal, authErr := c.routeAuthFailure(ctx, auth, err); fatal {
-					return Result{}, authErr
-				}
+		chunks := historyEntityChunks(binding.Entities)
+		for _, chunk := range chunks {
+			if auth.stop {
 				result.Partial = true
+				break
+			}
+			fatal, err := c.readHistoryGroup(ctx, serviceID, chunk, start, end, &result, auth, readEntities)
+			if fatal {
+				return Result{}, err
+			}
+			if err != nil {
 				if firstErr == nil {
 					firstErr = err
 				}
+				result.Partial = true
 				if errors.Is(err, httpx.ErrRateLimitExceeded) {
 					break
-				}
-				continue
-			}
-			rowsByEntity, empty, discarded := decodeHistory(body, chunk, start, end)
-			result.Discarded += discarded
-			if empty {
-				result.UnknownCoverage = true
-			}
-			for _, entity := range chunk {
-				rows, found := rowsByEntity[entity]
-				if !found {
-					// An entity without an inner array is not proof that
-					// nothing changed.
-					result.UnknownCoverage = true
-					continue
-				}
-				for _, row := range rows {
-					result.Items = append(result.Items, c.eventItem(serviceID, entity, "history", row, c.now()))
 				}
 			}
 		}
 	}
 	if binding.Logbook {
 		for _, entity := range binding.Entities {
+			if auth.stop {
+				result.Partial = true
+				break
+			}
 			body, _, err := c.get(ctx, "logbook", c.logbookPath(entity, start, end))
 			if err != nil {
-				if fatal, authErr := c.routeAuthFailure(ctx, auth, err); fatal {
+				fatal, authErr := c.routeAuthFailure(ctx, auth, err)
+				if fatal {
 					return Result{}, authErr
 				}
 				result.Partial = true
-				if firstErr == nil {
-					firstErr = err
+				if authErr != nil && firstErr == nil {
+					firstErr = authErr
 				}
 				if errors.Is(err, httpx.ErrRateLimitExceeded) {
 					break
 				}
 				continue
 			}
+			readEntities[entity] = true
 			rows, empty, discarded := decodeLogbook(body)
 			result.Discarded += discarded
 			if empty {
@@ -906,6 +994,7 @@ func (c *Client) Window(ctx context.Context, serviceID string, binding Binding, 
 			result.Items = append(result.Items, logItems...)
 		}
 	}
+	result.Omitted = len(binding.Entities) - len(readEntities)
 	if len(result.Items) == 0 && firstErr != nil {
 		return Result{}, firstErr
 	}

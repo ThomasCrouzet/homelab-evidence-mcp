@@ -714,6 +714,181 @@ func TestWindowBatchesHistoryByEntityID(t *testing.T) {
 	}
 }
 
+// newBodyLimitedServer builds the test server with a small response body limit.
+func newBodyLimitedServer(t *testing.T, maxBody int64, handler http.HandlerFunc) *testServer {
+	t.Helper()
+	ts := &testServer{}
+	ts.serve = func(w http.ResponseWriter, r *http.Request) {
+		ts.mu.Lock()
+		ts.reqs = append(ts.reqs, recordedRequest{method: r.Method, uri: r.RequestURI, auth: r.Header.Get("Authorization")})
+		if r.Method != http.MethodGet {
+			ts.nonGET++
+		}
+		ts.mu.Unlock()
+		handler(w, r)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(ts.serve))
+	t.Cleanup(srv.Close)
+	hc := httpx.NewLockedClient(httpx.Options{Timeout: 2 * time.Second, Now: func() time.Time { return testNow }, MaxBody: maxBody})
+	if err := hc.RegisterDestination("ha", srv.URL); err != nil {
+		t.Fatal(err)
+	}
+	engine, err := redaction.New([]redaction.Rule{{Exact: testToken}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.client = &Client{
+		HTTP:     hc,
+		DestName: "ha",
+		Headers:  map[string]string{"Authorization": "Bearer " + testToken},
+		Redact:   engine,
+		Now:      func() time.Time { return testNow },
+		MaxItems: 200,
+	}
+	return ts
+}
+
+// One entity with a body above the byte limit no longer hides the other
+// entities of its group. The read splits the group and reads each half.
+func TestWindowSplitsHistoryGroupOnBodyLimit(t *testing.T) {
+	start := testNow.Add(-time.Hour)
+	anchor := testNow.Add(-5 * time.Minute)
+	entities := []string{"sensor.e01", "sensor.e02", "sensor.e03", "sensor.e04", "sensor.e05", "sensor.e06", "sensor.e07", "sensor.e08"}
+	lists := func(filter string, large bool) string {
+		var out []string
+		for _, entity := range strings.Split(filter, ",") {
+			state := "on"
+			if large && entity == "sensor.e04" {
+				state = strings.Repeat("x", 2048)
+			}
+			baseline := anchor.Add(-3 * time.Hour)
+			out = append(out, `[{"entity_id":"`+entity+`","state":"off","attributes":{},"last_changed":`+
+				jsonString(baseline.Format(time.RFC3339Nano))+`,"last_updated":`+jsonString(baseline.Format(time.RFC3339Nano))+`},`+
+				reducedRow(state, anchor)+`]`)
+		}
+		return `[` + strings.Join(out, ",") + `]`
+	}
+	srv := newBodyLimitedServer(t, 1024, func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/api/history/period/") {
+			http.NotFound(w, r)
+			return
+		}
+		filter := r.URL.Query().Get("filter_entity_id")
+		_, _ = w.Write([]byte(lists(filter, strings.Contains(filter, "sensor.e04"))))
+	})
+	binding := Binding{Entities: entities, History: true, HistoryRetention: 24 * time.Hour, MaxWindow: 24 * time.Hour}
+	result, err := srv.client.Window(context.Background(), "boiler", binding, start, testNow, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 7 || !result.Partial {
+		t.Fatalf("items=%d partial=%t, want seven items and a partial read", len(result.Items), result.Partial)
+	}
+	for _, item := range result.Items {
+		if item.Attributes["entity"] == "sensor.e04" {
+			t.Fatal("the entity above the byte limit reported history")
+		}
+	}
+	if result.Omitted != 1 {
+		t.Fatalf("omitted = %d, want the one entity that stays unread", result.Omitted)
+	}
+}
+
+// A probe that fails for another reason than 401 does not mean a revoked token.
+// The items that the read already has stay.
+func TestSnapshotProbeErrorKeepsItems(t *testing.T) {
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/":
+			w.WriteHeader(http.StatusInternalServerError)
+		case "/api/states/sensor.denied":
+			w.WriteHeader(http.StatusUnauthorized)
+		default:
+			_, _ = w.Write([]byte(stateBody(strings.TrimPrefix(r.URL.Path, "/api/states/"), "on")))
+		}
+	})
+	result, err := srv.client.Snapshot(context.Background(), "boiler", Binding{Entities: []string{"sensor.a", "sensor.denied", "sensor.b"}}, 50)
+	if err != nil {
+		t.Fatalf("a failed probe lost the read: %v", err)
+	}
+	if len(result.Items) != 1 || !result.Partial {
+		t.Fatalf("items=%d partial=%t, want the first item and a partial read", len(result.Items), result.Partial)
+	}
+	if result.Items[0].Attributes["entity"] != "sensor.a" {
+		t.Fatalf("item = %+v", result.Items[0].Attributes)
+	}
+}
+
+// Without an item, a failed probe fails the read, and the error is not
+// authentication_failed.
+func TestSnapshotProbeErrorWithoutItemsFails(t *testing.T) {
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/" {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+	_, err := srv.client.Snapshot(context.Background(), "boiler", Binding{Entities: []string{"sensor.denied"}}, 50)
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	var coded interface{ Reason() string }
+	if errors.As(err, &coded) && coded.Reason() == "authentication_failed" {
+		t.Fatalf("a failed probe is reported as a revoked token: %v", err)
+	}
+}
+
+// The 401 bound ends the reads that can answer 401. It keeps the items that
+// the read already has, and the entities after the bound stay unread.
+func TestWindowBoundKeepsItemsAndCountsOmitted(t *testing.T) {
+	start := testNow.Add(-time.Hour)
+	anchor := testNow.Add(-5 * time.Minute)
+	entities := make([]string, 0, 33)
+	for index := 0; index < 33; index++ {
+		entities = append(entities, fmt.Sprintf("sensor.g%02d", index))
+	}
+	unauthorized := 0
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/" {
+			_, _ = w.Write([]byte(`{"message":"API running."}`))
+			return
+		}
+		if !strings.HasPrefix(r.URL.Path, "/api/history/period/") {
+			http.NotFound(w, r)
+			return
+		}
+		filter := r.URL.Query().Get("filter_entity_id")
+		if strings.Contains(filter, "sensor.g00") {
+			var lists []string
+			for _, entity := range strings.Split(filter, ",") {
+				baseline := anchor.Add(-3 * time.Hour)
+				lists = append(lists, `[{"entity_id":"`+entity+`","state":"off","attributes":{},"last_changed":`+
+					jsonString(baseline.Format(time.RFC3339Nano))+`,"last_updated":`+jsonString(baseline.Format(time.RFC3339Nano))+`},`+
+					reducedRow("on", anchor)+`]`)
+			}
+			_, _ = w.Write([]byte(`[` + strings.Join(lists, ",") + `]`))
+			return
+		}
+		unauthorized++
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+	binding := Binding{Entities: entities, History: true, HistoryRetention: 24 * time.Hour, MaxWindow: 24 * time.Hour}
+	result, err := srv.client.Window(context.Background(), "boiler", binding, start, testNow, 100)
+	if err != nil {
+		t.Fatalf("the bound lost the read: %v", err)
+	}
+	if len(result.Items) != 8 || !result.Partial {
+		t.Fatalf("items=%d partial=%t, want eight items and a partial read", len(result.Items), result.Partial)
+	}
+	if unauthorized != 2 {
+		t.Fatalf("HTTP 401 answers = %d, want 2", unauthorized)
+	}
+	if result.Omitted != 25 {
+		t.Fatalf("omitted = %d, want the 25 entities after the bound", result.Omitted)
+	}
+}
+
 // The documented binding size is 64 entities, the maximum of the validation.
 // With history and logbook on, the read stays inside the default limit of 100
 // source requests each minute.

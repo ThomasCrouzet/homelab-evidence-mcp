@@ -563,10 +563,24 @@ logbook entries from Home Assistant Core 2026.12.3. It has this behavior:
   denied, and it gets an explicit `resource_state` item with `denied: true`,
   `found: false` and `freshness: missing`. A probe that answers HTTP 401 means
   that the token is revoked, and the read fails with `authentication_failed`.
-- Each HTTP 401 answer counts as a failed login for the address of the client,
-  and Home Assistant can ban that address. One read therefore accepts at most
-  two HTTP 401 answers and stops. The entities after that bound stay unread,
-  and the read is partial.
+- Each HTTP 401 answer counts as a failed login for the address of the client.
+  Home Assistant counts it in `components/http/ban.py:165-182`, and it bans the
+  address in `components/http/ban.py:182` when the count reaches the configured
+  threshold. A 401 of a denied entity goes through the same count: the ban
+  middleware catches every `HTTPUnauthorized` of a request at
+  `components/http/ban.py:88-94`. Counting is off when `ip_ban_enabled` is
+  false, because the threshold is then below one
+  (`components/http/ban.py:170`). One read therefore accepts at most two HTTP
+  401 answers and stops. The entities after that bound stay unread, the read is
+  partial, and the source status counts them in `omitted`.
+- A token probe that fails for another reason than 401 proves nothing about the
+  token. The read keeps its items, stops the requests that can answer 401, and
+  reports a partial read. Without an item, the read fails with the probe error.
+- One history group above the byte limit is split in two and read again, down to
+  one entity. Only the entity that is too large stays without history, and the
+  read is partial. The worst case is 15 history requests for one group of eight
+  entities, so a full binding of 64 entities sends at most 120 history requests
+  and 64 logbook requests when every group splits.
 - `service_status` sends one `GET /api/states/{entity_id}` request for each
   allowlisted entity. A full binding of 64 entities sends 64 requests.
 - One history request carries at most 8 entities in `filter_entity_id`, so a

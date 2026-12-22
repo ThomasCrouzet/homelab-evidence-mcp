@@ -166,6 +166,14 @@ release that the live check used.
   or a service call. The binding refuses `person`, `device_tracker` and `zone`
   entities because their state is a location. History and logbook need the
   recorder. Logbook entries report only time, domain and configured entity.
+  Failed login count: `components/http/ban.py:165-182` counts each HTTP 401
+  answer of the client address, `components/http/ban.py:88-94` counts a 401 of
+  a denied entity through the same path, and `components/http/ban.py:170` stops
+  the count when the ban threshold is below one, which is how the HTTP setup
+  passes `ip_ban_enabled: false` (`components/http/__init__.py:248-256`). The
+  address is banned at `components/http/ban.py:182` when the count reaches the
+  configured `login_attempts_threshold`. The adapter sends at most two 401
+  answers for one read.
 - **OpenSearch**:
   Compatibility: unverified
   Upstream version: OpenSearch 3.10.1
