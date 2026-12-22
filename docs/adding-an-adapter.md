@@ -154,7 +154,9 @@ See [timestamp quality](evidence-model.md#timestamp-quality).
 
 - `search_logs` returns one source. If a service binds two log kinds, the kind
   with the lower rank answers, and the tool does not read the other kind.
-- `failed_crons` reads each cron kind that the service binds.
+- `failed_crons` reads each cron kind that the service binds. With a
+  `service_id`, it calls `Window` with `FailedOnly`. A kind whose window holds
+  other records must then give the failed jobs only.
 - The default token header is `Authorization` with a bearer token.
   `config.AuthHeaders` holds the exception for `healthchecks`.
 

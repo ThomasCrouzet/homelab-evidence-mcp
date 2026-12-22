@@ -53,7 +53,7 @@ func init() {
 		},
 		ManyLimit:        200,
 		ErrorBodyReason:  "Proxmox VE reports a failed call with a non-200 status; a 200 body always holds the data field",
-		PaginationReason: "the cluster resources list and the task list have no page cursor; the adapter sends one bounded request per node and reports truncation",
+		PaginationReason: "the adapter does not use the start offset of the task list; it sends one bounded request per node and reports truncation",
 		Reads: map[conformanceRead]func(*conformanceCase){
 			readWindow: func(c *conformanceCase) {
 				c.Path = "/nodes/example-a/tasks"

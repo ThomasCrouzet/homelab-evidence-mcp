@@ -53,7 +53,7 @@ func init() {
 		PartialReason:        "a malformed datastore row fails the read; the adapter keeps no partial datastore state",
 		ManyReason:           "the binding selects one datastore, so the snapshot has one state record",
 		ErrorBodyReason:      "a route failure uses the HTTP status, and no route returns an error object with HTTP 200",
-		PaginationReason:     "each route is read with one bounded request; no route paginates",
+		PaginationReason:     "the adapter does not use the start offset of the task list; it sends one bounded request and reports truncation",
 		E2E:                  "TestStdioProxmoxBackupEvidence",
 		Reads: map[conformanceRead]func(*conformanceCase){
 			readWindow: func(c *conformanceCase) {

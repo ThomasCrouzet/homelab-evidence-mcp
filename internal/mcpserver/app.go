@@ -307,7 +307,7 @@ func (a *App) Server() *mcp.Server {
 	}, a.toolSearchLogs)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:         "failed_crons",
-		Description:  "Give Healthchecks checks with a current state of down, grace, or paused. The tool does not include ping URLs.",
+		Description:  "Give Healthchecks checks with a current state of down, grace, or paused, and Proxmox Backup Server tasks that failed in the window. The tool does not include ping URLs.",
 		Annotations:  readOnlyAnns(true),
 		OutputSchema: failedCronsSchema,
 	}, a.toolFailedCrons)

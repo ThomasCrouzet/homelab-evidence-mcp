@@ -561,10 +561,11 @@ Kubernetes v1.36.8. It has this behavior:
   `firstTimestamp`, and `creationTimestamp`. `attributes.observed_at_field` names
   the field. When the last observation of a repeated event is after the window,
   the adapter uses the first observation if it is in the window. When the two
-  observations are on each side of the window, the read is partial. A `Warning` event has severity `warning`, a `Normal`
-  event has `info`, and an unknown type has `unknown`. The adapter reports the
-  event type, the reason, the involved object class, the series or event count,
-  and `stored_at` from `metadata.creationTimestamp`.
+  observations are on each side of the window, the read is partial. A `Warning`
+  event has severity `warning`, a `Normal` event has `info`, and an unknown type
+  has `unknown`. The adapter reports the event type, the reason, the involved
+  object class, the series or event count, and `stored_at` from
+  `metadata.creationTimestamp`.
 - An event without a valid time is counted in `unknown_time_records` and makes
   the read partial. An event outside the requested window is not evidence. An
   event record without an identity is discarded, and a discarded record makes

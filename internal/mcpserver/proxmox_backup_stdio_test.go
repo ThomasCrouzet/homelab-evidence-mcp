@@ -195,6 +195,14 @@ services:
 		}
 	}
 
+	// The same tool with a service must not give a successful task.
+	serviceRaw := executableE2ECall(t, ctx, session, "failed_crons", map[string]any{"service_id": "backups"})
+	var service executableE2EResponse
+	executableE2EDecode(t, serviceRaw, &service)
+	if len(service.Items) != 1 || service.Items[0].Severity != "error" {
+		t.Fatalf("failed_crons for one service must give the failed task only: %s", serviceRaw)
+	}
+
 	emptyTasks.Store(true)
 	emptyRaw := executableE2ECall(t, ctx, session, "incident_context", window)
 	var empty executableE2EResponse
@@ -259,7 +267,7 @@ services:
 	executableE2EAssertContains(t, failedRaw, "HTTP 500")
 	failUsage.Store(false)
 
-	for _, raw := range [][]byte{statusRaw, incidentRaw, cronsRaw, emptyRaw, smallRaw} {
+	for _, raw := range [][]byte{statusRaw, incidentRaw, cronsRaw, serviceRaw, emptyRaw, smallRaw} {
 		for _, secret := range []string{leakToken, tokenID, "store-a", "private comment", "UPID:node-a", "reader@pbs"} {
 			if strings.Contains(string(raw), secret) {
 				t.Fatalf("the evidence shows %q: %s", secret, raw)

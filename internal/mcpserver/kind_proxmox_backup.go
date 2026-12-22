@@ -81,7 +81,7 @@ func collectProxmoxBackupSnapshot(ctx context.Context, host registry.Host, servi
 // collectProxmoxBackupWindow reads the task history inside the window. A task
 // is evidence for one bounded window only, so the read stays incomplete.
 func collectProxmoxBackupWindow(ctx context.Context, host registry.Host, serviceID string, ref config.ProxmoxBackupRef, window registry.Window) (evidence.SourceOutcome, []evidence.Item) {
-	return collectProxmoxBackupTasks(ctx, host, serviceID, ref, window, false)
+	return collectProxmoxBackupTasks(ctx, host, serviceID, ref, window, window.FailedOnly)
 }
 
 // collectProxmoxBackupTasks reads the task history or only its failed tasks.

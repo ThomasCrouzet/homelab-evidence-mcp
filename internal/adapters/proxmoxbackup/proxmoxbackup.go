@@ -373,6 +373,7 @@ func (c *Client) collectTasks(ctx context.Context, serviceID, datastore, node st
 		attrs := map[string]any{
 			"task_type":           taskType,
 			"state":               state,
+			"current":             state == "running",
 			"source_time_known":   true,
 			"source_zone_known":   true,
 			"backup_window_start": start.Format(time.RFC3339),

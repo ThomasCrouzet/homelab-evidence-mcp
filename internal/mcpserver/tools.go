@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/adapters/proxmoxbackup"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/audit"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/config"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/correlation"
@@ -569,7 +571,7 @@ func (a *App) toolFailedCrons(ctx context.Context, _ *mcp.CallToolRequest, in fa
 					fmt.Errorf("service %s has no %s binding", sid, a.toolKindNames(registry.ToolFailedCrons)))
 			}
 			for _, kind := range cronKinds {
-				o, its := kind.Collector.Window(ctx, a, svc.ID, svc.Sources.Binding(string(kind.Name)), registry.Window{Start: winStart, End: winEnd})
+				o, its := kind.Collector.Window(ctx, a, svc.ID, svc.Sources.Binding(string(kind.Name)), registry.Window{Start: winStart, End: winEnd, FailedOnly: true})
 				o.ServiceID = svc.ID
 				sources = append(sources, o)
 				items = append(items, its...)
@@ -618,6 +620,11 @@ func (a *App) toolFailedCrons(ctx context.Context, _ *mcp.CallToolRequest, in fa
 			Truncated:        selectionTruncated || anySourceTruncated(sources),
 			Reason:           coverageReason(configured),
 			Note:             "The checks list API gives only the current down, grace, and paused states. It cannot prove past failures or recoveries. The response does not include ping URLs or API keys.",
+		}
+		if slices.ContainsFunc(sources, func(o evidence.SourceOutcome) bool {
+			return o.Kind == proxmoxbackup.Kind && o.Status != "absent"
+		}) {
+			out.Note += " A Proxmox Backup Server item is a task that failed in the window. The server deletes old tasks, so the list can be incomplete."
 		}
 		out.ByteBudget = a.Cfg.Limits.MaxIncidentBytes
 		// time_basis describes the retained items. Recompute it inside the

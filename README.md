@@ -150,10 +150,11 @@ Proxmox VE, and Proxmox Backup Server snapshots.
 Every evidence result keeps `complete` equal to `source_complete`.
 `delivery_complete` and the omission fields describe local output loss only.
 A byte-budget trim does not change source coverage.
-`failed_crons` selects current `down`, `grace`, and `paused` states.
-Without `service_id`, it reads only Healthchecks bindings declared in the
-service registry. It does not enumerate unbound checks in a source. When a
-configured Healthchecks source has no registered binding, the result reports
+`failed_crons` selects current `down`, `grace`, and `paused` states of
+Healthchecks and the failed tasks of Proxmox Backup Server in the window.
+Without `service_id`, it reads only the bindings declared in the service
+registry. It does not enumerate unbound checks or datastores in a source. When a
+configured source of these two kinds has no registered binding, the result reports
 `outside_registry_scope` and stays incomplete.
 A `check_name` that matches more than one check by name or slug fails with
 `ambiguous_binding`. Use `check_unique_key` or `check_uuid` for one check, or
