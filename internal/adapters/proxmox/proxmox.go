@@ -124,6 +124,7 @@ type taskRow struct {
 	Type      string `json:"type"`
 	Status    string `json:"status"`
 	StartTime *int64 `json:"starttime"`
+	EndTime   *int64 `json:"endtime"`
 }
 
 func (c *Client) now() time.Time {
@@ -660,12 +661,24 @@ func (c *Client) Tasks(ctx context.Context, serviceID string, opts Options, star
 		return result, errors.New("the proxmox task window is invalid")
 	}
 	now := c.now()
-	effectiveStart := start
+	windowStart := start.UTC()
+	end = end.UTC()
+	var cutoff time.Time
 	if opts.TaskRetention > 0 {
-		cutoff := now.Add(-opts.TaskRetention)
-		if effectiveStart.Before(cutoff) {
-			effectiveStart = cutoff
+		cutoff = now.Add(-opts.TaskRetention)
+		if windowStart.Before(cutoff) {
+			windowStart = cutoff
 		}
+	}
+	// The tasks route filters on starttime only, so the window keeps a task
+	// that started before it and ran into it. Ask for the lookback before the
+	// window start, bounded by the retention cutoff.
+	fetchStart := windowStart.Add(-taskLookback)
+	if !cutoff.IsZero() && fetchStart.Before(cutoff) {
+		fetchStart = cutoff
+	}
+	if fetchStart.After(windowStart) {
+		fetchStart = windowStart
 	}
 
 	nodes := append([]string(nil), opts.Nodes...)
@@ -725,7 +738,7 @@ func (c *Client) Tasks(ctx context.Context, serviceID string, opts Options, star
 	readable := 0
 	for _, node := range nodes {
 		query := url.Values{}
-		query.Set("since", strconv.FormatInt(effectiveStart.Unix(), 10))
+		query.Set("since", strconv.FormatInt(fetchStart.Unix(), 10))
 		query.Set("until", strconv.FormatInt(end.Unix(), 10))
 		query.Set("limit", strconv.Itoa(bound+1))
 		query.Set("source", "all")
@@ -778,10 +791,20 @@ func (c *Client) Tasks(ctx context.Context, serviceID string, opts Options, star
 				result.UnknownTime++
 				continue
 			}
-			if observed.Before(effectiveStart) || observed.After(end) {
+			// Keep every task whose run overlaps the window. A task without a
+			// usable end time is running, so it runs past the window.
+			if observed.After(end) {
 				continue
 			}
-			all = append(all, taskItem{row: row, observed: observed, retrievedAt: retrievedAt})
+			if last, closed := taskRunEnd(row, observed); closed && last.Before(windowStart) {
+				continue
+			}
+			all = append(all, taskItem{
+				row:         row,
+				observed:    observed,
+				retrievedAt: retrievedAt,
+				beforeStart: observed.Before(windowStart),
+			})
 		}
 	}
 
@@ -821,6 +844,9 @@ func (c *Client) Tasks(ctx context.Context, serviceID string, opts Options, star
 			"source_zone_known": true,
 			"current":           state == "running",
 		}
+		if entry.beforeStart {
+			attrs["started_before_window"] = true
+		}
 		items = append(items, evidence.Item{
 			ID:                evidence.NewOpaqueID("ev"),
 			ServiceID:         serviceID,
@@ -848,6 +874,26 @@ type taskItem struct {
 	row         taskRow
 	observed    time.Time
 	retrievedAt time.Time
+	// beforeStart marks a task that started before the window start.
+	beforeStart bool
+}
+
+// taskLookback is the span before the window start that the task read asks
+// for. The API filters tasks by their start time, so a task that started
+// before the window and ran into it is invisible without the lookback.
+const taskLookback = 24 * time.Hour
+
+// taskRunEnd gives the end of one task run. An absent or unusable end time is
+// an open end, because the API writes no endtime field for a running task.
+func taskRunEnd(row taskRow, observed time.Time) (time.Time, bool) {
+	if row.EndTime == nil || *row.EndTime <= 0 || *row.EndTime > 253402300799 {
+		return time.Time{}, false
+	}
+	last := time.Unix(*row.EndTime, 0).UTC()
+	if last.Before(observed) {
+		return time.Time{}, false
+	}
+	return last, true
 }
 
 // taskInScope reports a task of the node itself or of an object that the

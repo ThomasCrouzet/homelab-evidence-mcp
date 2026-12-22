@@ -280,7 +280,11 @@ func (c *Client) collectTasks(ctx context.Context, serviceID, datastore, node st
 		result.WindowClamped = true
 	}
 	query := url.Values{}
-	query.Set("since", fmt.Sprint(start.Unix()))
+	// The tasks route filters on starttime only, so the window keeps a task
+	// that started before it and ran into it. Ask for the lookback before the
+	// window start.
+	fetchStart := start.Add(-taskLookback)
+	query.Set("since", fmt.Sprint(fetchStart.Unix()))
 	query.Set("until", fmt.Sprint(end.Unix()))
 	query.Set("limit", fmt.Sprint(bound+1))
 	query.Set("store", datastore)
@@ -302,10 +306,11 @@ func (c *Client) collectTasks(ctx context.Context, serviceID, datastore, node st
 
 	startUnix, endUnix := start.Unix(), end.Unix()
 	type candidate struct {
-		row   taskRow
-		state string
-		at    time.Time
-		order int
+		row    taskRow
+		state  string
+		at     time.Time
+		order  int
+		before bool
 	}
 	candidates := make([]candidate, 0, len(rows))
 	for index, row := range rows {
@@ -317,7 +322,12 @@ func (c *Client) collectTasks(ctx context.Context, serviceID, datastore, node st
 			result.Discarded++
 			continue
 		}
-		if *row.StartTime < startUnix || *row.StartTime > endUnix {
+		if *row.StartTime > endUnix {
+			continue
+		}
+		// Keep every task whose run overlaps the window. A task without an end
+		// time is running, so it runs past the window.
+		if last, closed := taskEnd(row); closed && last < startUnix {
 			continue
 		}
 		if taskTypeOf(row.WorkerType) == "" {
@@ -329,10 +339,11 @@ func (c *Client) collectTasks(ctx context.Context, serviceID, datastore, node st
 			continue
 		}
 		candidates = append(candidates, candidate{
-			row:   row,
-			state: state,
-			at:    time.Unix(*row.StartTime, 0).UTC(),
-			order: index,
+			row:    row,
+			state:  state,
+			at:     time.Unix(*row.StartTime, 0).UTC(),
+			order:  index,
+			before: *row.StartTime < startUnix,
 		})
 	}
 	// Keep the newest records. Equal times keep the response order.
@@ -380,6 +391,9 @@ func (c *Client) collectTasks(ctx context.Context, serviceID, datastore, node st
 			"backup_window_end":   end.Format(time.RFC3339),
 			"history_scope":       "task_window",
 			"window_clamped":      result.WindowClamped,
+		}
+		if cand.before {
+			attrs["started_before_window"] = true
 		}
 		if failedOnly {
 			attrs["last_successful_backup"] = "not_read_for_failed_crons"
@@ -596,3 +610,20 @@ func (c *Client) now() time.Time {
 }
 
 func timePtr(t time.Time) *time.Time { return &t }
+
+// taskLookback is the span before the window start that the task read asks
+// for. The tasks route filters on starttime, so a task that started before the
+// window and ran into it is invisible without the lookback.
+const taskLookback = 24 * time.Hour
+
+// taskEnd gives the end of one task run as an epoch. An absent or unusable end
+// time is an open end, because the server writes no endtime for a running task.
+func taskEnd(row taskRow) (int64, bool) {
+	if row.EndTime == nil || *row.EndTime < 0 || *row.EndTime > maxEpochSeconds {
+		return 0, false
+	}
+	if row.StartTime != nil && *row.EndTime < *row.StartTime {
+		return 0, false
+	}
+	return *row.EndTime, true
+}

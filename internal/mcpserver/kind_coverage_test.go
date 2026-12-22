@@ -6,6 +6,7 @@ import (
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/adapters/gotify"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/adapters/grafana"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/adapters/opensearch"
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/adapters/proxmoxbackup"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/adapters/scrutiny"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/adapters/unifi"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/adapters/uptimekuma"
@@ -41,12 +42,18 @@ func TestAdapterLossReachesTheSourceOutcome(t *testing.T) {
 		"scrutiny truncated": {func(o *evidence.SourceOutcome) { applyScrutinyResult(o, scrutiny.Result{Truncated: true}) }, "truncated"},
 		"grafana clamped":    {func(o *evidence.SourceOutcome) { applyGrafanaResult(o, grafana.Result{WindowClamped: true}) }, "truncated"},
 		"grafana truncated":  {func(o *evidence.SourceOutcome) { applyGrafanaResult(o, grafana.Result{Truncated: true}) }, "truncated"},
-		"grafana discarded":  {func(o *evidence.SourceOutcome) { applyGrafanaResult(o, grafana.Result{Discarded: 1}) }, "partial_invalid_records"},
-		"gotify retention":   {func(o *evidence.SourceOutcome) { applyGotifyResult(o, gotify.Result{RetentionLimited: true}) }, "retention_limited"},
-		"gotify overlap":     {func(o *evidence.SourceOutcome) { applyGotifyResult(o, gotify.Result{Overlap: true}) }, "pagination_overlap"},
-		"gotify cursor":      {func(o *evidence.SourceOutcome) { applyGotifyResult(o, gotify.Result{PaginationUnverified: true}) }, "pagination_unverified"},
-		"gotify date stop":   {func(o *evidence.SourceOutcome) { applyGotifyResult(o, gotify.Result{WalkStoppedByDate: true}) }, "unknown_history_coverage"},
-		"gotify truncated":   {func(o *evidence.SourceOutcome) { applyGotifyResult(o, gotify.Result{Truncated: true}) }, "truncated"},
+		"proxmox_backup clamped": {func(o *evidence.SourceOutcome) {
+			applyProxmoxBackupTaskResult(o, proxmoxbackup.Result{WindowClamped: true, RetentionLimited: true})
+		}, "truncated"},
+		"proxmox_backup page cut": {func(o *evidence.SourceOutcome) {
+			applyProxmoxBackupTaskResult(o, proxmoxbackup.Result{Truncated: true, RetentionLimited: true})
+		}, "truncated"},
+		"grafana discarded": {func(o *evidence.SourceOutcome) { applyGrafanaResult(o, grafana.Result{Discarded: 1}) }, "partial_invalid_records"},
+		"gotify retention":  {func(o *evidence.SourceOutcome) { applyGotifyResult(o, gotify.Result{RetentionLimited: true}) }, "retention_limited"},
+		"gotify overlap":    {func(o *evidence.SourceOutcome) { applyGotifyResult(o, gotify.Result{Overlap: true}) }, "pagination_overlap"},
+		"gotify cursor":     {func(o *evidence.SourceOutcome) { applyGotifyResult(o, gotify.Result{PaginationUnverified: true}) }, "pagination_unverified"},
+		"gotify date stop":  {func(o *evidence.SourceOutcome) { applyGotifyResult(o, gotify.Result{WalkStoppedByDate: true}) }, "unknown_history_coverage"},
+		"gotify truncated":  {func(o *evidence.SourceOutcome) { applyGotifyResult(o, gotify.Result{Truncated: true}) }, "truncated"},
 	} {
 		outcome := evidence.SourceOutcome{Status: "ok", Complete: true, ItemCount: 1}
 		tc.apply(&outcome)
