@@ -106,18 +106,30 @@ func collectProxmoxBackupTasks(ctx context.Context, host registry.Host, serviceI
 	})
 	outcome.ServiceID = serviceID
 	if outcome.Status == "ok" {
-		markDiscarded(&outcome, result.Discarded)
-		markTruncated(&outcome, false, result.Truncated)
-		if result.RetentionLimited {
-			outcome.RetentionLimited = true
-			if outcome.Reason == "" {
-				outcome.Complete = false
-				outcome.Reason = "retention_limited"
-			}
-		}
+		applyProxmoxBackupTaskResult(&outcome, result)
 	}
 	markEmpty(&outcome)
 	return outcome, items
+}
+
+// applyProxmoxBackupTaskResult states the coverage of one task read. A
+// discarded record, a page cut, or a clamped window makes the read incomplete.
+func applyProxmoxBackupTaskResult(outcome *evidence.SourceOutcome, result proxmoxbackup.Result) {
+	if outcome == nil || outcome.Status != "ok" {
+		return
+	}
+	markDiscarded(outcome, result.Discarded)
+	// A clamped window is a cut of the read, also when the window holds no
+	// task: the same rule as the opensearch, the grafana, and the adguard home
+	// kinds.
+	markTruncated(outcome, false, result.Truncated || result.WindowClamped)
+	if result.RetentionLimited {
+		outcome.RetentionLimited = true
+		if outcome.Reason == "" {
+			outcome.Complete = false
+			outcome.Reason = "retention_limited"
+		}
+	}
 }
 
 // collectProxmoxBackupCrons reads the failed tasks of every registered
