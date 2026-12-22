@@ -573,8 +573,9 @@ logbook entries from Home Assistant Core 2026.12.3. It has this behavior:
   time offset in each path and query value.
 - The adapter clamps a window to `max_window` and reports `truncated`. It
   reports `retention_limited` when the window starts before `history_retention`.
-- An empty history or logbook array does not prove that nothing changed, because
-  the server filters records by read permission and retention. The read reports
+- An empty history or logbook array does not prove that nothing changed. The
+  recorder removes old records, and the history route omits an entity that the
+  user cannot read. The read reports
   `unknown_history_coverage` and stays incomplete.
 - A logbook entry reports only its time, its domain and the configured entity.
   It never reports the text, name, message, state or entity id of the entry.

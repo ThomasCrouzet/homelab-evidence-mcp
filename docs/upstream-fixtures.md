@@ -201,9 +201,9 @@ the upstream scope:
   this user can also create a silence. The narrowest scope is a proxy rule that
   permits `GET` on the three routes of the adapter.
 - Home Assistant: create a dedicated non-admin user and a long-lived access
-  token for that user. Home Assistant filters history and logbook reads by the
-  read permission of the user. The adapter reads state, history and logbook
-  only and never calls a service.
+  token for that user. Home Assistant applies the read permission of the user to
+  state and history reads. The logbook route has no such check. The adapter
+  reads state, history and logbook only and never calls a service.
 - Kubernetes: use a ServiceAccount with a Role and RoleBinding in each
   allowlisted namespace. Grant `list` on `pods` and `events` only. Do not grant
   `pods/log`, `pods/exec`, `secrets`, or a cluster-wide list. See the Role and
