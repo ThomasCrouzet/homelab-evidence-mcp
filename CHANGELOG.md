@@ -53,16 +53,18 @@ This file records project changes. Its format uses
 - Add a conformance suite for adapters, an example adapter, and a review checklist
   to `docs/adding-an-adapter.md`. Each row of the compatibility matrix states its
   level, upstream version, and evidence.
-- Add the read-only `prometheus` adapter for allowlisted instant and range queries,
-  rule states, and alerts.
+- Add the read-only `prometheus` adapter for named instant and range queries, and
+  for the state and the alerts of the rules that the binding names. Annotations
+  stay out of the evidence.
 - Add the read-only `alertmanager` adapter for alerts and silences. The API does
   not return a resolved alert, so a missing alert is not proof of a recovery.
-- Add the read-only `metrics` adapter for one Prometheus text or OpenMetrics
-  endpoint. It gives a snapshot only and reports `unsupported_history` for a past
-  window.
+- Add the read-only `metrics` adapter for one Prometheus text 0.0.4 or OpenMetrics
+  1.0 endpoint. It gives a snapshot only and reports `unsupported_history` for a
+  past window.
 - Add the evidence kind `alert_state`. `list_services`, `service_status`, and
   `incident_context` name a new source kind only when the configuration has a
-  source of that kind, so the output of an existing configuration does not change.
+  source of that kind. `evidence_capabilities` and the tool schemas list each kind
+  of the binary.
 - Document why this GET-only server cannot read Pi-hole v6 or TrueNAS 26 and
   later. See `docs/transport-blocked-sources.md`.
 
