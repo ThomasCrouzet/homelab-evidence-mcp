@@ -907,10 +907,10 @@ func TestWindowBoundKeepsItemsAndCountsOmitted(t *testing.T) {
 	if unauthorized != 2 {
 		t.Fatalf("HTTP 401 answers = %d, want 2", unauthorized)
 	}
-	// The refused group is a failed route and stays uncounted. The group that
-	// spends the bound and every group after it stay unread, 8 + 8 + 1.
-	if result.Omitted != 17 {
-		t.Fatalf("omitted = %d, want the 17 entities that the bound left unread", result.Omitted)
+	// The two refused groups got an answer and stay uncounted. The bound leaves
+	// the last two groups unread, 8 + 1.
+	if result.Omitted != 9 {
+		t.Fatalf("omitted = %d, want the nine entities that the bound left unread", result.Omitted)
 	}
 }
 
@@ -924,6 +924,8 @@ func TestWindowWithoutItemsReturnsTheFirstError(t *testing.T) {
 		entities []string
 		binding  Binding
 		maxBody  int64
+		probe    int
+		want     string
 		handler  func(chunk []string) (status int, body string)
 	}
 	cases := []testCase{
@@ -931,6 +933,7 @@ func TestWindowWithoutItemsReturnsTheFirstError(t *testing.T) {
 			name:     "logbook returns HTTP 500 for each entity",
 			entities: []string{"sensor.l1", "sensor.l2"},
 			binding:  Binding{Logbook: true},
+			want:     "logbook route returned HTTP 500",
 			handler: func([]string) (int, string) {
 				return http.StatusInternalServerError, ""
 			},
@@ -939,6 +942,7 @@ func TestWindowWithoutItemsReturnsTheFirstError(t *testing.T) {
 			name:     "history route returns HTTP 401 and the token probe HTTP 200",
 			entities: []string{"sensor.h1", "sensor.h2"},
 			binding:  Binding{History: true, HistoryRetention: 24 * time.Hour, MaxWindow: 24 * time.Hour},
+			want:     "HTTP 401",
 			handler: func([]string) (int, string) {
 				return http.StatusUnauthorized, ""
 			},
@@ -947,6 +951,7 @@ func TestWindowWithoutItemsReturnsTheFirstError(t *testing.T) {
 			name:     "one entity above the byte limit",
 			entities: []string{"sensor.big"},
 			binding:  Binding{History: true, HistoryRetention: 24 * time.Hour, MaxWindow: 24 * time.Hour},
+			want:     "exceeds configured limit",
 			maxBody:  64,
 			handler: func([]string) (int, string) {
 				return http.StatusOK, `[{"entity_id":"sensor.big","state":"` + strings.Repeat("x", 2048) + `"}]`
@@ -956,6 +961,8 @@ func TestWindowWithoutItemsReturnsTheFirstError(t *testing.T) {
 			name:     "split group, first half HTTP 500 and second half empty",
 			entities: []string{"sensor.s1", "sensor.s2"},
 			binding:  Binding{History: true, HistoryRetention: 24 * time.Hour, MaxWindow: 24 * time.Hour},
+			maxBody:  1024,
+			want:     "history route returned HTTP 500",
 			handler: func(chunk []string) (int, string) {
 				if len(chunk) > 1 {
 					return http.StatusOK, `[{"entity_id":"` + chunk[0] + `","state":"` + strings.Repeat("x", 2048) + `"}]`
@@ -966,11 +973,35 @@ func TestWindowWithoutItemsReturnsTheFirstError(t *testing.T) {
 				return http.StatusOK, `[]`
 			},
 		},
+		{
+			name:     "history route returns HTTP 401 and the token probe HTTP 503",
+			entities: []string{"sensor.h1"},
+			binding:  Binding{History: true, HistoryRetention: 24 * time.Hour, MaxWindow: 24 * time.Hour},
+			probe:    http.StatusServiceUnavailable,
+			want:     "api status route returned HTTP 503",
+			handler: func([]string) (int, string) {
+				return http.StatusUnauthorized, ""
+			},
+		},
+		{
+			name:     "logbook route returns HTTP 401 and the token probe HTTP 503",
+			entities: []string{"sensor.l1"},
+			binding:  Binding{Logbook: true},
+			probe:    http.StatusServiceUnavailable,
+			want:     "api status route returned HTTP 503",
+			handler: func([]string) (int, string) {
+				return http.StatusUnauthorized, ""
+			},
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			handler := func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/api/" {
+					if c.probe != 0 {
+						w.WriteHeader(c.probe)
+						return
+					}
 					_, _ = w.Write([]byte(`{"message":"API running."}`))
 					return
 				}
@@ -986,15 +1017,13 @@ func TestWindowWithoutItemsReturnsTheFirstError(t *testing.T) {
 			if c.maxBody > 0 {
 				srv = newBodyLimitedServer(t, c.maxBody, handler)
 			}
+			c.binding.Entities = c.entities
 			result, err := srv.client.Window(context.Background(), "boiler", c.binding, start, testNow, 100)
 			if err == nil {
 				t.Fatalf("a read without an item reported success: items=%d partial=%t", len(result.Items), result.Partial)
 			}
-			if len(result.Items) != 0 {
-				t.Fatalf("a failed read kept %d items", len(result.Items))
-			}
-			if result.Omitted != 0 {
-				t.Fatalf("a failed route counts as a local bound: omitted=%d", result.Omitted)
+			if !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("error=%v, want the first failure %q", err, c.want)
 			}
 		})
 	}
@@ -1113,6 +1142,96 @@ func TestWindowFailureNextToOneGoodItemIsPartial(t *testing.T) {
 		if result.Omitted != 0 {
 			t.Fatalf("omitted=%d, want 0", result.Omitted)
 		}
+	})
+}
+
+// historyRows gives the history rows of one entity with one change.
+func historyRows(entity string) string {
+	anchor := testNow.Add(-5 * time.Minute)
+	baseline := jsonString(anchor.Add(-3 * time.Hour).Format(time.RFC3339Nano))
+	return `[{"entity_id":"` + entity + `","state":"off","attributes":{},"last_changed":` + baseline +
+		`,"last_updated":` + baseline + `},` + reducedRow("on", anchor) + `]`
+}
+
+// The local rate limit ends a read, keeps its items, and counts each entity that
+// it left unread.
+func TestRateLimitCountsUnreadEntities(t *testing.T) {
+	limited := func(t *testing.T, requests int, handler http.HandlerFunc) *testServer {
+		t.Helper()
+		srv := newBodyLimitedServer(t, 4096, handler)
+		if err := srv.client.HTTP.SetSourceLimits("ha", httpx.SourceLimits{MaxRequestsPerMinute: requests}); err != nil {
+			t.Fatal(err)
+		}
+		return srv
+	}
+	check := func(t *testing.T, result Result, err error, items, omitted int) {
+		t.Helper()
+		if err != nil || len(result.Items) != items || !result.Partial || result.Omitted != omitted {
+			t.Fatalf("items=%d partial=%t omitted=%d err=%v, want items=%d partial=true omitted=%d",
+				len(result.Items), result.Partial, result.Omitted, err, items, omitted)
+		}
+	}
+	start := testNow.Add(-time.Hour)
+	history := func(entities []string) Binding {
+		return Binding{Entities: entities, History: true, HistoryRetention: 24 * time.Hour, MaxWindow: 24 * time.Hour}
+	}
+	rows := func(w http.ResponseWriter, chunk []string) {
+		lists := make([]string, 0, len(chunk))
+		for _, entity := range chunk {
+			lists = append(lists, historyRows(entity))
+		}
+		_, _ = w.Write([]byte(`[` + strings.Join(lists, ",") + `]`))
+	}
+
+	t.Run("snapshot", func(t *testing.T) {
+		srv := limited(t, 2, func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(stateBody(strings.TrimPrefix(r.URL.Path, "/api/states/"), "on")))
+		})
+		result, err := srv.client.Snapshot(context.Background(), "boiler", Binding{
+			Entities: []string{"sensor.a", "sensor.b", "sensor.c", "sensor.d"},
+		}, 50)
+		check(t, result, err, 2, 2)
+	})
+
+	t.Run("history groups", func(t *testing.T) {
+		entities := make([]string, 0, 25)
+		for index := 0; index < 25; index++ {
+			entities = append(entities, fmt.Sprintf("sensor.r%02d", index))
+		}
+		srv := limited(t, 2, func(w http.ResponseWriter, r *http.Request) {
+			rows(w, strings.Split(r.URL.Query().Get("filter_entity_id"), ","))
+		})
+		result, err := srv.client.Window(context.Background(), "boiler", history(entities), start, testNow, 100)
+		check(t, result, err, 16, 9)
+	})
+
+	// The limit applies after an earlier failure in the same split, so the first
+	// error of the split is not the rate limit.
+	t.Run("history split after a failure", func(t *testing.T) {
+		srv := limited(t, 4, func(w http.ResponseWriter, r *http.Request) {
+			filter := r.URL.Query().Get("filter_entity_id")
+			switch filter {
+			case "sensor.a,sensor.b":
+				rows(w, []string{"sensor.a", "sensor.b"})
+			case "sensor.c":
+				w.WriteHeader(http.StatusInternalServerError)
+			default:
+				_, _ = w.Write([]byte(strings.Repeat("x", 8192)))
+			}
+		})
+		result, err := srv.client.Window(context.Background(), "boiler",
+			history([]string{"sensor.a", "sensor.b", "sensor.c", "sensor.d"}), start, testNow, 100)
+		check(t, result, err, 2, 1)
+	})
+
+	t.Run("logbook", func(t *testing.T) {
+		srv := limited(t, 2, func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(`[{"when":"` + testNow.Add(-5*time.Minute).Format(time.RFC3339Nano) + `"}]`))
+		})
+		result, err := srv.client.Window(context.Background(), "boiler", Binding{
+			Entities: []string{"sensor.a", "sensor.b", "sensor.c", "sensor.d"}, Logbook: true,
+		}, start, testNow, 100)
+		check(t, result, err, 2, 2)
 	})
 }
 

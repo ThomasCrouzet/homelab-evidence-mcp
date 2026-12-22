@@ -377,11 +377,12 @@ func (c *Client) classifyAuth(ctx context.Context, auth *readAuth) (authOutcome,
 
 // routeAuthFailure handles one HTTP 401 answer of a history or logbook request.
 // A valid token keeps the other results, and only a revoked token fails the
-// read.
+// read. The returned error is the route error, or the probe error when the probe
+// failed, because the route error then says nothing about the token.
 func (c *Client) routeAuthFailure(ctx context.Context, auth *readAuth, routeErr error) (bool, error) {
 	var status *statusError
 	if !errors.As(routeErr, &status) || status.code != http.StatusUnauthorized {
-		return false, nil
+		return false, routeErr
 	}
 	outcome, authErr := c.classifyAuth(ctx, auth)
 	if outcome == authRevoked {
@@ -390,6 +391,9 @@ func (c *Client) routeAuthFailure(ctx context.Context, auth *readAuth, routeErr 
 	if outcome == authDenied && auth.spent() {
 		// The bound is spent: no further request can answer HTTP 401.
 		auth.stop = true
+	}
+	if authErr == nil {
+		authErr = routeErr
 	}
 	// A denied route, a spent bound and a failed probe keep the other results
 	// and stop the reads that can answer HTTP 401.
@@ -820,12 +824,10 @@ func (c *Client) logbookItem(serviceID, entity string, row logbookRow, index int
 	}
 }
 
-// markOmitted records every entity of the groups as unread by a local bound.
-func markOmitted(groups [][]string, omitted map[string]bool) {
-	for _, group := range groups {
-		for _, entity := range group {
-			omitted[entity] = true
-		}
+// markOmitted records each entity as unread by a local bound.
+func markOmitted(entities []string, omitted map[string]bool) {
+	for _, entity := range entities {
+		omitted[entity] = true
 	}
 }
 
@@ -837,9 +839,7 @@ func markOmitted(groups [][]string, omitted map[string]bool) {
 func (c *Client) readHistoryGroup(ctx context.Context, serviceID string, group []string, start, end time.Time, result *Result, auth *readAuth, read map[string]bool, omitted map[string]bool) (bool, error) {
 	if auth.stop {
 		// A local bound stopped the read before this group.
-		for _, entity := range group {
-			omitted[entity] = true
-		}
+		markOmitted(group, omitted)
 		result.Partial = true
 		return false, nil
 	}
@@ -861,28 +861,20 @@ func (c *Client) readHistoryGroup(ctx context.Context, serviceID string, group [
 			}
 			return false, firstErr
 		}
-		fatal, authErr := c.routeAuthFailure(ctx, auth, err)
+		fatal, readErr := c.routeAuthFailure(ctx, auth, err)
 		if fatal {
-			return true, authErr
-		}
-		if auth.stop {
-			// The 401 bound stopped the read before this group.
-			for _, entity := range group {
-				omitted[entity] = true
-			}
+			return true, readErr
 		}
 		result.Partial = true
-		var status *statusError
-		if errors.As(err, &status) && status.code == http.StatusUnauthorized {
-			// A denied route keeps the other results.
-			return false, err
-		}
 		if errors.Is(err, httpx.ErrBodyTooLarge) {
 			// One entity alone is above the byte limit.
 			result.UnknownCoverage = true
-			omitted[group[0]] = true
+			markOmitted(group, omitted)
 		}
-		return false, err
+		if errors.Is(err, httpx.ErrRateLimitExceeded) {
+			markOmitted(group, omitted)
+		}
+		return false, readErr
 	}
 	for _, entity := range group {
 		read[entity] = true
@@ -961,7 +953,9 @@ func (c *Client) Window(ctx context.Context, serviceID string, binding Binding, 
 				}
 				result.Partial = true
 				if errors.Is(err, httpx.ErrRateLimitExceeded) {
-					markOmitted(chunks[index:], omitted)
+					for _, unread := range chunks[index+1:] {
+						markOmitted(unread, omitted)
+					}
 					break
 				}
 			}
@@ -970,22 +964,22 @@ func (c *Client) Window(ctx context.Context, serviceID string, binding Binding, 
 	if binding.Logbook {
 		for index, entity := range binding.Entities {
 			if auth.stop {
-				markOmitted([][]string{binding.Entities[index:]}, omitted)
+				markOmitted(binding.Entities[index:], omitted)
 				result.Partial = true
 				break
 			}
 			body, _, err := c.get(ctx, "logbook", c.logbookPath(entity, start, end))
 			if err != nil {
-				fatal, authErr := c.routeAuthFailure(ctx, auth, err)
+				fatal, readErr := c.routeAuthFailure(ctx, auth, err)
 				if fatal {
-					return Result{}, authErr
+					return Result{}, readErr
 				}
 				result.Partial = true
 				if firstErr == nil {
-					firstErr = err
+					firstErr = readErr
 				}
 				if errors.Is(err, httpx.ErrRateLimitExceeded) {
-					markOmitted([][]string{binding.Entities[index:]}, omitted)
+					markOmitted(binding.Entities[index:], omitted)
 					break
 				}
 				continue
