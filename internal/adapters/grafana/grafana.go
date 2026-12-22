@@ -271,7 +271,7 @@ func (c *Client) decodeRecord(raw json.RawMessage, serviceID string, binding Bin
 			attrs["time_end_invalid"] = true
 		default:
 			effectiveEnd = time.UnixMilli(endMs).UTC()
-			attrs["time_end"] = effectiveEnd.Format(time.RFC3339)
+			attrs["time_end"] = effectiveEnd.Format(time.RFC3339Nano)
 		}
 	}
 	if observed.After(end) || effectiveEnd.Before(start) {
