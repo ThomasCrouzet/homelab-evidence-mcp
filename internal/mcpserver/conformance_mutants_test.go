@@ -296,7 +296,7 @@ func mutantScopeKind(defects ...string) registry.Kind {
 		NewAdapter: func(env registry.AdapterEnv) (any, error) {
 			return &mutantClient{env: env, kind: "mutantscope", defects: defects}, nil
 		},
-		Collector:  registry.Collector{Logs: read, Window: read},
+		Collector: registry.Collector{Logs: read, Window: read},
 	}
 }
 

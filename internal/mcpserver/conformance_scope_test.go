@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"sort"
 	"time"
 
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/config"
@@ -388,15 +387,4 @@ func checkScopeCache(r *conformanceRun) {
 	for _, problem := range scopeCacheProblems(first, second, want) {
 		r.fail("%s", problem)
 	}
-}
-
-// sortedScopeTimes gives the time keys in a fixed order, so a message reads the
-// same on each run.
-func sortedScopeTimes(times map[string]int) []string {
-	keys := make([]string, 0, len(times))
-	for key, count := range times {
-		keys = append(keys, fmt.Sprintf("%s x%d", key, count))
-	}
-	sort.Strings(keys)
-	return keys
 }
