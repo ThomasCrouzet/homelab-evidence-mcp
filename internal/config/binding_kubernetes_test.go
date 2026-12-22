@@ -198,13 +198,13 @@ func TestKubernetesBindingTakesADNSSubdomainWorkloadName(t *testing.T) {
 	if len(long) != 253 {
 		t.Fatalf("the fixture name has %d characters", len(long))
 	}
-	body := `{source: cluster, namespaces: [media], label_selector: 'app=media', workloads: ['Deployment/media.api.internal', 'Deployment/` + long + `']}`
+	body := `{source: cluster, namespaces: [media], label_selector: 'app=media', workloads: ['Deployment/media.api.example', 'Deployment/` + long + `']}`
 	cfg, err := parseKubernetesBinding(body)
 	if err != nil {
 		t.Fatalf("a Deployment name is a DNS subdomain: %v", err)
 	}
 	got := cfg.Services[0].Sources.Binding("kubernetes").(KubernetesRef)
-	if !reflect.DeepEqual(got.Workloads, []string{"Deployment/media.api.internal", "Deployment/" + long}) {
+	if !reflect.DeepEqual(got.Workloads, []string{"Deployment/media.api.example", "Deployment/" + long}) {
 		t.Fatalf("workloads = %#v", got.Workloads)
 	}
 }
