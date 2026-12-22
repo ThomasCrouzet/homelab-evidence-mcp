@@ -965,13 +965,21 @@ follow OpenSearch 3.10.1. The adapter has this behavior:
 - It reads `GET /` first. It refuses a server that does not report
   `version.distribution: opensearch`. Elasticsearch is not supported.
 - It reads `GET /_cluster/health?level=cluster`. Status `green` is `info`,
-  `yellow` is `warning`, and `red` is `error`. Another status is `unknown`.
+  `yellow` is `warning`, and `red` is `error`. Another status is `unknown`. A
+  health request that times out on the server answers HTTP 408. The read is then
+  an error and gives no state.
 - With an index list in the binding, it also sends one
   `GET /{indices}/_search`. The query, the time field, the size, and the
-  `_source` field list come from the binding only.
+  `_source` field list come from the binding only. `fields` must contain the
+  time field and the message field. A dotted field name matches a dotted key and
+  nested objects.
+- The time field must hold an RFC 3339 text with a zone or an epoch in
+  milliseconds. The adapter discards and counts a record with another time.
 - It sends no request body, no scroll request, and no `source` parameter.
-- A failed shard, a search timeout, an early end, or a total that is only a lower
-  bound makes the read incomplete.
+- A failed shard, a search without a shard, a search timeout, an early end, or a
+  total that is only a lower bound makes the read incomplete. After an early end
+  (`terminate_after`), the records are possibly not the newest ones. The read
+  then reports `truncated: true`.
 - It is not part of `search_logs`. That tool reads one log source kind for each
   service.
 - Use a credential with the `cluster_monitor` privilege, and with read access to

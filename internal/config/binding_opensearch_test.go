@@ -113,6 +113,7 @@ func TestOpensearchBindingRejects(t *testing.T) {
 		{"empty query", strings.Replace(full, "query: \"level:ERROR\"", "query: \"  \"", 1), "opensearch.query"},
 		{"control query", strings.Replace(full, "query: \"level:ERROR\"", "query: \"level:ERROR\\nGET /_cat\"", 1), "opensearch.query"},
 		{"missing time field", strings.Replace(full, "        time_field: \"@timestamp\"\n", "", 1), "opensearch.time_field"},
+		{"time field not in fields", strings.Replace(full, "fields: [\"@timestamp\", ", "fields: [", 1), "opensearch.time_field"},
 		{"bad time field", strings.Replace(full, "time_field: \"@timestamp\"", "time_field: \"bad field\"", 1), "opensearch.time_field"},
 		{"missing message field", strings.Replace(full, "        message_field: message\n", "", 1), "opensearch.message_field"},
 		{"message field not in fields", strings.Replace(full, "message_field: message", "message_field: msg", 1), "opensearch.message_field"},

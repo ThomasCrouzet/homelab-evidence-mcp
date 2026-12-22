@@ -226,7 +226,7 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string) (Result, error)
 	}
 	query := url.Values{}
 	query.Set("level", "cluster")
-	query.Set("timeout", defaultTimeout.String())
+	query.Set("timeout", strconv.FormatInt(defaultTimeout.Milliseconds(), 10)+"ms")
 	body, collectedAt, retrievedAt, err := c.get(ctx, HealthPath+"?"+query.Encode())
 	if err != nil {
 		return result, err
@@ -360,7 +360,8 @@ func (c *Client) Window(ctx context.Context, opts Options) (Result, error) {
 	if err := c.checkProduct(ctx); err != nil {
 		return result, err
 	}
-	start, end := opts.Start.UTC(), opts.End.UTC()
+	// The query sends milliseconds, so the local check uses the same bounds.
+	start, end := opts.Start.UTC().Truncate(time.Millisecond), opts.End.UTC().Truncate(time.Millisecond)
 	maxWindow := binding.MaxWindow
 	if maxWindow <= 0 {
 		maxWindow = 24 * time.Hour
@@ -404,7 +405,8 @@ func (c *Client) Window(ctx context.Context, opts Options) (Result, error) {
 	query.Set("q", "("+strings.TrimSpace(binding.Query)+") AND "+timeRange)
 	query.Set("size", strconv.Itoa(limit+1))
 	query.Set("sort", binding.TimeField+":desc")
-	query.Set("timeout", timeout.String())
+	// OpenSearch refuses a fractional time value such as 1.5s.
+	query.Set("timeout", strconv.FormatInt(timeout.Milliseconds(), 10)+"ms")
 	query.Set("terminate_after", strconv.Itoa(terminate))
 	query.Set("track_total_hits", trackTotalHitsLimit)
 	query.Set("_source", strings.Join(binding.Fields, ","))
@@ -428,7 +430,8 @@ func (c *Client) Window(ctx context.Context, opts Options) (Result, error) {
 	}
 	if decoded.Shards.Failed == nil || decoded.Shards.Total == nil || decoded.Shards.Successful == nil || decoded.Shards.Skipped == nil {
 		result.Partial = true
-	} else if *decoded.Shards.Failed > 0 {
+	} else if *decoded.Shards.Failed > 0 || *decoded.Shards.Total == 0 {
+		// An index pattern without a match searches no shard and gives no error.
 		result.Partial = true
 	}
 	if decoded.Hits.Total == nil || decoded.Hits.Total.Value == nil || decoded.Hits.Total.Relation == nil {
@@ -472,16 +475,19 @@ func (c *Client) Window(ctx context.Context, opts Options) (Result, error) {
 			result.Discarded++
 			continue
 		}
-		at, ok := sourceTime(hit.Source[binding.TimeField])
+		at, ok := sourceTime(sourceValue(hit.Source, binding.TimeField))
 		if !ok {
 			result.Discarded++
 			continue
 		}
 		if at.Before(start) || at.After(end) {
+			// The server applies the same window, so this time is misread. An
+			// epoch in seconds is one example.
+			result.Partial = true
 			continue
 		}
-		messageRaw, ok := hit.Source[binding.MessageField]
-		if !ok {
+		messageRaw := sourceValue(hit.Source, binding.MessageField)
+		if messageRaw == nil {
 			result.Discarded++
 			continue
 		}
@@ -507,8 +513,8 @@ func (c *Client) Window(ctx context.Context, opts Options) (Result, error) {
 			if field == binding.MessageField {
 				continue
 			}
-			rawValue, ok := hit.Source[field]
-			if !ok || string(rawValue) == "null" {
+			rawValue := sourceValue(hit.Source, field)
+			if rawValue == nil || string(rawValue) == "null" {
 				continue
 			}
 			value, cut := c.attribute(rawValue)
@@ -566,6 +572,30 @@ func (c *Client) Window(ctx context.Context, opts Options) (Result, error) {
 		result.Partial = true
 	}
 	return result, nil
+}
+
+// sourceValue reads one field path of a _source object. The _source filter takes
+// a dotted path, and the object keeps the form that the client indexed: one
+// dotted key, nested objects, or a mix. The longest literal key has priority. An
+// absent path gives nil.
+func sourceValue(source map[string]json.RawMessage, path string) json.RawMessage {
+	if raw, ok := source[path]; ok {
+		return raw
+	}
+	for cut := strings.LastIndexByte(path, '.'); cut > 0; cut = strings.LastIndexByte(path[:cut], '.') {
+		raw, ok := source[path[:cut]]
+		if !ok {
+			continue
+		}
+		var nested map[string]json.RawMessage
+		if json.Unmarshal(raw, &nested) != nil {
+			continue
+		}
+		if value := sourceValue(nested, path[cut+1:]); value != nil {
+			return value
+		}
+	}
+	return nil
 }
 
 // attribute turns one allowlisted source value into bounded text.

@@ -197,6 +197,9 @@ func validateOpensearchBinding(file any, path string, sources map[string]Source)
 		seenField[field] = true
 		fields = append(fields, field)
 	}
+	if timeField != "" && opensearchFieldRe.MatchString(timeField) && !seenField[timeField] {
+		errs = append(errs, ValidationError{path + ".time_field", "must name one allowlisted field"})
+	}
 	if messageField != "" && opensearchFieldRe.MatchString(messageField) && !seenField[messageField] {
 		errs = append(errs, ValidationError{path + ".message_field", "must name one allowlisted field"})
 	}

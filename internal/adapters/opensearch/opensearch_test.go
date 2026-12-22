@@ -3,6 +3,7 @@ package opensearch
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -242,7 +243,7 @@ func TestSearchFixedRequestAndEnvelope(t *testing.T) {
 		t.Fatalf("q %q", q)
 	}
 	for key, want := range map[string]string{
-		"size": "101", "sort": "@timestamp:desc", "timeout": "1s", "terminate_after": "500",
+		"size": "101", "sort": "@timestamp:desc", "timeout": "1000ms", "terminate_after": "500",
 		"track_total_hits": "10000", "_source": "@timestamp,message,level,service",
 	} {
 		if got := searchQuery.Get(key); got != want {
@@ -373,4 +374,83 @@ func evidenceTexts(items []evidence.Item) []string {
 		out = append(out, string(raw))
 	}
 	return out
+}
+
+func searchFixture(source string, total int) string {
+	return fmt.Sprintf(`{"timed_out":false,"_shards":{"total":%d,"successful":%d,"skipped":0,"failed":0},"hits":{"total":{"value":1,"relation":"eq"},"hits":[%s]}}`, total, total, source)
+}
+
+// OpenSearch refuses a fractional time value (TimeValue.java 431).
+func TestSearchTimeoutIsWholeMilliseconds(t *testing.T) {
+	server := &testServer{bodies: map[string]string{"/app-logs/_search": searchFixture("", 1)}}
+	end := time.Date(2026, 12, 21, 11, 0, 0, 0, time.UTC)
+	binding := Binding{Indices: []string{"app-logs"}, Query: "a", TimeField: "t", MessageField: "m", Fields: []string{"t", "m"}, Timeout: 1500 * time.Millisecond}
+	if _, err := newTestClient(t, server).Window(context.Background(), Options{Binding: binding, Start: end.Add(-time.Hour), End: end}); err != nil {
+		t.Fatal(err)
+	}
+	if got := server.queries[len(server.queries)-1].Get("timeout"); got != "1500ms" {
+		t.Fatalf("timeout %q, want 1500ms", got)
+	}
+}
+
+// The _source filter takes a dotted path and returns the object as the client
+// indexed it: one dotted key or nested objects.
+func TestSearchReadsDottedFieldsInBothForms(t *testing.T) {
+	end := time.Date(2026, 12, 21, 11, 0, 0, 0, time.UTC)
+	for name, source := range map[string]string{
+		"nested":  `{"event":{"created":"2026-12-21T10:05:00.000Z"},"log":{"text":{"raw":"disk failed"}},"service":{"name":"api"}}`,
+		"literal": `{"event.created":"2026-12-21T10:05:00.000Z","log.text.raw":"disk failed","service.name":"api"}`,
+		"mixed":   `{"event":{"created":"2026-12-21T10:05:00.000Z"},"log.text":{"raw":"disk failed"},"service":{"name":"api"}}`,
+	} {
+		server := &testServer{bodies: map[string]string{"/app-logs/_search": searchFixture(`{"_source":`+source+`}`, 1)}}
+		binding := Binding{Indices: []string{"app-logs"}, Query: "a", TimeField: "event.created", MessageField: "log.text.raw",
+			Fields: []string{"event.created", "log.text.raw", "service.name"}}
+		result, err := newTestClient(t, server).Window(context.Background(), Options{Binding: binding, Start: end.Add(-time.Hour), End: end})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Items) != 1 || result.Discarded != 0 || result.Items[0].Attributes["line"] != "disk failed" ||
+			result.Items[0].Attributes["field_service.name"] != "api" {
+			t.Errorf("%s: result %+v", name, result)
+		}
+	}
+}
+
+// An index pattern that matches no index gives HTTP 200, no shard, and no hit.
+func TestSearchWithoutAShardIsNotComplete(t *testing.T) {
+	server := &testServer{bodies: map[string]string{"/app-*/_search": searchFixture("", 0)}}
+	end := time.Date(2026, 12, 21, 11, 0, 0, 0, time.UTC)
+	binding := Binding{Indices: []string{"app-*"}, Query: "a", TimeField: "t", MessageField: "m", Fields: []string{"t", "m"}}
+	result, err := newTestClient(t, server).Window(context.Background(), Options{Binding: binding, Start: end.Add(-time.Hour), End: end})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Partial {
+		t.Fatalf("a search without a shard looks complete: %+v", result)
+	}
+}
+
+// The server applies the window. A record outside the window then has a time
+// that the adapter reads wrongly, for example an epoch in seconds.
+func TestSearchRecordWithAMisreadTimeLeavesATrace(t *testing.T) {
+	server := &testServer{bodies: map[string]string{"/app-logs/_search": searchFixture(`{"_source":{"t":1797847500,"m":"disk failed"}}`, 1)}}
+	end := time.Date(2026, 12, 21, 11, 0, 0, 0, time.UTC)
+	binding := Binding{Indices: []string{"app-logs"}, Query: "a", TimeField: "t", MessageField: "m", Fields: []string{"t", "m"}}
+	result, err := newTestClient(t, server).Window(context.Background(), Options{Binding: binding, Start: end.Add(-time.Hour), End: end})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 0 || !result.Partial {
+		t.Fatalf("the dropped record leaves no trace: %+v", result)
+	}
+}
+
+// The server answers HTTP 408 when the health request times out
+// (ClusterHealthResponse.java 467).
+func TestHealthRequestTimeoutGivesNoState(t *testing.T) {
+	server := &testServer{status: map[string]int{HealthPath: http.StatusRequestTimeout}}
+	result, err := newTestClient(t, server).Snapshot(context.Background(), "logs")
+	if err == nil || len(result.Items) != 0 || strings.Contains(err.Error(), "upstream-secret-body") {
+		t.Fatalf("result %+v, error %v", result, err)
+	}
 }
