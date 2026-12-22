@@ -1,7 +1,8 @@
 # Stack template: containers.
 # A local configuration for a container host with Gatus, Docker, and Loki.
-# Set the environment variables and replace each base_url value, then run
-# --validate. The file needs owner-only access on Unix.
+# Set the environment variables. Replace each base_url value, and the example
+# names under services, with the values of your stack. Then run --validate.
+# The file needs owner-only access on Unix.
 # The default redaction engine is active. Every resolved credential becomes an
 # exact redaction rule. Built-in redaction applies to source-derived text.
 # Optional sections such as audit, retry, and custom redact rules are not set.
@@ -41,9 +42,10 @@ sources:
   loki:
     kind: loki
     base_url: https://loki.example.invalid
-    # Use a dedicated read-only subject with access to the bound log streams
-    # only. The upstream gives a bearer token the full permissions of its
-    # subject. The adapter sends GET /loki/api/v1/query_range only.
+    # Loki has no user accounts: a proxy or a gateway in front of it checks the
+    # token. Use a token with query permission only, and remove the auth block
+    # if no proxy asks for one. The adapter sends GET /loki/api/v1/query_range
+    # only.
     auth:
       scheme: bearer
       token_env: LOKI_TOKEN

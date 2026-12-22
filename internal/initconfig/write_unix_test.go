@@ -34,6 +34,27 @@ func TestWriteRefusesFIFO(t *testing.T) {
 	}
 }
 
+// The umask can also remove the owner bits. The server could not read the file.
+func TestWriteUsesMode0600WithRestrictiveUmask(t *testing.T) {
+	template, ok := initconfig.Lookup("containers")
+	if !ok {
+		t.Fatal("containers template is absent")
+	}
+	for _, force := range []bool{false, true} {
+		path := filepath.Join(t.TempDir(), "config.yaml")
+		old := syscall.Umask(0o777)
+		err := initconfig.Write(template, path, force)
+		syscall.Umask(old)
+		if err != nil {
+			t.Fatalf("force=%v error=%v", force, err)
+		}
+		info, err := os.Lstat(path)
+		if err != nil || info.Mode().Perm() != 0o600 {
+			t.Errorf("force=%v mode=%v err=%v", force, info.Mode(), err)
+		}
+	}
+}
+
 func TestWriteUsesMode0600WithPermissiveUmask(t *testing.T) {
 	template, ok := initconfig.Lookup("containers")
 	if !ok {

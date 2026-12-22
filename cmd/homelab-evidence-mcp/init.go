@@ -91,7 +91,12 @@ func writeInitNextSteps(stdout io.Writer, template initconfig.Template, output s
 	for _, entry := range initconfig.BaseURLs(template) {
 		_, _ = fmt.Fprintf(stdout, "       source %s: %s\n", entry.Source, entry.URL)
 	}
-	_, _ = fmt.Fprintf(stdout, "  3. Validate: homelab-evidence-mcp --config %s --validate\n", output)
+	_, _ = fmt.Fprintln(stdout, "  3. Change the example names under services, and each username and token_id, to the names in your sources.")
+	argument := output
+	if strings.ContainsAny(output, " \t") {
+		argument = `"` + output + `"`
+	}
+	_, _ = fmt.Fprintf(stdout, "  4. Validate: homelab-evidence-mcp --config %s --validate\n", argument)
 	if runtime.GOOS == "windows" {
 		_, _ = fmt.Fprintln(stdout, "On Windows, the file takes the access control list of its directory. The initializer does not restrict it.")
 	} else {

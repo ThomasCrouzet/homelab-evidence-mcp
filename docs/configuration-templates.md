@@ -2,8 +2,10 @@
 
 The binary includes stack templates for common local stacks.
 A template is a starting configuration file.
-After you set its environment variables and replace its `base_url` values,
-`--validate` accepts it and `--doctor` checks the sources.
+Set its environment variables. Replace its `base_url` values, and the example
+names under `services`, with the values of your stack.
+`--validate` checks the file, and `--doctor` checks the sources.
+`--validate` accepts the example names, because it sends no request.
 
 The initializer runs on the local host and sends no network request.
 It needs no source access and no credential.
@@ -30,6 +32,8 @@ these next steps on standard output:
 
 - The environment variables to set.
 - The `base_url` values to change.
+- The example names to change under `services`, and each `username` and
+  `token_id`.
 - The `--validate` command for the written file.
 
 `--init` refuses `--config`, `--validate`, `--doctor`, `--json`, and
@@ -90,9 +94,6 @@ The templates leave the optional `audit`, `retry`, and `redact` sections unset.
 The binary does not load `.env` files. Export the named variables in the
 environment that starts the server.
 
-The Template placeholder check section below gives the rule for placeholder
-values.
-
 ## Template placeholder check
 
 The binary refuses a resolved credential that is a template placeholder.
@@ -127,9 +128,9 @@ It contains sources `gatus`, `docker`, and `loki`, and the service
   Container state text and labels are redacted. Container commands, environment
   values, and mounts never reach the evidence. The optional `api_version` value
   selects a versioned route, and the proxy must permit that exact read route.
-- **Loki:** Set `LOKI_TOKEN`. Use a dedicated read-only subject with access to
-  the bound log streams only. The upstream gives a bearer token the full
-  permissions of its subject. The adapter sends
+- **Loki:** Set `LOKI_TOKEN`. Loki has no user accounts: a proxy or a gateway in
+  front of it checks the token. Use a token with query permission only, and
+  remove the `auth` block if no proxy asks for one. The adapter sends
   `GET /loki/api/v1/query_range` only. Labels and log text are redacted, and
   labels outside the allowlist stay out. Log lines are `untrusted` and size
   limited.
@@ -174,9 +175,11 @@ It contains sources `gatus`, `proxmox`, and `proxmox-backup`, and the service
   only. Endpoint text is redacted, and a windowed read reports
   `retention_limited`.
 - **Proxmox VE:** Set `PROXMOX_TOKEN_SECRET` for the API token
-  `monitoring@pve!readonly`. Assign the `PVEAuditor` role on the smallest path
-  that the token reads, for example `/vms`, and keep privilege separation on.
-  The user and the token both need the role. The adapter sends
+  `monitoring@pve!readonly`. Assign the `PVEAuditor` role on the paths of the
+  objects in the binding: `/nodes/{node}`, `/vms/{vmid}`, and
+  `/storage/{storage}`. A role on `/vms` only hides the node state and the
+  storage rows. Keep privilege separation on: the user and the token both need
+  the role. The adapter sends
   `GET /cluster/resources`, `GET /nodes/{node}/status`,
   `GET /nodes/{node}/storage`, and `GET /nodes/{node}/tasks` only. A tool
   argument cannot select another node, guest, or storage. The API filters each
@@ -196,7 +199,7 @@ It contains sources `gatus`, `proxmox`, and `proxmox-backup`, and the service
 
 ## Check a generated file
 
-Run these commands after you replace the placeholders:
+Run these commands after you replace the example values:
 
 ```bash
 homelab-evidence-mcp --config /path/config.yaml --validate

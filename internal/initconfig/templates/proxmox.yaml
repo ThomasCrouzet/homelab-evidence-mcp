@@ -1,7 +1,8 @@
 # Stack template: proxmox.
 # A local configuration for Proxmox VE and Proxmox Backup Server with Gatus.
-# Set the environment variables and replace each base_url value, then run
-# --validate. The file needs owner-only access on Unix.
+# Set the environment variables. Replace each base_url value, and the example
+# names under services, with the values of your stack. Then run --validate.
+# The file needs owner-only access on Unix.
 # The default redaction engine is active. Every resolved credential becomes an
 # exact redaction rule. Built-in redaction applies to source-derived text.
 # Optional sections such as audit, retry, and custom redact rules are not set.
@@ -29,12 +30,13 @@ sources:
 
   proxmox:
     kind: proxmox
-    base_url: https://proxmox.example.invalid/api2/json
-    # Assign the PVEAuditor role on the smallest path the token reads, for
-    # example /vms, and keep privilege separation on. The user and the token
-    # both need the role. The adapter sends GET /cluster/resources,
-    # /nodes/{node}/status, /nodes/{node}/storage, and /nodes/{node}/tasks
-    # only. A tool argument cannot select another node, guest, or storage.
+    base_url: https://proxmox.example.invalid:8006/api2/json
+    # Assign the PVEAuditor role on the paths of the objects under services:
+    # /nodes/{node}, /vms/{vmid}, and /storage/{storage}. A role on /vms only
+    # hides the node state and the storage rows. Keep privilege separation on:
+    # the user and the token both need the role. The adapter sends GET
+    # /cluster/resources, /nodes/{node}/status, /nodes/{node}/storage, and
+    # /nodes/{node}/tasks only. A tool argument cannot select another node, guest, or storage.
     auth:
       scheme: pve_api_token
       token_id: monitoring@pve!readonly
@@ -46,7 +48,7 @@ sources:
 
   proxmox-backup:
     kind: proxmox_backup
-    base_url: https://proxmox-backup.example.invalid/api2/json
+    base_url: https://proxmox-backup.example.invalid:8007/api2/json
     # Assign DatastoreAudit on the configured datastore and Sys.Audit on
     # /system/tasks for task history of other users. A token cannot have more
     # permissions than its user. The adapter sends GET /status/datastore-usage,

@@ -400,3 +400,42 @@ func TestWriteMissingParentIsAnError(t *testing.T) {
 		t.Fatalf("parent directory was created: %v", statErr)
 	}
 }
+
+// The adapter reads nodes, storages, tasks, and guests. A role on /vms only
+// gives no node state and no storage row.
+func TestProxmoxTemplateNamesEachACLPath(t *testing.T) {
+	template, ok := initconfig.Lookup("proxmox")
+	if !ok {
+		t.Fatal("proxmox template is absent")
+	}
+	document, err := os.ReadFile(filepath.Join("..", "..", "docs", "configuration-templates.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/nodes/{node}", "/vms/{vmid}", "/storage/{storage}"} {
+		if !strings.Contains(template.Content, path) {
+			t.Errorf("the template does not name the ACL path %s", path)
+		}
+		if !strings.Contains(string(document), "`"+path+"`") {
+			t.Errorf("the document does not name the ACL path %s", path)
+		}
+	}
+}
+
+func TestEachTemplateRefusesAnUnknownKey(t *testing.T) {
+	for _, template := range initconfig.Templates() {
+		for _, block := range []string{"limits:\n", "    kind: gatus\n"} {
+			indent := block[:len(block)-len(strings.TrimLeft(block, " "))]
+			if indent == "" {
+				indent = "  "
+			}
+			raw := strings.Replace(template.Content, block, block+indent+"unexpected_key: true\n", 1)
+			if raw == template.Content {
+				t.Fatalf("%s: no block %q", template.Name, block)
+			}
+			if _, err := config.Parse([]byte(raw)); err == nil || !strings.Contains(err.Error(), "unknown key") {
+				t.Errorf("%s: block %q: error=%v", template.Name, block, err)
+			}
+		}
+	}
+}

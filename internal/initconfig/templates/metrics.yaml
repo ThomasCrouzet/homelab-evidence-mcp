@@ -1,7 +1,8 @@
 # Stack template: metrics.
 # A local configuration for metrics with Gatus, Prometheus, and Alertmanager.
-# Set the environment variables and replace each base_url value, then run
-# --validate. The file needs owner-only access on Unix.
+# Set the environment variables. Replace each base_url value, and the example
+# names under services, with the values of your stack. Then run --validate.
+# The file needs owner-only access on Unix.
 # The default redaction engine is active. Every resolved credential becomes an
 # exact redaction rule. Built-in redaction applies to source-derived text.
 # Optional sections such as audit, retry, and custom redact rules are not set.

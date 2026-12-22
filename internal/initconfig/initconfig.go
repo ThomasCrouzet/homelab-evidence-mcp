@@ -14,6 +14,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// fileMode is the mode at creation. The umask can only remove bits from it, so
+// the later Chmod restores the owner bits and never opens a wider file.
+const fileMode os.FileMode = 0o600
+
 //go:embed templates/*.yaml
 var templateFS embed.FS
 
@@ -199,7 +203,7 @@ func classifyExisting(info os.FileInfo) error {
 
 // writeExclusive creates a new file and never replaces an existing path.
 func writeExclusive(t Template, path string) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
 	if err != nil {
 		if errors.Is(err, os.ErrExist) {
 			if info, lstatErr := os.Lstat(path); lstatErr == nil {
@@ -218,6 +222,9 @@ func writeExclusive(t Template, path string) error {
 			_ = os.Remove(path)
 		}
 	}()
+	if err := f.Chmod(fileMode); err != nil {
+		return fmt.Errorf("set output file mode: %s", pathErrorText(err))
+	}
 	if _, err := f.WriteString(t.Content); err != nil {
 		return fmt.Errorf("write output file: %s", pathErrorText(err))
 	}
@@ -247,6 +254,9 @@ func writeReplace(t Template, path string) error {
 			_ = os.Remove(temp)
 		}
 	}()
+	if err := f.Chmod(fileMode); err != nil {
+		return fmt.Errorf("set temporary output file mode: %s", pathErrorText(err))
+	}
 	if _, err := f.WriteString(t.Content); err != nil {
 		return fmt.Errorf("write temporary output file: %s", pathErrorText(err))
 	}

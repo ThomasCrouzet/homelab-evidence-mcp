@@ -74,6 +74,9 @@ func TestRun_InitWritesTemplateAndNextSteps(t *testing.T) {
 			if !strings.Contains(stdout, path) {
 				t.Errorf("next steps do not name the written file: %s", stdout)
 			}
+			if !strings.Contains(stdout, "under services") {
+				t.Errorf("next steps do not tell the user to change the service bindings: %s", stdout)
+			}
 		})
 	}
 }
@@ -218,4 +221,15 @@ func TestRun_InitOutputFaults(t *testing.T) {
 			t.Fatalf("symlink target changed: %q %v", content, err)
 		}
 	})
+}
+
+func TestRun_InitQuotesAPathWithASpace(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "my config.yaml")
+	var out, errb bytes.Buffer
+	if code := run([]string{"--init", "containers", "--output", path}, strings.NewReader(""), &out, &errb); code != 0 {
+		t.Fatalf("code=%d err=%s", code, errb.String())
+	}
+	if !strings.Contains(out.String(), `--config "`+path+`" --validate`) {
+		t.Errorf("the --validate command does not quote the path: %s", out.String())
+	}
 }

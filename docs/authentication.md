@@ -81,10 +81,12 @@ The Proxmox VE documentation gives the header value as
 an equals sign, not a space.
 
 `token_id` is a literal value and has the form `user@realm!tokenname`. The
-`PVEAuditor` role gives read-only access. Assign it on the smallest path that
-the token must read, for example `/vms`. Keep privilege separation on, which is
-the default. The effective permissions are then the intersection of the user
-and token permissions, so the user and the token both need the role. See
+`PVEAuditor` role gives read-only access. Assign it only on the paths that the
+token must read: `/nodes/{node}` for the node state and the tasks, `/vms/{vmid}`
+for a guest, and `/storage/{storage}` for a storage. Keep privilege separation
+on, which is the default. The effective permissions are then the intersection of
+the user and token permissions, so the user and the token both need the role.
+See
 [User Management](https://pve.proxmox.com/wiki/User_Management).
 
 ### pbs_api_token
