@@ -236,9 +236,9 @@ release that the live check used.
   Gap: no live check. The `/apis` annotation path and the `/api/health` body at
   v13.4.0 are unverified. An empty array can also mean a denied dashboard scope,
   because Grafana filters annotations by dashboard permission; an empty array is
-  reported as `empty_result` with `complete: false`. Alert annotations report the history of a
-  state change, never the current alert state. Only `incident_context` is
-  served. The adapter calls no write route.
+  reported as `empty_result` with `complete: false`. Alert annotations report
+  the history of a state change, never the current alert state. Only
+  `incident_context` is served. The adapter calls no write route.
 - **Gotify**:
   Compatibility: unverified
   Upstream version: gotify/server v3.2.0 (message history)
