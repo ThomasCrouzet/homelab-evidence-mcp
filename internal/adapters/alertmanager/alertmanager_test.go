@@ -74,7 +74,7 @@ const silencesBody = `[
     "createdBy": "am_operator_login",
     "comment": "nightly maintenance window",
     "startsAt": "2026-12-22T10:00:00Z",
-    "endsAt": "2026-12-22T14:00:00Z",
+    "endsAt": "2026-12-22T14:00:00.434Z",
     "matchers": [
       {"name": "alertname", "value": "DiskFull", "isRegex": false, "isEqual": true},
       {"name": "instance", "value": "nas.example.internal", "isRegex": false, "isEqual": true}
@@ -151,6 +151,9 @@ func TestSnapshotKeepsAlertStateAndDropsFreeText(t *testing.T) {
 		if strings.Contains(string(raw), dropped) {
 			t.Fatalf("evidence shows %q, which the allowlist removes: %s", dropped, raw)
 		}
+	}
+	if !strings.Contains(string(raw), `"ends_at":"2026-12-22T14:00:00.434Z"`) {
+		t.Fatalf("the silence end must keep the source precision: %s", raw)
 	}
 	if !strings.Contains(string(raw), "ServiceDown") {
 		t.Fatalf("the alertname must stay: %s", raw)
