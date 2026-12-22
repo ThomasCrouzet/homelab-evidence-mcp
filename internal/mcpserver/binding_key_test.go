@@ -12,10 +12,11 @@ func TestBindingKeyComparesValues(t *testing.T) {
 	binding := func(threshold float64) config.Binding {
 		return config.PrometheusRef{Source: "prom", Queries: []config.PrometheusQuery{{Name: "up", Expression: "up", WarningBelow: &threshold}}}
 	}
-	if bindingKey(binding(1)) != bindingKey(binding(1)) {
+	first, second := bindingKey(binding(1)), bindingKey(binding(1))
+	if first != second {
 		t.Error("two equal bindings have different keys")
 	}
-	if bindingKey(binding(1)) == bindingKey(binding(2)) {
+	if first == bindingKey(binding(2)) {
 		t.Error("two thresholds have the same key")
 	}
 }
