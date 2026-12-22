@@ -997,7 +997,8 @@ It is unverified against a live instance. Field names follow Uptime Kuma
   read reports `complete: false` with `unmatched_binding`. A named monitor with
   an empty heartbeat list gives an item with `state: no_heartbeat`, severity
   `unknown`, and reports `empty_result` with complete coverage. A missing
-  heartbeat never reports `down`.
+  heartbeat never reports `down`. A name that two monitors have gives an item
+  with `state: ambiguous` and a partial read. Configure the monitor id then.
 - The public status page is the default read mode and needs no credential. A
   deployment may put the page behind a reverse proxy with HTTP basic
   authentication or a static header. Configure the matching `basic` or
@@ -1006,15 +1007,16 @@ It is unverified against a live instance. Field names follow Uptime Kuma
 - Status numbers map from the tag: `0` is `down` with severity `error`, `1` is
   `up` with severity `info`, `2` is `pending` with severity `warning`, and `3`
   is `maintenance` with severity `info`. Another number is `unknown`. The
-  adapter keeps `source_status` and `ping_ms` when the ping is an integer. It
+  adapter keeps `source_status`, and `ping_ms` when the ping is a number. It
   drops every URL, monitor name that the binding does not name, group, tag, and
   incident field. The public `msg` field is always empty at the tag and never
   enters an item. The `source_id` is a keyed opaque identifier of the upstream
   monitor id.
 - The public heartbeat `time` is naive UTC text with the format
-  `YYYY-MM-DD HH:mm:ss.SSS`. The adapter parses it in UTC and reports
-  `source_time_known: true` and `source_zone_known: true`. A record with an
-  invalid status, time, or ping type is discarded and counted. A snapshot
+  `YYYY-MM-DD HH:mm:ss.SSS`. A MariaDB database gives no milliseconds. The
+  adapter parses both in UTC and reports `source_time_known: true` and
+  `source_zone_known: true`. A record with an invalid status or time is
+  discarded and counted. An invalid ping does not discard its record. A snapshot
   selects the latest valid heartbeat. A window reports the heartbeats inside
   it, marks `attributes.change` on a state change, and sets the window bounds.
 - The server keeps at most 100 heartbeats for each monitor in the heartbeat

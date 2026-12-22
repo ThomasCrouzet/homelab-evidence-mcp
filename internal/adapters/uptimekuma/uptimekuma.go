@@ -42,8 +42,10 @@ const (
 	defaultMaxItems = 200
 	summaryMax      = 256
 	labelMax        = 128
-	// beatTimeLayout is the dayjs UTC format of redbean-node isoDateTimeMillis.
-	beatTimeLayout = "2006-01-02 15:04:05.000"
+	// beatTimeLayout accepts both stored formats. SQLite keeps the dayjs text
+	// with milliseconds. A MariaDB DATETIME column gives no fraction. The Go
+	// parser accepts a fraction that the layout does not name.
+	beatTimeLayout = "2006-01-02 15:04:05"
 )
 
 // Binding names one status page slug and the monitors that one service reads.
@@ -95,7 +97,7 @@ type monitor struct {
 type beat struct {
 	status  int64
 	time    time.Time
-	ping    int64
+	ping    float64
 	hasPing bool
 }
 
@@ -123,6 +125,8 @@ type match struct {
 	id      string
 	monitor monitor
 	found   bool
+	// ambiguous reports a configured name that two or more monitors have.
+	ambiguous bool
 }
 
 // Snapshot reads the status page and the current heartbeat of each monitor.
@@ -140,6 +144,11 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 	limit := c.limit(max)
 	unreadable := data.pageUnreadable
 	for _, entry := range data.matches {
+		if entry.ambiguous {
+			result.Partial = true
+			result.Items = append(result.Items, c.emptyItem(serviceID, entry, "ambiguous", data.pageCollected, data.pageRetrieved, false))
+			continue
+		}
 		if !entry.found {
 			if unreadable {
 				// An unreadable monitor record can be the configured monitor.
@@ -151,32 +160,32 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 		}
 		if data.heartbeatFailed {
 			result.Partial = true
-			result.Items = append(result.Items, c.failedItem(serviceID, entry.label, data.pageCollected, data.pageRetrieved))
+			result.Items = append(result.Items, c.failedItem(serviceID, entry, data.pageCollected, data.pageRetrieved))
 			continue
 		}
 		raw, present := data.heartbeat[entry.id]
 		if !present {
 			result.EmptyResult = true
-			result.Items = append(result.Items, c.emptyItem(serviceID, entry.label, "no_heartbeat", data.heartbeatCollected, data.heartbeatRetrieved, false))
+			result.Items = append(result.Items, c.emptyItem(serviceID, entry, "no_heartbeat", data.heartbeatCollected, data.heartbeatRetrieved, false))
 			continue
 		}
 		raw = bytes.TrimSpace(raw)
 		if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
 			result.Partial = true
 			result.Discarded++
-			result.Items = append(result.Items, c.emptyItem(serviceID, entry.label, "unknown", data.heartbeatCollected, data.heartbeatRetrieved, false))
+			result.Items = append(result.Items, c.emptyItem(serviceID, entry, "unknown", data.heartbeatCollected, data.heartbeatRetrieved, false))
 			continue
 		}
 		var records []json.RawMessage
 		if err := json.Unmarshal(raw, &records); err != nil {
 			result.Partial = true
 			result.Discarded++
-			result.Items = append(result.Items, c.emptyItem(serviceID, entry.label, "unknown", data.heartbeatCollected, data.heartbeatRetrieved, false))
+			result.Items = append(result.Items, c.emptyItem(serviceID, entry, "unknown", data.heartbeatCollected, data.heartbeatRetrieved, false))
 			continue
 		}
 		if len(records) == 0 {
 			result.EmptyResult = true
-			result.Items = append(result.Items, c.emptyItem(serviceID, entry.label, "no_heartbeat", data.heartbeatCollected, data.heartbeatRetrieved, false))
+			result.Items = append(result.Items, c.emptyItem(serviceID, entry, "no_heartbeat", data.heartbeatCollected, data.heartbeatRetrieved, false))
 			continue
 		}
 		beats, discarded := decodeBeats(records)
@@ -185,7 +194,7 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 			result.Discarded += discarded
 		}
 		if len(beats) == 0 {
-			result.Items = append(result.Items, c.emptyItem(serviceID, entry.label, "unknown", data.heartbeatCollected, data.heartbeatRetrieved, false))
+			result.Items = append(result.Items, c.emptyItem(serviceID, entry, "unknown", data.heartbeatCollected, data.heartbeatRetrieved, false))
 			continue
 		}
 		latest := beats[len(beats)-1]
@@ -220,6 +229,10 @@ func (c *Client) Window(ctx context.Context, serviceID string, binding Binding, 
 	}
 	var candidates []candidate
 	for _, entry := range data.matches {
+		if entry.ambiguous {
+			result.Partial = true
+			continue
+		}
 		if !entry.found {
 			if unreadable {
 				continue
@@ -269,11 +282,14 @@ func (c *Client) Window(ctx context.Context, serviceID string, binding Binding, 
 		previousState := ""
 		hasPrevious := false
 		for _, record := range beats {
-			if record.time.Before(start) || record.time.After(end) {
-				continue
-			}
 			state, _ := statusState(record.status)
 			change := hasPrevious && state != previousState
+			if record.time.Before(start) || record.time.After(end) {
+				// The state before the window start shows if the first
+				// heartbeat of the window is a change.
+				previousState, hasPrevious = state, true
+				continue
+			}
 			item := c.beatItem(serviceID, entry.label, entry.id, record, data.heartbeatRetrieved, change, true)
 			item.WindowStart = timePtr(start)
 			item.WindowEnd = timePtr(end)
@@ -387,6 +403,8 @@ func matchMonitors(configured []string, page []monitor, unreadable bool) []match
 			entry.id, entry.monitor, entry.found = record.id, record, true
 		} else if records := byName[label]; len(records) == 1 {
 			entry.id, entry.monitor, entry.found = records[0].id, records[0], true
+		} else {
+			entry.ambiguous = len(records) > 1
 		}
 		if entry.found {
 			if seen[entry.id] {
@@ -621,12 +639,12 @@ func decodeBeats(records []json.RawMessage) ([]beat, int) {
 		entry := beat{status: status, time: parsed.UTC()}
 		pingRaw := bytes.TrimSpace(record.Ping)
 		if len(pingRaw) > 0 && !bytes.Equal(pingRaw, []byte("null")) {
-			ping, ok := parseInteger(pingRaw)
-			if !ok {
-				discarded++
-				continue
+			// A ping monitor stores a decimal number. An unusable ping does not
+			// remove a valid status and time.
+			var ping float64
+			if json.Unmarshal(pingRaw, &ping) == nil && ping >= 0 {
+				entry.ping, entry.hasPing = ping, true
 			}
-			entry.ping, entry.hasPing = ping, true
 		}
 		out = append(out, entry)
 	}
@@ -711,8 +729,12 @@ func (c *Client) beatItem(serviceID, label, monitorID string, record beat, retri
 
 // emptyItem gives the explicit outcome of a matched monitor that has no usable
 // heartbeat. It never reports a missing heartbeat as down.
-func (c *Client) emptyItem(serviceID, label, state string, collected, retrieved time.Time, failed bool) evidence.Item {
-	cleanLabel, labelRed, labelCut := c.cleanLabel(label)
+func (c *Client) emptyItem(serviceID string, entry match, state string, collected, retrieved time.Time, failed bool) evidence.Item {
+	cleanLabel, labelRed, labelCut := c.cleanLabel(entry.label)
+	identity := entry.id
+	if !entry.found {
+		identity = "missing:" + entry.label
+	}
 	attrs := map[string]any{
 		"monitor":           cleanLabel,
 		"found":             true,
@@ -726,12 +748,15 @@ func (c *Client) emptyItem(serviceID, label, state string, collected, retrieved 
 	if failed {
 		summary = "uptime_kuma monitor=" + cleanLabel + " heartbeat route failed"
 	}
+	if state == "ambiguous" {
+		summary = "uptime_kuma monitor=" + cleanLabel + " names more than one monitor"
+	}
 	summary, summaryRed, summaryCut := redaction.ApplyAndTruncate(c.Redact, summary, summaryMax)
 	return evidence.Item{
 		ID:                evidence.NewOpaqueID("ev"),
 		ServiceID:         serviceID,
 		Source:            Kind,
-		SourceID:          c.monitorSourceID(""),
+		SourceID:          c.monitorSourceID(identity),
 		Kind:              evidence.KindEndpointCheck,
 		ObservedAt:        collected,
 		RetrievedAt:       retrieved,
@@ -745,8 +770,8 @@ func (c *Client) emptyItem(serviceID, label, state string, collected, retrieved 
 	}
 }
 
-func (c *Client) failedItem(serviceID, label string, collected, retrieved time.Time) evidence.Item {
-	return c.emptyItem(serviceID, label, "unknown", collected, retrieved, true)
+func (c *Client) failedItem(serviceID string, entry match, collected, retrieved time.Time) evidence.Item {
+	return c.emptyItem(serviceID, entry, "unknown", collected, retrieved, true)
 }
 
 func (c *Client) missingItem(serviceID, label string, collected, retrieved time.Time) evidence.Item {
