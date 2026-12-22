@@ -10,8 +10,8 @@ This example has this topology:
 - The monitoring host gives access to Gatus, Loki, Healthchecks, Beszel, ntfy,
   Prometheus, Alertmanager, the metrics endpoints, the Kubernetes API, Proxmox
   VE, Proxmox Backup Server, OPNsense, AdGuard Home, Home Assistant, the
-  Tailscale API, and UniFi Network.
-  Tailscale API, and the Gotify API.
+  Tailscale API, UniFi Network, OpenSearch, Uptime Kuma, Scrutiny, Grafana, and
+  Gotify.
 - Each Docker host gives access through a read-limited socket proxy.
 
 ## Pilot services
@@ -123,6 +123,13 @@ sources:
       scheme: header
       header: X-API-KEY
       token_env: UNIFI_API_KEY
+  opensearch:
+    kind: opensearch
+    base_url: https://opensearch.example.internal:9200
+    auth:
+      scheme: basic
+      username: evidence-reader
+      password_env: OPENSEARCH_PASSWORD
   uptime-kuma:
     kind: uptime_kuma
     base_url: http://uptime-kuma.example.internal:3001
@@ -193,6 +200,13 @@ services:
         site: default
         devices: [media-switch]
         client_count: false
+      opensearch:
+        source: opensearch
+        indices: [app-logs]
+        query: "level:ERROR AND service:media"
+        time_field: "@timestamp"
+        message_field: message
+        fields: ["@timestamp", message, level]
       uptime_kuma:
         source: uptime-kuma
         slug: public-status

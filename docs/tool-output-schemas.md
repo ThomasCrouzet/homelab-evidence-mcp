@@ -25,11 +25,8 @@ carries the same facts in pretty-printed JSON.
 - `source` and source outcome `kind` are `gatus`, `docker`, `loki`,
   `healthchecks`, `beszel`, `ntfy`, `prometheus`, `alertmanager`, `metrics`,
   `kubernetes`, `proxmox`, `proxmox_backup`, `opnsense`, `adguard_home`,
-  `home_assistant`, `tailscale`, or `unifi`.
-  `home_assistant`, `tailscale`, or `opensearch`.
-  `home_assistant`, `tailscale`, or `uptime_kuma`.
-  `home_assistant`, `tailscale`, or `scrutiny`.
-  `home_assistant`, `tailscale`, or `gotify`.
+  `home_assistant`, `tailscale`, `unifi`, `opensearch`, `uptime_kuma`,
+  `scrutiny`, `grafana`, or `gotify`.
 - Evidence `kind` is `endpoint_check`, `container_state`, `log_line`,
   `cron_check`, `metric_sample`, `notification`, `alert_state`, `event`, or
   `resource_state`.

@@ -20,18 +20,9 @@
 For homelab operators investigating an incident, this Go binary collects
 evidence from Gatus, Docker Engine, Loki, Healthchecks, Beszel, ntfy,
 Prometheus, Alertmanager, metrics endpoints, Kubernetes, Proxmox VE,
-Proxmox Backup Server, OPNsense, AdGuard Home, Home Assistant, Tailscale, and
-UniFi Network.
-@@INTRO@@
-Proxmox Backup Server, OPNsense, AdGuard Home, Home Assistant, Tailscale, and OpenSearch.
-@@INTRO@@
-Uptime Kuma.
-@@INTRO@@
 Proxmox Backup Server, OPNsense, AdGuard Home, Home Assistant, Tailscale,
-and Gotify.
+UniFi Network, OpenSearch, Uptime Kuma, Scrutiny, Grafana, and Gotify.
 A configured `service_id` connects each service's identities across sources.
-@@INTRO@@
-Scrutiny. A configured `service_id` connects each service's identities across sources.
 The MCP client receives one redacted timeline with timestamps, source states,
 and collection limits.
 
@@ -173,18 +164,16 @@ from the evidence model instead. Examples are `upstream_error`,
 `authentication_failed`, `request_budget_exceeded`,
 `source_concurrency_limited`, and `retry_exhausted`.
 
-`service_status` marks Loki, ntfy, and Gotify as `skipped`.
+`service_status` marks Loki, ntfy, Grafana, and Gotify as `skipped`.
 It collects Gatus, Docker, Healthchecks, Beszel, Alertmanager, Kubernetes,
 Proxmox VE, Proxmox Backup Server, OPNsense, AdGuard Home, Home Assistant,
-Tailscale, and UniFi Network snapshots.
-@@SNAP@@
-Tailscale, and Uptime Kuma snapshots.
-@@SNAP@@
-Tailscale, and Scrutiny snapshots.
-@@SNAP@@
-and Tailscale snapshots. Gotify gives stored notification history in
-`incident_context`. Every Gotify source reports `retention_limited: true` and
-`complete: false`.
+Tailscale, UniFi Network, OpenSearch, Uptime Kuma, and Scrutiny snapshots.
+Gotify gives stored notification history in `incident_context`. Every Gotify
+source reports `retention_limited: true` and `complete: false`.
+Grafana gives annotation events in `incident_context`. An alert annotation is
+the history of a state change, not the current alert state.
+OpenSearch is not part of `search_logs`. Its fixed search gives `log_line` items
+in `incident_context`.
 The AdGuard Home query log is opt-in in the binding and appears as `log_line`
 items in `incident_context`. The kind is not part of `search_logs`.
 `search_logs` accepts optional `text`, `regex`, and `limit` arguments.

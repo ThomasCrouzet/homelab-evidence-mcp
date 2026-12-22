@@ -957,6 +957,26 @@ is refused. The adapter reads a local console only and has this behavior:
   incident window reports `unsupported_history` and sends no request. The
   adapter never sends a write request and never calls the cloud connector host.
 
+## OpenSearch
+
+The OpenSearch adapter is unverified against a live cluster. The field names
+follow OpenSearch 3.10.1. The adapter has this behavior:
+
+- It reads `GET /` first. It refuses a server that does not report
+  `version.distribution: opensearch`. Elasticsearch is not supported.
+- It reads `GET /_cluster/health?level=cluster`. Status `green` is `info`,
+  `yellow` is `warning`, and `red` is `error`. Another status is `unknown`.
+- With an index list in the binding, it also sends one
+  `GET /{indices}/_search`. The query, the time field, the size, and the
+  `_source` field list come from the binding only.
+- It sends no request body, no scroll request, and no `source` parameter.
+- A failed shard, a search timeout, an early end, or a total that is only a lower
+  bound makes the read incomplete.
+- It is not part of `search_logs`. That tool reads one log source kind for each
+  service.
+- Use a credential with the `cluster_monitor` privilege, and with read access to
+  the bound indices only.
+
 ## Uptime Kuma
 
 The Uptime Kuma adapter reads endpoint check state from one public status page.

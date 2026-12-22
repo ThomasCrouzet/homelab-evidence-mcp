@@ -9,10 +9,7 @@ Each evidence item has these fields:
 - `source` is `gatus`, `docker`, `loki`, `healthchecks`, `beszel`, `ntfy`,
   `prometheus`, `alertmanager`, `metrics`, `kubernetes`, `proxmox`,
   `proxmox_backup`, `opnsense`, `adguard_home`, `home_assistant`, `tailscale`,
-  or `unifi`.
-  or `uptime_kuma`.
-  or `scrutiny`.
-  or `gotify`.
+  `unifi`, `opensearch`, `uptime_kuma`, `scrutiny`, `grafana`, or `gotify`.
 - `source_id` is the source-specific identity.
 - `kind` is `endpoint_check`, `container_state`, `log_line`, `cron_check`,
   `metric_sample`, `notification`, `alert_state`, `event`, or `resource_state`.
@@ -112,6 +109,9 @@ The sources set `observed_at` as follows:
   device when `statistics/latest` gives it, and the collection time of the
   device list otherwise. A missing device or site item uses the read time. The
   connected client count uses the collection time.
+- **OpenSearch**: `observed_at` contains the collection time of the cluster
+  health, and the value of the configured time field of a search record. A record
+  without a valid time is not evidence.
 - **Uptime Kuma**: `observed_at` contains the naive UTC heartbeat time from the
   public route, with `source_time_known: true` and `source_zone_known: true`.
   A monitor with no usable heartbeat uses the collection time and
@@ -123,6 +123,9 @@ The sources set `observed_at` as follows:
 - **Scrutiny**: `observed_at` contains the collector date of the sample when
   the summary holds one. An item without a valid collector date contains the
   collection time and reports `source_time_known: false`.
+- **Grafana**: `observed_at` contains the start time of the annotation, and
+  `attributes.time_end` its end time. An alert annotation is the history of a
+  state change. It does not give the current alert state.
 - **Gotify**: `observed_at` contains the message `date` that the server stored.
   A message with an invalid date is not evidence: the adapter counts it in
   `unknown_time_records` and does not put it in a timeline. Collection time is
