@@ -47,7 +47,9 @@ func metricsKind() registry.Kind {
 				}
 				// A diagnostic proves reachability and decoding with one sample.
 				window.Limit = 1
-				return collectMetrics(ctx, host, serviceID, ref, window)
+				outcome, items := collectMetrics(ctx, host, serviceID, ref, window)
+				clearDiagnosticTruncation(&outcome, len(items))
+				return outcome, items
 			},
 		},
 	}
