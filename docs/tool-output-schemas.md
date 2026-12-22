@@ -29,6 +29,7 @@ carries the same facts in pretty-printed JSON.
   `home_assistant`, `tailscale`, or `opensearch`.
   `home_assistant`, `tailscale`, or `uptime_kuma`.
   `home_assistant`, `tailscale`, or `scrutiny`.
+  `home_assistant`, `tailscale`, or `gotify`.
 - Evidence `kind` is `endpoint_check`, `container_state`, `log_line`,
   `cron_check`, `metric_sample`, `notification`, `alert_state`, `event`, or
   `resource_state`.

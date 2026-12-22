@@ -11,6 +11,7 @@ This example has this topology:
   Prometheus, Alertmanager, the metrics endpoints, the Kubernetes API, Proxmox
   VE, Proxmox Backup Server, OPNsense, AdGuard Home, Home Assistant, the
   Tailscale API, and UniFi Network.
+  Tailscale API, and the Gotify API.
 - Each Docker host gives access through a read-limited socket proxy.
 
 ## Pilot services
@@ -142,6 +143,13 @@ sources:
     auth:
       scheme: bearer
       token_env: GRAFANA_TOKEN
+  gotify:
+    kind: gotify
+    base_url: https://gotify.example.internal
+    auth:
+      scheme: header
+      header: X-Gotify-Key
+      token_env: GOTIFY_CLIENT_TOKEN
 services:
   - id: media
     display_name: Media
@@ -196,6 +204,11 @@ services:
           - scrutiny_uuid: "00000000-0000-4000-8000-000000000001"
             label: pool-a
       grafana: { source: grafana, tags: ["env:prod"], include_text: false }
+      gotify:
+        source: gotify
+        application_id: 7
+        include_title: true
+        include_message: false
 ```
 
 The Uptime Kuma public status page is the default read mode. If a reverse proxy

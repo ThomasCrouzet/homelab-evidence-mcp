@@ -19,6 +19,7 @@ opensearch.
 proxmox_backup, opnsense, adguard_home, home_assistant, tailscale, and
 uptime_kuma.
 proxmox_backup, opnsense, adguard_home, home_assistant, tailscale, and scrutiny.
+proxmox_backup, opnsense, adguard_home, home_assistant, tailscale, and gotify.
 
 ## Request rate
 

@@ -342,6 +342,41 @@ Verification levels:
   different disk only. Level: synthetic-contract. Covers a configured disk
   that the summary does not contain.
 
+- `gotify/messages-page-1-v3.2.0.json`: Gotify server v3.2.0
+  `GET /application/{id}/message?limit=200` first page. Level: documented-replay.
+  The shape follows `api/message.go` lines 100 to 114 (`buildWithPaging` and the
+  `Paging` object with `size`, `limit`, `since`, `next`), lines 176 to 199
+  (`GetMessagesWithApplication`), and lines 429 to 443 (`toExternalMessage`).
+  The record fields follow `model/message.go` lines 29 to 65 (`id`, `appid`,
+  `message`, `title`, `priority`, `date`, `extras`). The `next` value is the
+  path and query that `buildWithPaging` builds. The messages are ordered by id
+  descending, as `database/message.go` lines 65 to 76 (`Order("messages.id
+  desc")`) does. The file has two messages for application 7 and one `extras`
+  object that the adapter must drop.
+- `gotify/messages-page-2-v3.2.0.json`: Gotify server v3.2.0
+  `GET /application/{id}/message?limit=200&since=2` last page. Level:
+  documented-replay. `model/paging.go` line 27 gives `since` 0 and the
+  `buildWithPaging` code (lines 100 to 114) omits `next` on the last page. The
+  file holds the `older-page-marker` message for pagination tests.
+- `gotify/messages-empty-v3.2.0.json`: Gotify server v3.2.0 empty
+  `PagedMessages` body. Level: synthetic-contract. `paging.size` is 0 and
+  `paging.since` is 0, per `buildWithPaging` and `model/paging.go`.
+- `gotify/messages-malformed-v3.2.0.json`: Gotify server v3.2.0 record shape
+  from `model/message.go` lines 29 to 65. Level: synthetic-contract. It holds
+  one valid record, one record with a string `id` (the server writes an unsigned
+  integer), and one record without `message`.
+- `gotify/messages-hostile-v3.2.0.json`: Gotify server v3.2.0 record shape
+  from `model/message.go` lines 29 to 65. Level: synthetic-contract. It holds
+  markup, a control sequence, and a NUL character in the title and message.
+  The server stores message text as given (`gorm:"type:text"`), so these bytes
+  can reach the adapter.
+- `gotify/error-application-404-v3.2.0.json`: Gotify server v3.2.0 404 body for
+  a missing application. Level: documented-replay. `api/message.go` line 191
+  aborts with `errors.New("application does not exist")`, and `model/error.go`
+  lines 16 to 19 give the required fields `error`, `errorCode`, and
+  `errorDescription`. The adapter does not parse an error body, so the
+  `errorDescription` value is a placeholder.
+
 ## Upstream references
 
 - Scrutiny: <https://github.com/analogj/scrutiny/releases/tag/v0.11.0> and the
@@ -401,6 +436,9 @@ Verification levels:
   `pkg/api/api.go`, `pkg/api/annotations.go`, `pkg/services/annotations/models.go`,
   `pkg/services/annotations/annotationsimpl/xorm_store.go`,
   `pkg/services/ngalert/state/state.go` at tag v13.4.0
+- Gotify: <https://github.com/gotify/server/releases/tag/v3.2.0> and the Go
+  sources under `api/`, `model/`, `database/`, `router/` and `auth/` at that
+  tag
 
 ## Review
 

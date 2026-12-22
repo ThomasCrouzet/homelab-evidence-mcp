@@ -12,6 +12,7 @@ Each evidence item has these fields:
   or `unifi`.
   or `uptime_kuma`.
   or `scrutiny`.
+  or `gotify`.
 - `source_id` is the source-specific identity.
 - `kind` is `endpoint_check`, `container_state`, `log_line`, `cron_check`,
   `metric_sample`, `notification`, `alert_state`, `event`, or `resource_state`.
@@ -122,6 +123,12 @@ The sources set `observed_at` as follows:
 - **Scrutiny**: `observed_at` contains the collector date of the sample when
   the summary holds one. An item without a valid collector date contains the
   collection time and reports `source_time_known: false`.
+- **Gotify**: `observed_at` contains the message `date` that the server stored.
+  A message with an invalid date is not evidence: the adapter counts it in
+  `unknown_time_records` and does not put it in a timeline. Collection time is
+  never a substitute source time. Every Gotify source reports
+  `retention_limited: true` and `complete: false` when the read finds no more
+  specific loss, because messages can be deleted.
 
 When the source response cache supplies a current snapshot, `observed_at`
 keeps its initial time, and `retrieved_at` contains the time of the current

@@ -260,6 +260,16 @@ sources:
       scheme: bearer
       token_env: GRAFANA_TOKEN
 
+  gotify:
+    kind: gotify
+    base_url: https://gotify.example.internal
+    # Use a dedicated client token. Gotify has no scopes, so a client token
+    # can also delete messages. Do not use an application token.
+    auth:
+      scheme: header
+      header: X-Gotify-Key
+      token_env: GOTIFY_CLIENT_TOKEN
+
 # The auth block supports five schemes. Each one maps to one request header:
 #   bearer:        Authorization: Bearer TOKEN
 #   basic:         Authorization: Basic BASE64(USER_NAME:PASSWORD)
@@ -416,6 +426,13 @@ services:
         # Tags and one dashboard UID scope the read. A binding needs a scope.
         tags: ["env:prod"]
         include_text: false
+      gotify:
+        source: gotify
+        application_id: 7
+        include_title: true
+        include_message: false
+        # Set the retention that the operator states for the server.
+        # retention: 24h
 
   - id: git-forge
     display_name: Git Forge

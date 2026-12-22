@@ -239,6 +239,18 @@ release that the live check used.
   reported as a real empty result. Alert annotations report the history of a
   state change, never the current alert state. Only `incident_context` is
   served. The adapter calls no write route.
+- **Gotify**:
+  Compatibility: unverified
+  Upstream version: gotify/server v3.2.0 (message history)
+  Evidence: documented replay of the paged, empty, and not-found fixtures under
+  `internal/adapters/upstream/testdata/gotify/`, with synthetic coverage of
+  malformed and hostile records
+  Access path: `GET /application/{id}/message` with `limit` and `since` for one
+  configured application id, with at most five pages of 200 messages
+  Gap: no live check. The API has no version marker in the message response.
+  The adapter never calls `GET /application`. A client token can delete
+  messages because Gotify has no token scopes. The server retention value is
+  not readable, so every source reports `retention_limited: true`.
 
 ## Read-only scopes
 
@@ -311,6 +323,11 @@ the upstream scope:
   The adapter sends only `GET /api/annotations` with an explicit time window,
   limit, and binding scope. A token without permission on a dashboard can get an
   empty array for that scope, so an empty result also means a denied scope.
+- Gotify: create a dedicated non-admin user and a client token for that user.
+  Gotify has no token scopes, so a client token can also delete messages. Do
+  not use an application token: it can send messages but cannot read them. The
+  narrowest scope is a reverse proxy rule that permits `GET` on
+  `/application/{id}/message` only.
 
 The server does not refresh, rotate, or create credentials. Provision and rotate
 them outside the server. A restart reads the new value from `token_env` or

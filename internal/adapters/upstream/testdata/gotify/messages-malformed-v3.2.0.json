@@ -1,0 +1,32 @@
+{
+  "paging": {
+    "size": 3,
+    "limit": 200,
+    "since": 0
+  },
+  "messages": [
+    {
+      "id": 5,
+      "appid": 7,
+      "message": "valid message before the malformed records",
+      "title": "Valid record",
+      "priority": 4,
+      "date": "2026-12-04T09:15:00+01:00"
+    },
+    {
+      "id": "six",
+      "appid": 7,
+      "message": "record with a string id",
+      "title": "Malformed record",
+      "priority": 4,
+      "date": "2026-12-04T09:14:00+01:00"
+    },
+    {
+      "id": 4,
+      "appid": 7,
+      "title": "Record without a message",
+      "priority": 4,
+      "date": "2026-12-04T09:13:00+01:00"
+    }
+  ]
+}

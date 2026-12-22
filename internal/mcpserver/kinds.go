@@ -32,6 +32,7 @@ func builtinKinds() []registry.Kind {
 		uptimeKumaKind(),
 		scrutinyKind(),
 		grafanaKind(),
+		gotifyKind(),
 	}
 }
 

@@ -1064,3 +1064,69 @@ v0.11.0. The adapter has this behavior:
   incident window reports `unsupported_history` and sends no request. The
   temperature history route and device detail route are out of scope. The
   `failed_crons` API is not offered.
+
+## Gotify
+
+The Gotify adapter reads stored notifications for one configured application.
+It is unverified against a live server. The field names follow the Gotify
+server source at tag `v3.2.0`. Every read uses `httpx.WithoutStore`, because a
+message body holds notification text. The adapter has this behavior:
+
+- The adapter sends only `GET /application/{id}/message` with the `limit` and
+  `since` query parameters. The configuration supplies the application id. The
+  adapter never calls `GET /application`, because the response body of that
+  route holds application tokens. It sends no write request and never follows
+  the `next` URL of a response.
+- The auth scheme is `header` with `X-Gotify-Key` or `bearer`. Use a dedicated
+  client token. Gotify has no token scopes, so a client token can also delete
+  messages. An application token can only send messages and does not read.
+- HTTP 404 for the configured application is an explicit source outcome with
+  reason `unmatched_binding`. HTTP 401 and 403 give `authentication_failed`.
+  Another status gives `upstream_error`. A failure after the first page keeps
+  the validated records and reports `partial_fetch`.
+- The adapter requests `limit=200` on every page and reads at most five pages.
+  It takes the cursor only from an integer `paging.since` value and builds the
+  next request itself. A cursor that does not go down, a cursor that does not
+  name the last valid message id of the page, or a page count that does not
+  match the records gives `pagination_unverified`. A page body without a
+  usable `paging` object gives `partial_fetch`. The page budget gives
+  `truncated` and `complete: false`. A repeated message id across or within
+  pages gives `pagination_overlap`.
+- The server orders the records by id descending (`ORDER BY messages.id
+  desc`), so a clock change can put an older date after a newer id. The walk
+  stops when the oldest date of a page is before the window start. That stop
+  gives `unknown_history_coverage` and `complete: false`, because one early
+  date does not prove that no later message exists. The adapter drops records
+  outside the window. A `since` value that is not lower than the previous
+  cursor, or a record id that is not lower than the cursor, is not trusted.
+- The evidence kind is `notification`. `observed_at` contains the message
+  `date` that the server stored, and `retrieved_at` contains the read time. A
+  record with a missing id, a different `appid`, a missing message, or an
+  invalid date is discarded and counted. A missing or invalid date also
+  counts in `unknown_time_records`; collection time is never a substitute.
+  A discarded record gives `partial_invalid_records`.
+- The adapter always drops `extras`. No tool argument can select the
+  application or a route. The title and the message body stay out of the
+  evidence unless the binding sets `include_title: true` or
+  `include_message: true`. Text that reaches the evidence goes through
+  control-character removal, redaction, instruction-like text neutralization,
+  and a byte bound of `limits.max_log_line_bytes`. A cut gives
+  `truncated: true` on the item.
+- The priority is an integer from 0 to 10. The adapter maps 0 to 3 to
+  `info`, 4 to 8 to `warning`, and 9 to 10 to `error`. A missing priority
+  gives severity `unknown` and no `priority` attribute. A priority outside
+  the range gives severity `unknown` and `attributes.priority_valid: false`.
+  The priority is an attribute only; the summary states the application id,
+  the priority, and the title or body when the binding opts in.
+- A message proves that the server stored it. It does not prove delivery or
+  display on a client. Messages can be deleted from the server, so an empty
+  window does not prove that no notification existed. Every Gotify source
+  reports `retention_limited: true` and `complete: false` unless a more
+  specific loss applies. When the binding sets `retention`, a window that
+  starts before `now - retention` also reports `retention_limited`. A window
+  that starts inside the stated retention still reports `retention_limited`,
+  because the server does not enforce a retention value that the adapter can
+  read.
+- The server has no health route with a stable coverage meaning for this
+  adapter, so Gotify provides `incident_context` only. It is not part of
+  `search_logs`, and `service_status` reports it as `skipped`.

@@ -98,7 +98,7 @@
         "properties": {
           "kind": {
             "type": "string",
-            "enum": ["gatus", "docker", "loki", "healthchecks", "beszel", "ntfy", "prometheus", "alertmanager", "metrics", "kubernetes", "proxmox", "proxmox_backup", "opnsense", "adguard_home", "home_assistant", "tailscale", "unifi", "opensearch", "uptime_kuma", "scrutiny", "grafana"]
+            "enum": ["gatus", "docker", "loki", "healthchecks", "beszel", "ntfy", "prometheus", "alertmanager", "metrics", "kubernetes", "proxmox", "proxmox_backup", "opnsense", "adguard_home", "home_assistant", "tailscale", "unifi", "opensearch", "uptime_kuma", "scrutiny", "grafana", "gotify"]
           },
           "base_url": {
             "type": "string",
@@ -877,6 +877,33 @@
                     "type": "string",
                     "pattern": "^[0-9]+(ns|us|ms|s|m|h)$",
                     "description": "Cap the time span of one annotations read. Use 1m through 720h. The default is 168h. A clamped window reports truncated."
+                  }
+                }
+              },
+              "gotify": {
+                "type": "object",
+                "required": ["source", "application_id"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "application_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 4294967295,
+                    "description": "The Gotify application id. The adapter reads the message history of this application only."
+                  },
+                  "include_title": {
+                    "type": "boolean",
+                    "description": "Put the message title into the evidence. The default is false."
+                  },
+                  "include_message": {
+                    "type": "boolean",
+                    "description": "Put the message body into the evidence. The default is false."
+                  },
+                  "retention": {
+                    "type": "string",
+                    "pattern": "^[0-9]+(ns|us|ms|s|m|h)$",
+                    "description": "The retention span that the operator states for the server. A window that starts before this span reports retention_limited. A missing value marks every read retention_limited."
                   }
                 }
               }
