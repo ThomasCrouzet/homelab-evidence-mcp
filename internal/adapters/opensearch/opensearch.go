@@ -38,6 +38,12 @@ const (
 	SearchSuffix = "/_search"
 )
 
+// Product names the declared upstream product of a binding.
+const (
+	ProductOpensearch    = "opensearch"
+	ProductElasticsearch = "elasticsearch"
+)
+
 const (
 	defaultSize           = 100
 	defaultTimeout        = time.Second
@@ -84,6 +90,7 @@ type Binding struct {
 	TimeField      string
 	MessageField   string
 	SeverityField  string
+	Product        string
 	Fields         []string
 	Size           int
 	Timeout        time.Duration
@@ -187,26 +194,80 @@ func (c *Client) get(ctx context.Context, path string) ([]byte, time.Time, time.
 	return body, collectedAt, retrievedAt, nil
 }
 
+// elasticTagline is the positive product marker of Elasticsearch. The root
+// document of the release writes this exact text (MainResponse.java:80 at
+// 8.15.0 and :81 at 9.6.0). OpenSearch writes another tagline.
+const elasticTagline = "You Know, for Search"
+
+// The proven range is the release range that the three routes were read
+// against: 8.15.0 through 9.6.0.
+const (
+	elasticMinMajor = 8
+	elasticMinMinor = 15
+	elasticMaxMajor = 9
+	elasticMaxMinor = 6
+)
+
 // checkProduct reads the root document and refuses a server that proves it is
-// not OpenSearch. The check uses one bounded GET.
-func (c *Client) checkProduct(ctx context.Context) error {
+// not the declared product. proven is false for a release outside the range
+// that the adapter was read against. The check uses one bounded GET and the
+// error carries no response content.
+func (c *Client) checkProduct(ctx context.Context, product string) (proven bool, err error) {
 	body, _, _, err := c.get(ctx, RootPath)
 	if err != nil {
-		return err
+		return false, err
 	}
 	var root struct {
+		Tagline *string `json:"tagline"`
 		Version *struct {
 			Distribution *string `json:"distribution"`
 			Number       *string `json:"number"`
 		} `json:"version"`
 	}
 	if err := json.Unmarshal(body, &root); err != nil {
-		return errors.New("opensearch refused the source: the root document is not JSON")
+		return false, errors.New("opensearch refused the source: the root document is not JSON")
 	}
-	if root.Version == nil || root.Version.Distribution == nil || *root.Version.Distribution != "opensearch" {
-		return errors.New("opensearch refused the source: the server is not OpenSearch")
+	if product == ProductElasticsearch {
+		if root.Version == nil || root.Version.Number == nil || root.Tagline == nil || *root.Tagline != elasticTagline {
+			return false, errors.New("opensearch refused the source: the server is not Elasticsearch")
+		}
+		if root.Version.Distribution != nil && *root.Version.Distribution != "" && *root.Version.Distribution != ProductElasticsearch {
+			return false, errors.New("opensearch refused the source: the server is not Elasticsearch")
+		}
+		return elasticVersionProven(*root.Version.Number), nil
 	}
-	return nil
+	if root.Version == nil || root.Version.Distribution == nil || *root.Version.Distribution != ProductOpensearch {
+		return false, errors.New("opensearch refused the source: the server is not OpenSearch")
+	}
+	return true, nil
+}
+
+// elasticVersionProven reports whether a version number is inside the proven
+// range. A version outside the range keeps its read and is reported as a
+// partial read.
+func elasticVersionProven(number string) bool {
+	parts := strings.SplitN(strings.TrimSpace(number), ".", 3)
+	if len(parts) < 2 {
+		return false
+	}
+	major, err := strconv.Atoi(parts[0])
+	if err != nil {
+		return false
+	}
+	minor, err := strconv.Atoi(parts[1])
+	if err != nil {
+		return false
+	}
+	if major < elasticMinMajor || major > elasticMaxMajor {
+		return false
+	}
+	if major == elasticMinMajor && minor < elasticMinMinor {
+		return false
+	}
+	if major == elasticMaxMajor && minor > elasticMaxMinor {
+		return false
+	}
+	return true
 }
 
 // healthBody gives the fields that the cluster health endpoint writes. Each
@@ -230,10 +291,14 @@ type healthBody struct {
 }
 
 // Snapshot reads cluster health and gives one resource_state item.
-func (c *Client) Snapshot(ctx context.Context, serviceID string) (Result, error) {
+func (c *Client) Snapshot(ctx context.Context, serviceID string, product string) (Result, error) {
 	var result Result
-	if err := c.checkProduct(ctx); err != nil {
+	proven, err := c.checkProduct(ctx, product)
+	if err != nil {
 		return result, err
+	}
+	if !proven {
+		result.Partial = true
 	}
 	query := url.Values{}
 	query.Set("level", "cluster")
@@ -368,8 +433,12 @@ func (c *Client) Window(ctx context.Context, opts Options) (Result, error) {
 	if len(binding.Indices) == 0 {
 		return result, errors.New("the opensearch binding has no search")
 	}
-	if err := c.checkProduct(ctx); err != nil {
+	proven, err := c.checkProduct(ctx, binding.Product)
+	if err != nil {
 		return result, err
+	}
+	if !proven {
+		result.Partial = true
 	}
 	// The query sends milliseconds, so the local check uses the same bounds.
 	start, end := opts.Start.UTC().Truncate(time.Millisecond), opts.End.UTC().Truncate(time.Millisecond)

@@ -967,10 +967,22 @@ is refused. The adapter reads a local console only and has this behavior:
 ## OpenSearch
 
 The OpenSearch adapter is unverified against a live cluster. The field names
-follow OpenSearch 3.10.1. The adapter has this behavior:
+follow OpenSearch 3.10.1. The binding can declare the product `opensearch` or
+`elasticsearch`. The default is `opensearch`, and a configuration without the key
+keeps its present output. The adapter has this behavior:
 
-- It reads `GET /` first. It refuses a server that does not report
-  `version.distribution: opensearch`. Elasticsearch is not supported.
+- It reads `GET /` first and refuses a server that proves it is another
+  product. With `product: opensearch` the root document must report
+  `version.distribution: opensearch`. With `product: elasticsearch` the root
+  document must report the tagline `You Know, for Search`, a version number, and
+  no `version.distribution` other than `elasticsearch`
+  (`MainResponse.java:80` at 8.15.0 and `:81` at 9.6.0). The error names the
+  declared product and carries no response content.
+- Elasticsearch support covers 8.15.0 through 9.6.0, the range that the three
+  routes were read against. A release outside the range keeps its read and
+  reports `partial`. The Elasticsearch row is unverified: no live record
+  exists. Authentication is `basic` only. An API key needs the Authorization
+  `ApiKey` scheme, which the configuration does not support yet.
 - It reads `GET /_cluster/health?level=cluster`. Status `green` is `info`,
   `yellow` is `warning`, and `red` is `error`. Another status is `unknown`. A
   health request that times out on the server answers HTTP 408. The read is then

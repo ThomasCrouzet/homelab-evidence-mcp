@@ -407,6 +407,7 @@ services:
         message_field: message
         # Optional. Name one allowlisted field that holds the severity, for
         # example "log.level". A dotted path also reads an array of objects.
+        # product: opensearch
         # severity_field: log.level
         fields: ["@timestamp", message, level, service]
         size: 100

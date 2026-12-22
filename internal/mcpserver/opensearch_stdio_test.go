@@ -56,6 +56,25 @@ func TestStdioOpensearchEvidence(t *testing.T) {
 	}))
 	defer server.Close()
 
+	esBodies := map[string]string{
+		"/":                 fixture("elasticsearch-root-9.6.0.json"),
+		"/_cluster/health":  fixture("elasticsearch-health-8.15.0.json"),
+		"/app-logs/_search": fixture("elasticsearch-search-8.15.0.json"),
+	}
+	esServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		body, ok := esBodies[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(body))
+	}))
+	defer esServer.Close()
+
 	configPath := filepath.Join(t.TempDir(), "config.yaml")
 	configText := `version: 1
 limits:
@@ -68,6 +87,13 @@ sources:
     auth:
       scheme: "bearer"
       token_env: "HEM_OPENSEARCH_TOKEN"
+  es:
+    kind: "opensearch"
+    base_url: ` + esServer.URL + `
+    auth:
+      scheme: "basic"
+      username: "elastic"
+      password_env: "HEM_ES_PASSWORD"
 services:
   - id: logs
     sources:
@@ -90,6 +116,17 @@ services:
         severity_field: service
         fields: ["@timestamp", message, service]
         size: 10
+  - id: els
+    sources:
+      opensearch:
+        source: es
+        product: elasticsearch
+        indices: [app-logs]
+        query: "level:ERROR AND service:api"
+        time_field: "@timestamp"
+        message_field: message
+        fields: ["@timestamp", message, level, service]
+        size: 10
   - id: cluster
     sources:
       opensearch:
@@ -102,7 +139,7 @@ services:
 	binary := stdioTestBinary(t, ctx)
 	var stderr lockedBuffer
 	command := exec.CommandContext(ctx, binary, "--config", configPath)
-	command.Env = append(os.Environ(), "HEM_OPENSEARCH_TOKEN="+token)
+	command.Env = append(os.Environ(), "HEM_OPENSEARCH_TOKEN="+token, "HEM_ES_PASSWORD="+"es"+"pass"+"1234")
 	command.Stderr = &stderr
 	client := mcp.NewClient(&mcp.Implementation{Name: "opensearch-fixture", Version: "1"}, nil)
 	session, err := client.Connect(ctx, &mcp.CommandTransport{Command: command, TerminateDuration: stdioShutdownTimeout}, nil)
@@ -178,6 +215,29 @@ services:
 	}
 	if sawSeverity != 2 {
 		t.Fatalf("configured severity field gave %d log_line items, want 2", sawSeverity)
+	}
+	elsRead, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name: "incident_context", Arguments: map[string]any{
+			"service_id": "els",
+			"start":      "2026-12-21T10:00:00Z",
+			"end":        "2026-12-21T10:08:00Z",
+		},
+	})
+	if err != nil || elsRead.IsError {
+		t.Fatalf("elasticsearch product read failed: %v\n%s", err, stderr.String())
+	}
+	sawEls, sawWarning := 0, 0
+	for _, item := range decode(elsRead.StructuredContent) {
+		if item.Source != "opensearch" || item.Kind != evidence.KindLogLine {
+			continue
+		}
+		sawEls++
+		if item.Severity == evidence.SeverityWarning {
+			sawWarning++
+		}
+	}
+	if sawEls != 2 || sawWarning != 1 {
+		t.Fatalf("elasticsearch product read gave %d items and %d warnings, want 2 and 1", sawEls, sawWarning)
 	}
 	mu.Lock()
 	before := len(requests)

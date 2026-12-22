@@ -196,3 +196,47 @@ func TestOpensearchBindingRejectsSeverityField(t *testing.T) {
 		})
 	}
 }
+
+// #271: the binding declares the product. The default is opensearch, and any
+// other value than the two product names is a validation error.
+func TestOpensearchBindingParsesProduct(t *testing.T) {
+	body := `        source: os
+        indices: [app-logs]
+        query: "level:ERROR"
+        time_field: "t"
+        message_field: message
+        fields: ["t", message]
+`
+	cases := []struct{ name, extra, want string }{
+		{"default", "", "opensearch"},
+		{"explicit", "        product: elasticsearch\n", "elasticsearch"},
+		{"explicit opensearch", "        product: opensearch\n", "opensearch"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			cfg, err := parseOpensearch(t, body+test.extra)
+			if err != nil {
+				t.Fatalf("parse: %v", err)
+			}
+			ref := cfg.Services[0].Sources.Binding("opensearch").(OpensearchRef)
+			if ref.Product != test.want {
+				t.Fatalf("product %q, want %q", ref.Product, test.want)
+			}
+		})
+	}
+}
+
+func TestOpensearchBindingRejectsProduct(t *testing.T) {
+	body := `        source: os
+        indices: [app-logs]
+        query: "level:ERROR"
+        time_field: "t"
+        message_field: message
+        fields: ["t", message]
+        product: kibana
+`
+	_, err := parseOpensearch(t, body)
+	if err == nil || !strings.Contains(err.Error(), "opensearch.product") {
+		t.Fatalf("error %v does not name opensearch.product", err)
+	}
+}

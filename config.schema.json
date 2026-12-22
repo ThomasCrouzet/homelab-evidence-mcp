@@ -756,6 +756,12 @@
                     "pattern": "^[A-Za-z0-9@][A-Za-z0-9@._-]{0,127}$",
                     "description": "Field that holds the message text of a log_line item. The fields list must contain it."
                   },
+                  "product": {
+                    "type": "string",
+                    "enum": ["opensearch", "elasticsearch"],
+                    "default": "opensearch",
+                    "description": "Declared upstream product. opensearch is the default and keeps the present behaviour. elasticsearch is supported from 8.15.0 to 9.6.0, with basic authentication, and its row is unverified."
+                  },
                   "severity_field": {
                     "type": "string",
                     "maxLength": 128,

@@ -276,6 +276,25 @@ Verification levels:
 - `unifi/clients-11.1.61.json`: UniFi Network 11.1.61
   `GET /v1/sites/{siteId}/clients?limit=0&offset=0`. Level: documented-replay.
   Covers a zero-record page with a non-zero `totalCount`.
+- `opensearch/elasticsearch-root-8.15.0.json`: Elasticsearch 8.15.0 `GET /`
+  response. Level: documented-replay. Source: tag `v8.15.0`,
+  `modules/rest-root/src/main/java/org/elasticsearch/rest/root/MainResponse.java`
+  lines 63-80 (fields and tagline). The version values are synthetic.
+- `opensearch/elasticsearch-root-9.6.0.json`: Elasticsearch 9.6.0 `GET /`
+  response. Level: documented-replay. Source: tag `v9.6.0`, same file, lines
+  63-81. The version values are synthetic.
+- `opensearch/elasticsearch-health-8.15.0.json`: Elasticsearch 8.15.0
+  `GET /_cluster/health?level=cluster` response. Level: documented-replay.
+  Source: tag `v8.15.0`,
+  `server/src/main/java/org/elasticsearch/action/admin/cluster/health/ClusterHealthResponse.java`
+  lines 244-260. 9.6.0 writes the same fields plus
+  `unassigned_primary_shards` (tag `v9.6.0`, same file).
+- `opensearch/elasticsearch-search-8.15.0.json`: Elasticsearch 8.15.0
+  `GET /{indices}/_search` response. Level: documented-replay. Source: tag
+  `v8.15.0`, `server/src/main/java/org/elasticsearch/action/search/SearchResponse.java`
+  lines 430-443, and `server/src/main/java/org/elasticsearch/search/SearchHits.java`
+  lines 292-296 for the total hits object. 9.6.0 writes the same shapes (tag
+  `v9.6.0`, `SearchHits.java` lines 292-297).
 - `opensearch/root-3.10.1.json`: OpenSearch 3.10.1 `GET /` response. Level:
   documented-replay. Fields follow `MainResponse.java` lines 119 to 129 and
   `Build.java` (`distribution`). Names are synthetic under `example.internal`.

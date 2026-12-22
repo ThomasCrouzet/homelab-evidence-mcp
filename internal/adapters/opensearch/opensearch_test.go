@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -106,7 +108,7 @@ func TestHealthStates(t *testing.T) {
 				HealthPath: `{"cluster_name":"example-cluster","status":"` + test.status + `","timed_out":false,"number_of_nodes":1,"number_of_data_nodes":1,"discovered_master":true,"discovered_cluster_manager":true,"active_primary_shards":1,"active_shards":2,"relocating_shards":0,"initializing_shards":0,"unassigned_shards":0,"delayed_unassigned_shards":0,"number_of_pending_tasks":0,"number_of_in_flight_fetch":0,"task_max_waiting_in_queue_millis":0,"active_shards_percent_as_number":100.0}`,
 			}}
 			client := newTestClient(t, server)
-			result, err := client.Snapshot(context.Background(), "logs")
+			result, err := client.Snapshot(context.Background(), "logs", "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -154,7 +156,7 @@ func TestHealthTimedOutIsPartial(t *testing.T) {
 	server := &testServer{bodies: map[string]string{
 		HealthPath: `{"status":"green","timed_out":true,"number_of_nodes":1,"number_of_data_nodes":1,"active_primary_shards":1,"active_shards":2,"relocating_shards":0,"initializing_shards":0,"unassigned_shards":0,"delayed_unassigned_shards":0,"active_shards_percent_as_number":100.0}`,
 	}}
-	result, err := newTestClient(t, server).Snapshot(context.Background(), "logs")
+	result, err := newTestClient(t, server).Snapshot(context.Background(), "logs", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +169,7 @@ func TestHealthMissingStatusIsPartial(t *testing.T) {
 	server := &testServer{bodies: map[string]string{
 		HealthPath: `{"timed_out":false,"number_of_nodes":1,"active_shards":1,"unassigned_shards":0}`,
 	}}
-	result, err := newTestClient(t, server).Snapshot(context.Background(), "logs")
+	result, err := newTestClient(t, server).Snapshot(context.Background(), "logs", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +185,7 @@ func TestRefusesServerThatIsNotOpenSearch(t *testing.T) {
 			root = `{"version":{"distribution":"` + distribution + `","number":"8.15.0"}}`
 		}
 		server := &testServer{root: root, bodies: map[string]string{HealthPath: `{"status":"green"}`}}
-		_, err := newTestClient(t, server).Snapshot(context.Background(), "logs")
+		_, err := newTestClient(t, server).Snapshot(context.Background(), "logs", "")
 		if err == nil || !strings.Contains(err.Error(), "OpenSearch") {
 			t.Fatalf("distribution %q: error %v", distribution, err)
 		}
@@ -449,7 +451,7 @@ func TestSearchRecordWithAMisreadTimeLeavesATrace(t *testing.T) {
 // (ClusterHealthResponse.java 467).
 func TestHealthRequestTimeoutGivesNoState(t *testing.T) {
 	server := &testServer{status: map[string]int{HealthPath: http.StatusRequestTimeout}}
-	result, err := newTestClient(t, server).Snapshot(context.Background(), "logs")
+	result, err := newTestClient(t, server).Snapshot(context.Background(), "logs", "")
 	if err == nil || len(result.Items) != 0 || strings.Contains(err.Error(), "upstream-secret-body") {
 		t.Fatalf("result %+v, error %v", result, err)
 	}
@@ -640,5 +642,90 @@ func TestSearchSeverityFieldNeedsTheAllowlist(t *testing.T) {
 				t.Fatalf("not allowlisted field in attributes: %v", attrs)
 			}
 		})
+	}
+}
+
+// readFixture loads one versioned upstream fixture. No test contacts a live
+// service.
+func readFixture(t *testing.T, name string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "upstream", "testdata", "opensearch", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// #271: the declared product decides the root marker. Each product refuses the
+// root of the other one, and the message names the declared product without
+// response content.
+func TestProductDeclarationRefusesTheOtherRoot(t *testing.T) {
+	cases := []struct {
+		name    string
+		product string
+		root    string
+		want    string
+	}{
+		{"elasticsearch refuses opensearch", ProductElasticsearch, readFixture(t, "root-3.10.1.json"), "not Elasticsearch"},
+		{"opensearch refuses elasticsearch", ProductOpensearch, readFixture(t, "elasticsearch-root-8.15.0.json"), "not OpenSearch"},
+		{"default refuses elasticsearch", "", readFixture(t, "elasticsearch-root-8.15.0.json"), "not OpenSearch"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			server := &testServer{root: test.root}
+
+			_, err := newTestClient(t, server).Snapshot(context.Background(), "logs", test.product)
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("error %v does not name %q", err, test.want)
+			}
+			if strings.Contains(err.Error(), "You Know") || strings.Contains(err.Error(), "distribution") {
+				t.Fatalf("error carries response content: %v", err)
+			}
+		})
+	}
+}
+
+// #271: the three routes of the documented Elasticsearch fixtures replay for
+// both versions of the proven range.
+func TestElasticsearchFixtureReadSet(t *testing.T) {
+	for _, root := range []string{"elasticsearch-root-8.15.0.json", "elasticsearch-root-9.6.0.json"} {
+		t.Run(root, func(t *testing.T) {
+			end := time.Date(2026, 12, 21, 11, 0, 0, 0, time.UTC)
+			server := &testServer{root: readFixture(t, root), bodies: map[string]string{
+				"/_cluster/health":  readFixture(t, "elasticsearch-health-8.15.0.json"),
+				"/app-logs/_search": readFixture(t, "elasticsearch-search-8.15.0.json"),
+			}}
+			binding := Binding{Product: ProductElasticsearch, Indices: []string{"app-logs"}, Query: "level:ERROR", TimeField: "@timestamp",
+				MessageField: "message", Fields: []string{"@timestamp", "message", "level", "service"}}
+			client := newTestClient(t, server)
+			health, err := client.Snapshot(context.Background(), "logs", ProductElasticsearch)
+			if err != nil || health.Partial || len(health.Items) != 1 || health.Items[0].Attributes["status"] != "green" {
+				t.Fatalf("health %+v err %v", health, err)
+			}
+			window, err := client.Window(context.Background(), Options{Binding: binding, Start: end.Add(-time.Hour), End: end})
+			if err != nil || window.Partial || len(window.Items) != 2 || window.Discarded != 0 {
+				t.Fatalf("window %+v err %v", window, err)
+			}
+			if window.Items[0].Attributes["log.level"] != nil {
+				t.Fatalf("a field outside the allowlist reached the evidence")
+			}
+		})
+	}
+}
+
+// #271: a release outside the proven range is read and reported as a partial
+// read, the same way the adapter reports an OpenSearch read that it cannot
+// trust.
+func TestElasticsearchVersionOutsideTheRangeIsPartial(t *testing.T) {
+	root := strings.Replace(readFixture(t, "elasticsearch-root-8.15.0.json"), `"8.15.0"`, `"7.17.9"`, 1)
+	server := &testServer{root: root, bodies: map[string]string{
+		"/_cluster/health": readFixture(t, "elasticsearch-health-8.15.0.json"),
+	}}
+	health, err := newTestClient(t, server).Snapshot(context.Background(), "logs", ProductElasticsearch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !health.Partial {
+		t.Fatalf("a release outside the proven range is not reported: %+v", health)
 	}
 }
