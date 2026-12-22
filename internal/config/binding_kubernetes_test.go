@@ -1,10 +1,15 @@
 package config
 
 import (
+	"encoding/json"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/jsonschema-go/jsonschema"
+	"gopkg.in/yaml.v3"
 )
 
 // kubernetesDocument puts service entries below a kubernetes source and a
@@ -219,5 +224,57 @@ func TestKubernetesBindingRefusesALongWorkloadName(t *testing.T) {
 	body := `{source: cluster, namespaces: [media], workloads: ['Deployment/` + name + `']}`
 	if _, err := parseKubernetesBinding(body); err == nil {
 		t.Fatal("expected an error for a name above 253 characters")
+	}
+}
+
+// TestKubernetesWorkloadsSchemaAgreesWithTheServer detects a workload list
+// that the schema and the server do not judge in the same way.
+func TestKubernetesWorkloadsSchemaAgreesWithTheServer(t *testing.T) {
+	raw, err := os.ReadFile("../../config.schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema jsonschema.Schema
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := schema.Resolve(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type testCase struct {
+		workloads string
+		valid     bool
+	}
+	cases := []testCase{
+		{"'Deployment/media.api'", true},
+		{"'Deployment/media', 'Job/media'", true},
+		{"'Deployment/media', 'Deployment/media'", false},
+		{"'deployment/media'", false},
+		{"' Deployment/media'", false},
+		{"'Deployment/ media'", false},
+		{"'Deployment/media '", false},
+		{"'Deployment/app..api'", false},
+		{"'Deployment/app.-x'", false},
+		{"'Deployment/'", false},
+		{"'Pod/media'", false},
+	}
+	for kind := range kubernetesWorkloadKinds {
+		cases = append(cases,
+			testCase{"'" + kind + "/" + strings.Repeat("a", kubernetesNameMax) + "'", true},
+			testCase{"'" + kind + "/" + strings.Repeat("a", kubernetesNameMax+1) + "'", false})
+	}
+	for _, test := range cases {
+		document := kubernetesDocument("  - id: media\n    display_name: Media\n    sources:\n      kubernetes: {source: cluster, namespaces: [media], workloads: [" + test.workloads + "]}\n")
+		var value any
+		if err := yaml.Unmarshal(document, &value); err != nil {
+			t.Fatal(err)
+		}
+		_, serverErr := Parse(document)
+		schemaErr := resolved.Validate(value)
+		if (serverErr == nil) != test.valid || (schemaErr == nil) != test.valid {
+			t.Errorf("workloads [%.40s] of %d bytes: server error %v, schema accepts %t, want valid %t",
+				test.workloads, len(test.workloads), serverErr, schemaErr == nil, test.valid)
+		}
 	}
 }
