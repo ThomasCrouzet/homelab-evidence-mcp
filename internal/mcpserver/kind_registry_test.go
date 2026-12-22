@@ -283,6 +283,12 @@ func TestFeatureWordsMatchKindNames(t *testing.T) {
 	if got := app.kindFeatures(); !slices.Equal(got, want) {
 		t.Fatalf("features %v, want %v", got, want)
 	}
+	// The documented example kind follows the same rule, because a reader of
+	// docs/adding-an-adapter.md copies its word.
+	example := exampleKind()
+	if example.Feature != string(example.Name) {
+		t.Fatalf("the example kind feature %q, want its kind name %q", example.Feature, example.Name)
+	}
 }
 
 // TestDockerSourceAPIVersionReachesClient proves that the configured Engine API
