@@ -450,9 +450,10 @@ The Proxmox Backup Server adapter has this behavior:
   read sends `errors=1`, so it reports `not_read_for_failed_crons` and does not
   claim that no backup succeeded. Every task item states the effective window.
   The adapter never reports a backup task as healthy.
-- Minimum ACLs are `DatastoreAudit` on the configured datastore for the usage
-  and datastore list routes, and `Sys.Audit` on `/system/tasks` to see tasks of
-  other users. Token permissions cannot exceed the user permissions.
+- The minimum is the `DatastoreAudit` role on `/datastore/{store}` for the usage
+  and datastore list routes. To see tasks of other users, also assign the
+  `Audit` role on `/system/tasks`: it holds the `Sys.Audit` privilege. Token
+  permissions cannot exceed the user permissions.
 
 ## Metrics
 

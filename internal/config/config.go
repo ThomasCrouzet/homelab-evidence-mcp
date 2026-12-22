@@ -1232,10 +1232,20 @@ func ResolveToken(src Source) (string, error) {
 		if v == "" {
 			return "", fmt.Errorf("environment variable %s is empty", src.TokenEnv)
 		}
+		if isTemplatePlaceholder(v) {
+			return "", fmt.Errorf("token_env: value is a template placeholder")
+		}
 		return v, nil
 	}
 	if src.TokenFile != "" {
-		return readSecretFile(src.TokenFile)
+		v, err := readSecretFile(src.TokenFile)
+		if err != nil {
+			return "", err
+		}
+		if isTemplatePlaceholder(v) {
+			return "", fmt.Errorf("token_file: value is a template placeholder")
+		}
+		return v, nil
 	}
 	return "", nil
 }

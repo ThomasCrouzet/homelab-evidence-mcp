@@ -565,6 +565,10 @@ config ok
 ## Use your own stack
 
 1. Copy the configuration outside the repository, with mode `0600`.
+   To start from a validated stack template instead, run
+   `homelab-evidence-mcp --list-templates`, then
+   `homelab-evidence-mcp --init <template> --output <path>`.
+   See [configuration templates](configuration-templates.md).
 2. Replace each `base_url`, for example with `https://gatus.example.internal`.
 3. Replace the identities in `services` with the names in your sources.
 4. Supply the credential through `token_env` or an owner-only `token_file`.

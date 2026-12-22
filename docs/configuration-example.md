@@ -231,7 +231,7 @@ protects the page, use source `auth` with `scheme: basic` or
 
 On Unix, store the configuration file in a directory that is not in the
 repository. Set its mode to `0600`. On Windows, set a user-only ACL. The
-binary does not examine Windows ACLs.
+binary does not examine the ACL of the configuration file.
 
 ## Source request rate
 

@@ -8,6 +8,12 @@ This file records project changes. Its format uses
 
 ### Added
 
+- Add `--init <template> --output <path>` and `--list-templates`. They write a
+  validated starting configuration for a container, metrics, or Proxmox stack,
+  with no network request. An existing file stays unchanged without `--force`.
+  See `docs/configuration-templates.md`.
+- Refuse a credential that is a template placeholder: a value in angle brackets,
+  `REPLACE_ME`, or `REPLACE-ME`. The error does not print the value.
 - Add an optional `auth` block for each source with the `bearer`, `basic`,
   `header`, `pve_api_token`, and `pbs_api_token` schemes. Each secret comes from
   an environment variable or an owner-only file. The older token fields keep

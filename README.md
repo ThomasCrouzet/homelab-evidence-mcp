@@ -262,14 +262,28 @@ cannot verify the binary.
 
 ### Configure your sources
 
-1. Copy [config.example.yaml](config.example.yaml) outside the repository.
-2. On Unix, restrict configuration access with `chmod 600 /path/config.yaml`.
-3. On Windows, set a user-only ACL. The binary does not inspect Windows ACLs.
-4. Set source URLs and service bindings for your environment.
-5. Supply tokens through `token_env` or an owner-only `token_file`. For another
+1. Generate a starting configuration from a stack template:
+
+   ```bash
+   homelab-evidence-mcp --list-templates
+   homelab-evidence-mcp --init containers --output /path/config.yaml
+   ```
+
+   Set the environment variables and `base_url` values from the next steps.
+   See [configuration templates](docs/configuration-templates.md).
+2. Alternatively, copy [config.example.yaml](config.example.yaml) outside the
+   repository.
+   `config.example.yaml` is the complete reference for every section.
+3. On Unix, restrict configuration access with `chmod 600 /path/config.yaml`.
+4. On Windows, set a user-only ACL on the configuration file. The binary does
+   not inspect the ACL of the configuration file. For a `token_file`, it
+   refuses an allow entry for an identity other than the current user, SYSTEM,
+   or Administrators.
+5. Set source URLs and service bindings for your environment.
+6. Supply tokens through `token_env` or an owner-only `token_file`. For another
    scheme, use an `auth` block. See [authentication](docs/authentication.md).
-6. For Healthchecks, supply a read-only API key.
-7. Validate the configuration:
+7. For Healthchecks, supply a read-only API key.
+8. Validate the configuration:
 
 ```bash
 homelab-evidence-mcp --config /path/config.yaml --validate

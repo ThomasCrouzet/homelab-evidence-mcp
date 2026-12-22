@@ -128,7 +128,7 @@ release that the live check used.
   Access path: `GET /status/datastore-usage`, `GET /admin/datastore`, and
   `GET /nodes/{node}/tasks` with `pbs_api_token`
   Gap: no live check. `GET /version` is documented but the adapter does not call
-  it. The task ACL needs `Sys.Audit` on `/system/tasks` to see tasks of other
+  it. The token needs the `Audit` role on `/system/tasks` to see tasks of other
   users. The adapter never calls `stop_task`.
 - **OPNsense**:
   Compatibility: unverified
@@ -285,13 +285,13 @@ the upstream scope:
   RoleBinding example in [api-compatibility.md](api-compatibility.md).
 - Proxmox VE: use a `PVEAPIToken` with the `PVEAuditor` role on `/`. The API
   filters every list by the token ACL and returns no marker for a hidden row.
-  The narrowest scope is a per-path ACL with `Sys.Audit` on `/nodes`, `VM.Audit`
-  on `/vms`, and `Datastore.Audit` on `/storage`.
-- Proxmox Backup Server: use an API token with `DatastoreAudit` on the
-  configured datastore and `Sys.Audit` on `/system/tasks` for task history of
-  other users. Token permissions cannot exceed the user permissions. The
-  narrowest scope is a proxy rule that permits `GET` on `/status/datastore-usage`,
-  `/admin/datastore`, and `/nodes/{node}/tasks`.
+  For a narrower scope, assign the role only on `/nodes/{node}`, `/vms/{vmid}`,
+  and `/storage/{storage}` of the configured objects.
+- Proxmox Backup Server: use an API token with the `DatastoreAudit` role on
+  the configured datastore and the `Audit` role on `/system/tasks` for task
+  history of other users. Token permissions cannot exceed the user permissions.
+  The narrowest scope is a proxy rule that permits `GET` on
+  `/status/datastore-usage`, `/admin/datastore`, and `/nodes/{node}/tasks`.
 - OPNsense: an API key inherits the privileges of its user. The server cannot
   limit the key to read operations. Use a separate user with only the Web GUI
   privileges that grant read access to the Firmware Status, Interfaces Overview,
