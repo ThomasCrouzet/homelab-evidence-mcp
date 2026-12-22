@@ -180,6 +180,27 @@ func TestWriteExclusiveLeavesNoPartialFileOnFailure(t *testing.T) {
 	}
 }
 
+// limitFileSize bounds the size of each file that this process writes to 512
+// bytes. The end of the test restores the limit, because a test binary with
+// coverage writes its report after the test.
+func limitFileSize(t *testing.T) {
+	t.Helper()
+	var initial syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &initial); err != nil {
+		t.Fatal(err)
+	}
+	limited := initial
+	limited.Cur = 512
+	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &limited); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &initial); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
 // TestWriteLimitHelperProcess is the child of the failure test. It bounds the
 // file size below the template size, so the write fails with EFBIG.
 func TestWriteLimitHelperProcess(t *testing.T) {
@@ -190,9 +211,7 @@ func TestWriteLimitHelperProcess(t *testing.T) {
 	if path == "" {
 		t.Fatal("HEM_WRITE_LIMIT_PATH is empty")
 	}
-	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: 512, Max: 512}); err != nil {
-		t.Fatal(err)
-	}
+	limitFileSize(t)
 	template, ok := Lookup("containers")
 	if !ok {
 		t.Fatal("containers template is absent")
@@ -220,9 +239,7 @@ func TestWriteExclusiveFallbackRemovesAPartialFile(t *testing.T) {
 	}
 	if path := os.Getenv(variable); path != "" {
 		limited := func(old, new string) error {
-			if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: 512, Max: 512}); err != nil {
-				t.Fatal(err)
-			}
+			limitFileSize(t)
 			return &os.LinkError{Op: "link", Old: old, New: new, Err: syscall.EPERM}
 		}
 		err := writeExclusiveWith(template, path, limited, os.Remove)
@@ -259,5 +276,28 @@ func TestWriteExclusiveReportsAnotherLinkError(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
 		t.Fatalf("the failed publish left entries %v, error=%v", entries, err)
+	}
+}
+
+// TestWriteReplaceRemovesTheTemporaryFileOnFailure proves that a failed replace
+// keeps the target and leaves no temporary file. A rename over a directory
+// fails.
+func TestWriteReplaceRemovesTheTemporaryFileOnFailure(t *testing.T) {
+	template, ok := Lookup("containers")
+	if !ok {
+		t.Fatal("containers template is absent")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	err := writeReplace(template, path)
+	if err == nil || !strings.Contains(err.Error(), "replace output file") {
+		t.Fatalf("error=%v, want a failed replace", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || !entries[0].IsDir() {
+		t.Fatalf("the failed replace left entries %v, error=%v", entries, err)
 	}
 }
