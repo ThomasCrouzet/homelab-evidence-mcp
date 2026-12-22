@@ -43,7 +43,9 @@ func lokiKind() registry.Kind {
 				if !ok {
 					return bindingMismatch(evidence.SourceLoki)
 				}
-				return collectLoki(ctx, host, serviceID, ref, window.Start, window.End, "", "", 1)
+				outcome, items := collectLoki(ctx, host, serviceID, ref, window.Start, window.End, "", "", 1)
+				clearDiagnosticTruncation(&outcome, len(items))
+				return outcome, items
 			},
 		},
 	}

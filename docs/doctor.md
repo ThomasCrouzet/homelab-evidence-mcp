@@ -95,6 +95,12 @@ fault. The doctor still fails an ntfy source for a reachability,
 authorization, decoding, or binding fault: a wrong topic, a malformed replay,
 HTTP 401 or 403, and a timeout remain failures.
 
+The same rule applies to Loki, Grafana, and Gotify. More available records than
+the diagnostic read needs, and the history coverage of Gotify, are not faults. A
+response that the body limit cuts and a discarded record remain incomplete.
+Grafana gives an empty list for a dashboard that the token cannot read, so an
+empty Grafana result also remains incomplete.
+
 ## Deadlines
 
 `--doctor` uses the configured `limits.per_source_timeout` for each adapter call

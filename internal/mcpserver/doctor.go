@@ -96,7 +96,9 @@ func (a *App) Doctor(ctx context.Context) DoctorReport {
 						continue
 					}
 					binding := service.Sources.Binding(kindName)
-					window := registry.Window{Start: windowStart, End: now, Limit: 1, LogLimit: 1}
+					// No item limit: a limit of one would report a healthy
+					// binding with two items as truncated.
+					window := registry.Window{Start: windowStart, End: now}
 					a.doctorBinding(ctx, &mu, byName, binding.SourceName(), service.ID, func(ctx context.Context) (evidence.SourceOutcome, []evidence.Item) {
 						return kind.Collector.Doctor()(ctx, a, service.ID, binding, window)
 					})

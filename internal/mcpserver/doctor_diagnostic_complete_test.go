@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,90 +15,111 @@ import (
 	"time"
 )
 
-// A doctor read asks for one record to prove reachability, decoding, and a
-// matching binding. More available records are not a diagnostic fault.
-func TestStdioDoctorDiagnosticLimitIsComplete(t *testing.T) {
+type diagnosticReport struct {
+	Complete bool `json:"complete"`
+	Sources  []struct {
+		Name     string `json:"name"`
+		Status   string `json:"status"`
+		Reason   string `json:"reason"`
+		Complete bool   `json:"complete"`
+	} `json:"sources"`
+}
+
+// runDiagnostic starts one fixture server and runs the doctor on one binding.
+// Exit code 1 is the documented code of an incomplete report.
+func runDiagnostic(t *testing.T, kind, limits, binding, contentType, body string) diagnosticReport {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-
-	metrics := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
-		_, _ = w.Write([]byte("# HELP lane_metric Synthetic metric.\n# TYPE lane_metric gauge\nlane_metric{site=\"one\"} 1\nlane_metric{site=\"two\"} 2\n"))
+		w.Header().Set("Content-Type", contentType)
+		_, _ = w.Write([]byte(body))
 	}))
-	defer metrics.Close()
-	now := time.Now().UTC().UnixMilli()
-	grafana := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		_, _ = w.Write([]byte(`[{"id":1,"time":` + doctorJSONNumber(now) + `,"timeEnd":` + doctorJSONNumber(now) + `,"tags":["env:test"],"text":"synthetic"}]`))
-	}))
-	defer grafana.Close()
+	defer server.Close()
 
-	dir := t.TempDir()
-	configPath := filepath.Join(dir, "config.yaml")
-	configText := `version: 1
-limits:
-  per_source_timeout: 5s
-  total_timeout: 10s
+	configPath := filepath.Join(t.TempDir(), "config.yaml")
+	configText := fmt.Sprintf(`version: 1
+limits: { per_source_timeout: 5s, total_timeout: 10s%s }
 sources:
-  metrics-live:
-    kind: metrics
-    base_url: ` + metrics.URL + `
-  grafana-live:
-    kind: grafana
-    base_url: ` + grafana.URL + `
+  live: { kind: %s, base_url: %q }
 services:
-  - id: exporter
+  - id: app
     sources:
-      metrics: { source: metrics-live, families: [lane_metric], labels: [] }
-  - id: annotations
-    sources:
-      grafana: { source: grafana-live, tags: ["env:test"] }
-`
+      %s: { source: live, %s }
+`, limits, kind, server.URL, kind, binding)
 	if err := os.WriteFile(configPath, []byte(configText), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	binary := stdioTestBinary(t, ctx)
 	var stdout, stderr strings.Builder
-	command := exec.CommandContext(ctx, binary, "--config", configPath, "--doctor", "--json")
+	command := exec.CommandContext(ctx, stdioTestBinary(t, ctx), "--config", configPath, "--doctor", "--json")
 	command.Stdout = &stdout
 	command.Stderr = &stderr
 	err := command.Run()
-	var report struct {
-		Complete bool `json:"complete"`
-		Sources  []struct {
-			Name     string `json:"name"`
-			Status   string `json:"status"`
-			Reason   string `json:"reason"`
-			Complete bool   `json:"complete"`
-		} `json:"sources"`
+	var exitErr *exec.ExitError
+	if err != nil && (!errors.As(err, &exitErr) || exitErr.ExitCode() != 1) {
+		t.Fatalf("doctor exit=%v\nstdout=%s\nstderr=%s", err, stdout.String(), stderr.String())
 	}
-	if decodeErr := json.Unmarshal([]byte(stdout.String()), &report); decodeErr != nil {
-		t.Fatalf("doctor JSON: %v\nstdout=%s\nstderr=%s", decodeErr, stdout.String(), stderr.String())
+	var report diagnosticReport
+	if err := json.Unmarshal([]byte(stdout.String()), &report); err != nil {
+		t.Fatalf("doctor JSON: %v\nstdout=%s\nstderr=%s", err, stdout.String(), stderr.String())
 	}
-	if err != nil {
-		var exitErr *exec.ExitError
-		if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
-			t.Fatalf("doctor exit=%v\nstdout=%s\nstderr=%s", err, stdout.String(), stderr.String())
-		}
+	if len(report.Sources) != 1 {
+		t.Fatalf("sources: %+v", report)
 	}
-	if !report.Complete || len(report.Sources) != 2 {
-		t.Fatalf("doctor report incomplete: %+v", report)
-	}
-	for _, source := range report.Sources {
-		if source.Status != "ok" || source.Reason != "" || !source.Complete {
-			t.Fatalf("source %s: status=%s reason=%s complete=%t", source.Name, source.Status, source.Reason, source.Complete)
-		}
+	return report
+}
+
+// A healthy binding with more than one record is not a diagnostic fault.
+func TestStdioDoctorHealthyBindingIsComplete(t *testing.T) {
+	now := time.Now().UTC().Add(-time.Minute)
+	date := now.Format(time.RFC3339)
+	old := now.Add(-time.Hour).Format(time.RFC3339)
+	const gotifyPage = `{"paging":{"size":2,"limit":200,"since":%d%s},"messages":[` +
+		`{"id":9,"appid":7,"title":"a","message":"a","priority":4,"date":"%s"},` +
+		`{"id":8,"appid":7,"title":"b","message":"b","priority":4,"date":"%s"}]}`
+	for name, test := range map[string]struct{ kind, binding, contentType, body string }{
+		"metrics": {"metrics", "families: [lane_metric], labels: []", "text/plain; version=0.0.4",
+			"# TYPE lane_metric gauge\nlane_metric{site=\"one\"} 1\nlane_metric{site=\"two\"} 2\n"},
+		"grafana": {"grafana", `tags: ["env:test"]`, "application/json",
+			fmt.Sprintf(`[{"id":2,"time":%d,"tags":["env:test"],"text":"b"},{"id":1,"time":%d,"tags":["env:test"],"text":"a"}]`,
+				now.UnixMilli(), now.UnixMilli()-1000)},
+		"loki": {"loki", `selector: '{container="app"}'`, "application/json",
+			fmt.Sprintf(`{"status":"success","data":{"resultType":"streams","result":[{"stream":{"container":"app"},"values":[["%d","b"],["%d","a"]]}]}}`,
+				now.UnixNano(), now.UnixNano()-1000)},
+		"gotify": {"gotify", "application_id: 7", "application/json",
+			fmt.Sprintf(gotifyPage, 0, "", date, date)},
+		"gotify with older messages": {"gotify", "application_id: 7, retention: 24h", "application/json",
+			fmt.Sprintf(gotifyPage, 8, `,"next":"/application/7/message?limit=200&since=8"`, date, old)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			report := runDiagnostic(t, test.kind, "", test.binding, test.contentType, test.body)
+			if source := report.Sources[0]; !report.Complete || source.Status != "ok" || source.Reason != "" || !source.Complete {
+				t.Fatalf("the doctor reports a healthy binding as incomplete: %+v", report)
+			}
+		})
 	}
 }
 
-func doctorJSONNumber(value int64) string {
-	encoded, _ := json.Marshal(value)
-	return string(encoded)
+// A response above the body limit and an invalid record are real losses. The
+// doctor must report them.
+func TestStdioDoctorReportsRealLoss(t *testing.T) {
+	date := time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)
+	for name, test := range map[string]struct{ kind, limits, binding, contentType, body, reason string }{
+		"metrics cut body": {"metrics", ", max_body_bytes: 4096", "families: [lane_metric], labels: []", "text/plain; version=0.0.4",
+			"# TYPE lane_metric gauge\nlane_metric 1\n# TYPE other_metric gauge\n" + strings.Repeat("other_metric 1\n", 1000), "truncated"},
+		"gotify invalid record": {"gotify", "", "application_id: 7", "application/json",
+			`{"paging":{"size":2,"limit":200,"since":0},"messages":[{"id":9,"appid":7,"title":"a","message":"a","priority":4,"date":"` + date + `"},{"id":"bad"}]}`,
+			"partial_invalid_records"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			report := runDiagnostic(t, test.kind, test.limits, test.binding, test.contentType, test.body)
+			if source := report.Sources[0]; report.Complete || source.Complete || source.Reason != test.reason {
+				t.Fatalf("the doctor hides a loss: %+v", report)
+			}
+		})
+	}
 }

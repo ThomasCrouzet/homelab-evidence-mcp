@@ -147,6 +147,8 @@ This file records project changes. Its format uses
 - Keep one order for Healthchecks checks with equal times after a server restart.
 - Give the time of the current read in `retrieved_at` when the source response
   cache supplies the response. `observed_at` keeps the collection time.
+- Report a healthy Loki binding with more than one available line as complete in
+  `--doctor`. The diagnostic read of one line reported `truncated` before.
 
 ### Security
 
