@@ -249,10 +249,10 @@ expression for one segment, and the expression does not cross a slash.
 
 Tests: `TestProxyExamplesMatchAdapterRequests` compares each route list with
 the requests that the adapter sends to a local `httptest` server, in both
-directions. `TestProxyExamplesDenyWritesAndUnlistedPaths` runs the Caddy binary on
-the example and proves that a permitted request passes and that a write method,
-an unlisted path, and an incomplete query string are denied. The second test
-skips when the binary is absent, so it is not proof in that run.
+directions. `TestProxyExamplesDenyWritesAndUnlistedPaths` runs the Caddy
+binary on the example. It proves that a permitted request passes and that a
+write method, an unlisted path, and an incomplete query string are denied. The
+second test skips when the binary is absent, so it is not proof in that run.
 
 ## Compatibility
 
