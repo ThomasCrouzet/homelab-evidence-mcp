@@ -1,0 +1,24 @@
+{
+  "data": [
+    {
+      "store": "store-a",
+      "total": 1000000000000,
+      "used": 400000000000,
+      "avail": 600000000000,
+      "backend-type": "filesystem",
+      "mount-status": "mounted",
+      "estimated-full-date": 1798761600,
+      "error": null
+    },
+    {
+      "store": "store-other",
+      "total": 2000000000000,
+      "used": 100000000000,
+      "avail": 1900000000000,
+      "backend-type": "s3",
+      "mount-status": "mounted",
+      "estimated-full-date": 0,
+      "error": null
+    }
+  ]
+}

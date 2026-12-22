@@ -381,6 +381,63 @@ The Alertmanager adapter has this behavior:
 - The snapshot read keeps every record that the routes return. Only the local
   item and body bounds truncate it, and both stay visible.
 
+## Proxmox Backup Server
+
+The Proxmox Backup Server adapter has this behavior:
+
+- The adapter sends `GET /status/datastore-usage` and `GET /admin/datastore`
+  for `service_status`, and `GET /nodes/{node}/tasks` for `incident_context`
+  and `failed_crons`. The client rejects a redirect and cannot change the
+  method. The adapter never calls `stop_task` or a write route.
+- The binding fixes one datastore and one node. The task route sends the fixed
+  `store` filter and node path. A tool argument cannot select another datastore
+  or node.
+- Only the configured datastore row enters the evidence. A datastore absent
+  from the ACL-filtered usage list gives `unmatched_binding` and is not an empty
+  result.
+- A `200` usage row with an `error` string or `avail: -1` is a failed datastore.
+  The adapter keeps the `resource_state` item with severity `error`,
+  `attributes.datastore_error: true`, `complete: false`, and
+  `reason: partial_fetch`. The `-1` sentinel is not a byte count. The source
+  error text stays out of the evidence.
+- A maintenance entry maps to `read-only`, `offline`, `delete`, `unmount`, or
+  `s3-refresh` and sets severity `warning`. The upstream set is open, so an
+  unknown value becomes `other` and never raw text. The datastore list body
+  contains settings, so it stays out of the source cache through
+  `httpx.WithoutStore`. The `comment` field stays out of the evidence.
+- `estimated-full-date` becomes `attributes.estimated_full_at` when it is a
+  usable epoch. It is an estimate, not a deadline. An epoch before the read sets
+  `attributes.estimated_full_past: true` and means flat or falling usage. An
+  out-of-range value sets `attributes.estimated_full_invalid: true` and is not
+  written as a date.
+- The task reads cover the backup, verification, and prune worker types. Other
+  worker types stay out. The task bound is the smaller of the configured
+  `task_limit`, the item limit, and the request limit. The request sends the
+  bound plus one as a page hint, reads one page, and never sends `limit=0`. The
+  newest tasks are kept, a cut sets `local_truncated`, and `Order` stays stable.
+- A task `starttime` becomes `observed_at` with `source_time_known: true` and
+  `source_zone_known: true`. The state is `ok`, `error`, `warning`, `running`,
+  or `unknown` from `status` and `exitstatus`. The `upid`, user, token name,
+  worker id, and exit message stay out. The source id is a keyed opaque id.
+- A backup, verification, or prune task is an `event` item. A failed task is a
+  `cron_check` item. A malformed task row is counted in `discarded` and gives
+  `partial_invalid_records`. An empty or absent task array stays explicit and
+  never proves complete coverage.
+- The task log rotates and the API does not expose its retention. Every task
+  read reports `complete: false` with `retention_limited`. The configured
+  `task_window` caps the span of one read and sets `attributes.window_clamped`
+  when it shortens the requested window.
+- There is no upstream field for the last good backup. When a successful backup
+  task is in the returned window, the adapter reports
+  `attributes.last_successful_backup: observed`, its time, and its age against
+  the read time. Otherwise it reports `missing_in_read_window`. A failed-cron
+  read sends `errors=1`, so it reports `not_read_for_failed_crons` and does not
+  claim that no backup succeeded. Every task item states the effective window.
+  The adapter never reports a backup task as healthy.
+- Minimum ACLs are `DatastoreAudit` on the configured datastore for the usage
+  and datastore list routes, and `Sys.Audit` on `/system/tasks` to see tasks of
+  other users. Token permissions cannot exceed the user permissions.
+
 ## Metrics
 
 The metrics adapter has this behavior:

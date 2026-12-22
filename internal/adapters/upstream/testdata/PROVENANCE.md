@@ -78,6 +78,28 @@ Verification levels:
   Level: synthetic-contract. Covers a counter, a gauge, a histogram with three
   buckets and `+Inf`, a summary with two quantiles, build information, and a
   label set. No sample has a timestamp, because a scrape carries no event time.
+- `proxmox-backup/datastore-usage-4.2.15-1.json`: Proxmox Backup Server
+  4.2.15-1 `GET /status/datastore-usage`. Level: documented-replay. Covers the
+  configured datastore, a second datastore under `s3`, and an estimate.
+- `proxmox-backup/datastore-admin-4.2.15-1.json`: Proxmox Backup Server
+  4.2.15-1 `GET /admin/datastore`. Level: documented-replay. Covers a free-text
+  comment that must stay out of evidence and a null maintenance block.
+- `proxmox-backup/tasks-success-4.2.15-1.json`: Proxmox Backup Server
+  4.2.15-1 `GET /nodes/{node}/tasks`. Level: documented-replay. Covers a
+  stopped backup task with exit status `OK`.
+- `proxmox-backup/tasks-failed-4.2.15-1.json`: Proxmox Backup Server
+  4.2.15-1 `GET /nodes/{node}/tasks`. Level: documented-replay. Covers a
+  stopped backup task with an error exit status.
+- `proxmox-backup/tasks-running-4.2.15-1.json`: Proxmox Backup Server
+  4.2.15-1 `GET /nodes/{node}/tasks`. Level: documented-replay. Covers a
+  running backup task with no end state.
+- `proxmox-backup/tasks-empty-4.2.15-1.json`: Proxmox Backup Server
+  4.2.15-1 `GET /nodes/{node}/tasks`. Level: synthetic-contract. Covers an
+  empty task history inside the window.
+- `proxmox-backup/tasks-stale-4.2.15-1.json`: Proxmox Backup Server
+  4.2.15-1 `GET /nodes/{node}/tasks`. Level: synthetic-contract. Covers a
+  successful backup task that is older than the default task span.
+
 - `metrics/openmetrics-v1.0.0-counter-unit.txt`: OpenMetrics v1.0.0 test vector
   `tests/testdata/parsers/counter_unit/metrics.txt`, byte for byte from the
   release tag, licence Apache License 2.0.

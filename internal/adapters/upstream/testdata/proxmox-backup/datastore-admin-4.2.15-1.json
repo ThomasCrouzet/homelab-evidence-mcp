@@ -1,0 +1,16 @@
+{
+  "data": [
+    {
+      "store": "store-a",
+      "comment": "fixture comment",
+      "backend-type": "filesystem",
+      "maintenance": null
+    },
+    {
+      "store": "store-other",
+      "comment": "other fixture comment",
+      "backend-type": "s3",
+      "maintenance": null
+    }
+  ]
+}

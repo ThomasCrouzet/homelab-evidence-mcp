@@ -19,7 +19,8 @@
 
 For homelab operators investigating an incident, this Go binary collects
 evidence from Gatus, Docker Engine, Loki, Healthchecks, Beszel, ntfy,
-Prometheus, Alertmanager, metrics endpoints, Kubernetes, and Proxmox VE.
+Prometheus, Alertmanager, metrics endpoints, Kubernetes, Proxmox VE, and
+Proxmox Backup Server.
 A configured `service_id` connects each service's identities across sources.
 The MCP client receives one redacted timeline with timestamps, source states,
 and collection limits.
@@ -62,6 +63,7 @@ All routes below use `GET`.
 | Metrics | `/metrics` | Numeric samples |
 | Kubernetes | `/api/v1/namespaces/{ns}/pods` | Pod state, events |
 | Proxmox | `/cluster/resources` and `/nodes/{node}/tasks` | State, tasks |
+| Proxmox Backup | `/status/datastore-usage` | Datastore state and tasks |
 
 Gatus selects the latest status by the greatest valid timestamp. An undated
 record or a record without a success field makes the snapshot coverage

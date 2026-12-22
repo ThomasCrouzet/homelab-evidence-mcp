@@ -98,7 +98,7 @@
         "properties": {
           "kind": {
             "type": "string",
-            "enum": ["gatus", "docker", "loki", "healthchecks", "beszel", "ntfy", "prometheus", "alertmanager", "metrics", "kubernetes", "proxmox"]
+            "enum": ["gatus", "docker", "loki", "healthchecks", "beszel", "ntfy", "prometheus", "alertmanager", "metrics", "kubernetes", "proxmox", "proxmox_backup"]
           },
           "base_url": {
             "type": "string",
@@ -544,6 +544,34 @@
                   "max_storages": { "type": "integer", "minimum": 1, "maximum": 128, "description": "Bound the storage records of one read. The default is 32." },
                   "task_limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Bound the task records of one window read. The default is 50." },
                   "task_retention": { "type": "string", "pattern": "^[0-9]+(ns|us|ms|s|m|h)$", "description": "Set the task history retention of the cluster. Use 1h through 8760h. The default is 168h. A task window always reports retention_limited, because the API does not publish its retention." }
+                }
+              },
+              "proxmox_backup": {
+                "type": "object",
+                "required": ["source", "datastore"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "datastore": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+                    "description": "The one datastore that this binding reads. Task reads pass this name as the fixed store filter."
+                  },
+                  "node": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+                    "description": "The node for the fixed task route. The default is localhost."
+                  },
+                  "task_limit": { "type": "integer", "minimum": 1, "maximum": 200 },
+                  "task_window": {
+                    "type": "string",
+                    "pattern": "^[0-9]+(ns|us|ms|s|m|h)$",
+                    "description": "Cap the time span of one task read. Use 1m through 720h. The default is 168h."
+                  }
                 }
               }
             }

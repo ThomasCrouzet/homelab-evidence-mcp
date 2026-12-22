@@ -9,6 +9,8 @@ This example has this topology:
 - The MCP client host runs `homelab-evidence-mcp` as a stdio process.
 - The monitoring host gives access to Gatus, Loki, Healthchecks, Beszel, ntfy,
   Prometheus, Alertmanager, the metrics endpoints, and the Kubernetes API.
+  Prometheus, Alertmanager, the metrics endpoints, and a Proxmox Backup Server
+  endpoint.
 - Each Docker host gives access through a read-limited socket proxy.
 
 ## Pilot services
@@ -80,6 +82,13 @@ sources:
       scheme: pve_api_token
       token_id: monitoring@pve!readonly
       secret_env: PROXMOX_TOKEN_SECRET
+  proxmox-backup:
+    kind: proxmox_backup
+    base_url: https://pbs.example.internal:8007/api2/json
+    auth:
+      scheme: pbs_api_token
+      token_id: backup-reader@pbs!evidence
+      secret_env: PBS_API_TOKEN_SECRET
 services:
   - id: media
     display_name: Media
@@ -107,6 +116,7 @@ services:
         nodes: [example-a]
         guests: [101]
         storages: [local]
+      proxmox_backup: { source: proxmox-backup, datastore: store-a }
 ```
 
 On Unix, store the configuration file in a directory that is not in the

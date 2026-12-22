@@ -1,0 +1,17 @@
+{
+  "data": [
+    {
+      "upid": "UPID:node-a:00000001:00000002:1795089600:backup:store-a:101:reader@pbs!audit:",
+      "node": "node-a",
+      "pid": 1,
+      "pstart": 2,
+      "starttime": 1795089600,
+      "type": "backup",
+      "id": "101",
+      "user": "reader@pbs!audit",
+      "tokenid": "audit",
+      "status": "stopped",
+      "exitstatus": "OK"
+    }
+  ]
+}

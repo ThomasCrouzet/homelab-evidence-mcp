@@ -1,0 +1,17 @@
+{
+  "data": [
+    {
+      "upid": "UPID:node-a:00000003:00000004:1795089600:backup:store-a:102:reader@pbs!audit:",
+      "node": "node-a",
+      "pid": 3,
+      "pstart": 4,
+      "starttime": 1795089600,
+      "type": "backup",
+      "id": "102",
+      "user": "reader@pbs!audit",
+      "tokenid": "audit",
+      "status": "stopped",
+      "exitstatus": "Error: guest backup failed"
+    }
+  ]
+}

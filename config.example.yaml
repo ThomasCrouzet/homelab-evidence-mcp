@@ -168,6 +168,16 @@ sources:
     #   token_id: monitoring@pve!readonly
     #   secret_env: PROXMOX_TOKEN_SECRET
 
+  proxmox-backup:
+    kind: proxmox_backup
+    base_url: https://pbs.example.internal:8007/api2/json
+    # Use a token with DatastoreAudit on the configured datastore and Sys.Audit
+    # on /system/tasks for task history of other users.
+    auth:
+      scheme: pbs_api_token
+      token_id: backup-reader@pbs!evidence
+      secret_env: PBS_API_TOKEN_SECRET
+
 # The auth block supports five schemes. Each one maps to one request header:
 #   bearer:        Authorization: Bearer TOKEN
 #   basic:         Authorization: Basic BASE64(USER_NAME:PASSWORD)
@@ -234,6 +244,12 @@ services:
         # reaches the evidence.
         families: [node_load1, node_memory_MemAvailable_bytes]
         labels: [instance]
+      proxmox_backup:
+        source: proxmox-backup
+        datastore: store-a
+        # The node defaults to localhost. Task reads use one bounded window.
+        task_limit: 100
+        task_window: 168h
 
   - id: media
     display_name: Media Server

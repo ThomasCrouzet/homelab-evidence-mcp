@@ -22,6 +22,7 @@ func builtinKinds() []registry.Kind {
 		metricsKind(),
 		kubernetesKind(),
 		proxmoxKind(),
+		proxmoxBackupKind(),
 	}
 }
 
