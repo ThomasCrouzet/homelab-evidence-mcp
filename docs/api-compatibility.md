@@ -373,13 +373,15 @@ The Alertmanager adapter has this behavior:
   alert. Every windowed read reports `complete: false` with
   `retention_limited`, because no read can prove that an alert did not fire.
 - A window keeps a record whose active interval meets the window: the interval
-  starts at `startsAt` and ends at `endsAt`, or is open. An alert `endsAt` after
-  the collection is a timeout for a resolved alert, not an observed end, so the
-  alert stays open. A record that starts before the window keeps its remaining
-  life in the window and is marked `started_before_window: true`. The item limit
-  selects by class before the cut: an active alert, another alert, an active
-  silence, a pending silence, an expired or unknown silence; within a class the
-  newest record wins, and the timeline stays oldest first.
+  starts at `startsAt` and ends at `endsAt`, or is open. An alert `endsAt` at or
+  after the collection time is not an observed end. It is the time at which
+  Alertmanager will consider the alert resolved if no update arrives, so the
+  interval stays open. A record that starts before the window and meets it is in
+  the result, with its own `startsAt` as the source time and
+  `started_before_window: true`. The item limit selects by class before the cut:
+  an active alert, another alert, an active silence, a pending silence, an
+  expired or unknown silence. Within a class the newest record wins, and the
+  timeline stays oldest first.
 - A record without a `fingerprint` has no stable identity and is discarded and
   counted. A record without a usable `source_time` is kept with the read time
   and counted in `unknown_time_records`.
