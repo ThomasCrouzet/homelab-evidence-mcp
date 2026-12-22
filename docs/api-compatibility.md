@@ -574,25 +574,59 @@ logbook entries from Home Assistant Core 2026.12.3. It has this behavior:
   `found: false` and `freshness: missing`. It does not hide the other entities
   and makes the read partial. If every configured entity is absent, the read
   fails with `unmatched_binding`.
-- Home Assistant answers HTTP 401 for a bad token, and also for an entity that
-  the user cannot read. After one good answer, the adapter keeps its items,
-  sends no more state requests, and reports a partial read.
-- One read sends one request for each entity. The source request limit can end
-  a read of many entities. The adapter then keeps the items that it has and
-  reports a partial read.
+- Home Assistant answers HTTP 401 with a bad token, and also for an entity that
+  the user cannot read. The adapter tells the two apart with `GET /api/`, a
+  route that needs a valid token and no entity permission. A probe of
+  `GET /api/` that answers HTTP 200 proves the token valid: the entity is
+  denied, and it gets an explicit `resource_state` item with `denied: true`,
+  `found: false` and `freshness: missing`. A probe that answers HTTP 401 means
+  that the token is revoked, and the read fails with `authentication_failed`.
+- Each HTTP 401 answer counts as a failed login for the address of the client.
+  Home Assistant counts it in `components/http/ban.py:165-182`, and it bans the
+  address in `components/http/ban.py:182` when the count reaches the configured
+  threshold. A 401 of a denied entity goes through the same count: the ban
+  middleware catches every `HTTPUnauthorized` of a request at
+  `components/http/ban.py:88-94`. Counting is off when `ip_ban_enabled` is
+  false, because the threshold is then below one
+  (`components/http/ban.py:170`). One read therefore accepts at most two HTTP
+  401 answers and stops. The entities after that bound stay unread, the read is
+  partial, and the source status counts them in `omitted`. Only a local bound
+  counts as omitted: the 401 bound, the stop after a failed token probe, the
+  local rate limit and the byte limit. A source route that fails, with HTTP 500
+  or another code, does not add to `omitted`, and the read reports its error.
+- A token probe that fails for another reason than 401 proves nothing about the
+  token. The read keeps its items, stops the requests that can answer 401, and
+  reports a partial read. Without an item, the read fails with the probe error.
+- One history group above the byte limit is split in two and read again, down to
+  one entity. Only the entity that is too large stays without history, and the
+  read is partial. The worst case is 15 history requests for one group of eight
+  entities, so a full binding of 64 entities sends at most 120 history requests
+  and 64 logbook requests when every group splits.
+- `service_status` sends one `GET /api/states/{entity_id}` request for each
+  allowlisted entity. A full binding of 64 entities sends 64 requests.
+- One history request carries at most 8 entities in `filter_entity_id`, so a
+  full binding of 64 entities with history and logbook on sends 8 history
+  requests and 64 logbook requests, 72 in total. The default source limit is
+  100 requests each minute, so the read fits it. `--validate` has no warning
+  mechanism, so this size is documented here and not reported at validation.
 - The response bodies stay out of the source response cache.
 - `unavailable` and `unknown` are plain state strings. They give severity
   `error` and `unknown` with the normal item shape.
 - With history and logbook off, `incident_context` gives the entity state for a
   current window. A past window reports `unsupported_history` and sends no
   request.
-- History and logbook reads are opt-in on the binding. `incident_context` uses
+- History and logbook reads are opt-in on the binding. `incident_context` sends
   `GET /api/history/period/{start}` with `filter_entity_id`, `end_time`,
-  `skip_initial_state`, `minimal_response`, `no_attributes` and
-  `significant_changes_only=0`. The state at the window start is not a change,
-  so the evidence does not contain it. The adapter uses
-  `GET /api/logbook/{start}` with `entity` and `end_time`. It sends an explicit
-  time offset in each path and query value.
+  `no_attributes`, `skip_initial_state`, `minimal_response` and
+  `significant_changes_only=0`, in one request for up to eight entities. The
+  body has one list for each entity that has a row, and the entity id of the
+  first list row names it, so the adapter attributes each list to that entity
+  and never to a position. Home Assistant drops an entity that has no row or
+  that the user cannot see, so a list that is absent leaves the coverage of that
+  entity unknown. The state at the window start is not a change, so the evidence
+  does not contain it. The adapter uses `GET /api/logbook/{start}` with `entity`
+  and `end_time`, in one request for each entity. It sends an explicit time
+  offset in each path and query value.
 - The adapter clamps a window to `max_window` and reports `truncated`. It
   reports `retention_limited` when the window starts before `history_retention`.
 - An empty history or logbook array does not prove that nothing changed. The

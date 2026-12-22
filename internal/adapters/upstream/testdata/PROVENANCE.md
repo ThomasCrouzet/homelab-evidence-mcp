@@ -229,6 +229,19 @@ Verification levels:
 - `homeassistant/logbook-2026.12.3.json`: Home Assistant Core 2026.12.3
   `GET /api/logbook/{start}` entry. Level: synthetic-contract. Covers `when`,
   `state`, `entity_id`, `name` and `message`; the adapter reads only `when`.
+- Multi-entity reads follow `HistoryPeriodView.get` in
+  `components/history/__init__.py:71-90` at tag 2026.12.3: `filter_entity_id`
+  is split on a comma, `filter_entity_ids_by_permission` removes an entity that
+  the user cannot read, and an empty list answers `200 []`. `entity_ids` in
+  `components/logbook/rest_api.py:68-75` accepts a comma separated list of
+  entity ids. `_entity_states_to_dict` in
+  `components/recorder/history/__init__.py:943-959` keeps the requested order and
+  drops an entity without rows, so the adapter attributes each inner array by
+  the `entity_id` of its first `LazyState` row. `APIStatusView` at
+  `components/api/__init__.py:97-106` answers `GET /api/` for any valid token,
+  and `APIEntityStateView.get` at `components/api/__init__.py:240-252` raises
+  `Unauthorized` for an entity without `POLICY_READ`, which the HTTP layer
+  answers with 401.
 - `tailscale/devices-client-v2.13.0.json`: Tailscale control API
   `GET /api/v2/tailnet/{tailnet}/devices` with the default fields. Level:
   documented-replay. The API gives no version, so the file name has the version

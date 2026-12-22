@@ -83,7 +83,10 @@ func init() {
 				c.Partial = historyBody(fullRow("on", middle), `{"state":42,"last_changed":"`+stamp(sourceTime)+`"}`)
 				c.PartialReason = ""
 				c.Many = func(records int) string {
-					rows := make([]string, 0, records)
+					rows := make([]string, 0, records+1)
+					// The first row of a list is a full state object, and it
+					// carries the entity id of that list.
+					rows = append(rows, fullRow("off", baseline))
 					for index := records - 1; index >= 0; index-- {
 						rows = append(rows, reducedRow("on", sourceTime.Add(-time.Duration(index)*time.Minute)))
 					}

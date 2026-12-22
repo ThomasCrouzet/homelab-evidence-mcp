@@ -118,6 +118,7 @@ func applyHomeAssistantResult(outcome *evidence.SourceOutcome, result homeassist
 		return
 	}
 	outcome.Discarded = result.Discarded
+	outcome.Omitted = result.Omitted
 	outcome.RetentionLimited = result.RetentionLimited
 	outcome.LocalTruncated = result.Truncated
 	outcome.Truncated = result.Truncated
