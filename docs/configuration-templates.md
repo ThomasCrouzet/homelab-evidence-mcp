@@ -114,7 +114,8 @@ The binary refuses a resolved credential that is the literal name of one of
 these variables, or the same name in angle brackets.
 The names are `ALERTMANAGER_PASSWORD`, `LOKI_TOKEN`, `PBS_TOKEN_SECRET`,
 `PROMETHEUS_PASSWORD`, and `PROXMOX_TOKEN_SECRET`.
-A test derives the list from the embedded templates.
+A test reads the names from the templates and fails when the command accepts
+one.
 The check also looks behind a leading `Bearer` or `Basic` scheme.
 
 The match is case sensitive.

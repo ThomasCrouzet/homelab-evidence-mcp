@@ -5,8 +5,9 @@ import "strings"
 // templatePlaceholders lists the credential placeholders of the embedded
 // configuration templates. A template names each credential by an
 // environment variable. The literal name and the same name in angle brackets
-// are placeholders. A test derives the list from the templates, so a new
-// template cannot add a placeholder that this list misses.
+// are placeholders. A test reads the names from the templates and fails when
+// the check does not refuse one, so a new template cannot add a placeholder
+// that this list misses.
 //
 // The match is case sensitive. A value in another letter case, and any other
 // value in angle brackets, is a real credential.
