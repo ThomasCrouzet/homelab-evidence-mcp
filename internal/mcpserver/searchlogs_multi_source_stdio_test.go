@@ -95,7 +95,7 @@ func TestStdioSearchLogsSources(t *testing.T) {
 	t.Setenv("SEARCHLOGS_OS_TOKEN", secret)
 
 	t0 := time.Now().UTC().Truncate(time.Second).Add(-5 * time.Minute)
-	var lokiFails, searchFails, searchOneHit, lokiFew, lokiSlow atomic.Bool
+	var lokiFails, searchFails, searchMore, lokiLong, lokiFew, lokiSlow atomic.Bool
 
 	lokiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != "/loki/api/v1/query_range" {
@@ -121,7 +121,11 @@ func TestStdioSearchLogsSources(t *testing.T) {
 		var values [][]string
 		for index := 0; index < 6; index++ {
 			at := t0.Add(time.Duration(index) * time.Second)
-			values = append(values, []string{strconv.FormatInt(at.UnixNano(), 10), fmt.Sprintf("loki-noisy line %d", index)})
+			line := fmt.Sprintf("loki-noisy line %d", index)
+			if lokiLong.Load() {
+				line += strings.Repeat(" padding", 400)
+			}
+			values = append(values, []string{strconv.FormatInt(at.UnixNano(), 10), line})
 		}
 		if lokiFew.Load() {
 			values = values[:2]
@@ -164,9 +168,6 @@ func TestStdioSearchLogsSources(t *testing.T) {
 				}
 			}
 			messages := []string{"alpha request ok", "beta token=" + secret, "gamma timeout"}
-			if searchOneHit.Load() {
-				messages = messages[:1]
-			}
 			hits := make([]map[string]any, 0, len(messages))
 			for index, message := range messages {
 				at := t0.Add(time.Duration(index+10) * time.Second).Format("2006-01-02T15:04:05.000Z")
@@ -178,11 +179,15 @@ func TestStdioSearchLogsSources(t *testing.T) {
 			if len(hits) > limit {
 				hits = hits[:limit]
 			}
+			total := len(messages)
+			if searchMore.Load() {
+				total = 50
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"took": 4, "timed_out": false,
 				"_shards": map[string]any{"total": 1, "successful": 1, "skipped": 0, "failed": 0},
 				"hits": map[string]any{
-					"total": map[string]any{"value": len(messages), "relation": "eq"},
+					"total": map[string]any{"value": total, "relation": "eq"},
 					"hits":  hits,
 				},
 			})
@@ -199,6 +204,7 @@ limits:
   default_window: 15m
   max_log_lines: 20
   total_timeout: 3s
+  max_incident_response_bytes: 16384
 sources:
   loki:
     kind: loki
@@ -220,6 +226,10 @@ services:
   - id: search-only
     sources:
       opensearch: %s
+  - id: loki-and-health
+    sources:
+      loki: { source: loki, selector: '{app="example"}' }
+      opensearch: { source: search }
   - id: search-no-indices
     sources:
       opensearch: { source: search }
@@ -356,8 +366,10 @@ services:
 		if !isError {
 			t.Fatalf("two failed sources did not give an error: %s", raw)
 		}
-		if !bytes.Contains(raw, []byte("reason")) {
-			t.Fatalf("the error has no reason: %s", raw)
+		var failure struct{ Error, Reason string }
+		executableE2EDecode(t, raw, &failure)
+		if failure.Reason != "upstream_error" || !strings.Contains(failure.Error, "loki: ") || !strings.Contains(failure.Error, "opensearch: ") {
+			t.Fatalf("the error does not give the reason and each source: %s", raw)
 		}
 	})
 
@@ -382,6 +394,9 @@ services:
 		searchKind := out.outcome(t, "opensearch")
 		if searchKind.ItemCount != 1 {
 			t.Fatalf("OpenSearch keeps %d lines, want 1: %s", searchKind.ItemCount, raw)
+		}
+		if !out.hasLine("gamma timeout") {
+			t.Fatalf("the share does not keep the newest OpenSearch line: %s", raw)
 		}
 		if searchKind.Complete || searchKind.Reason != "truncated" {
 			t.Fatalf("the source that lost records reports %+v: %s", searchKind, raw)
@@ -414,6 +429,30 @@ services:
 		}
 	})
 
+	t.Run("the regex filter reaches the search source", func(t *testing.T) {
+		out, raw, isError := search(t, "both", map[string]any{"limit": 20, "regex": "^(alpha|gamma) "})
+		if isError {
+			t.Fatalf("the filtered read failed: %s", raw)
+		}
+		if lines := searchLogsSourceItems(out, "opensearch"); len(lines) != 2 || !out.Complete {
+			t.Fatalf("complete=%t, the filtered records are %v", out.Complete, lines)
+		}
+	})
+
+	t.Run("a filter on one page of more hits is incomplete", func(t *testing.T) {
+		searchMore.Store(true)
+		defer searchMore.Store(false)
+		for text, items := range map[string]int{"alpha": 1, "absent": 0} {
+			out, raw, isError := search(t, "search-only", map[string]any{"limit": 20, "text": text})
+			if isError {
+				t.Fatalf("the filtered read failed: %s", raw)
+			}
+			if len(out.Items) != items || out.Complete || out.Source.Reason != "truncated" {
+				t.Fatalf("text %q: complete=%t items=%d: %s", text, out.Complete, len(out.Items), raw)
+			}
+		}
+	})
+
 	t.Run("one total timeout covers both sources", func(t *testing.T) {
 		// Loki does not answer. The OpenSearch read still returns its records
 		// inside the one timeout of the call.
@@ -441,15 +480,29 @@ services:
 		if !isError || !bytes.Contains(raw, []byte("binding_missing")) {
 			t.Fatalf("the read gave isError=%t: %s", isError, raw)
 		}
+		out, raw, isError := search(t, "loki-and-health", map[string]any{"limit": 10})
+		if isError || out.Sources != nil || out.Source.Kind != "loki" || !out.Complete || len(out.Items) != 6 {
+			t.Fatalf("a health binding changes the Loki read, isError=%t: %s", isError, raw)
+		}
 	})
 
 	t.Run("the byte budget covers the full response", func(t *testing.T) {
+		// The long Loki lines are the oldest ones, so the budget removes them.
+		lokiLong.Store(true)
+		defer lokiLong.Store(false)
 		out, raw, isError := search(t, "both", map[string]any{"limit": 20})
 		if isError {
 			t.Fatalf("the read failed: %s", raw)
 		}
-		if out.ByteBudget <= 0 || out.ByteSize > out.ByteBudget {
-			t.Fatalf("byte_size=%d budget=%d", out.ByteSize, out.ByteBudget)
+		if out.ByteBudget != 16384 || out.ByteSize > out.ByteBudget || len(raw) > out.ByteBudget {
+			t.Fatalf("byte_size=%d, %d bytes, budget=%d", out.ByteSize, len(raw), out.ByteBudget)
+		}
+		loki, search := out.outcome(t, "loki"), out.outcome(t, "opensearch")
+		if out.OmittedItems == 0 || out.DeliveryComplete || loki.ItemCount+out.OmittedItems != 6 || search.ItemCount != 3 {
+			t.Fatalf("omitted=%d loki=%d opensearch=%d delivery_complete=%t", out.OmittedItems, loki.ItemCount, search.ItemCount, out.DeliveryComplete)
+		}
+		if out.Source != loki {
+			t.Fatalf("source=%+v, want the first of sources %+v", out.Source, loki)
 		}
 	})
 }

@@ -470,10 +470,6 @@ func (a *App) toolSearchLogs(ctx context.Context, _ *mcp.CallToolRequest, in sea
 		// Every bound log source answers. source holds the first source in
 		// rank order, and sources holds them all when there is more than one.
 		logSources := a.logSources(svc)
-		if len(logSources) == 0 {
-			return a.toolErrorWithReason("search_logs", svc.ID, "binding_missing",
-				fmt.Errorf("service %s has no %s binding", svc.ID, a.toolKindNames(registry.ToolSearchLogs)))
-		}
 		winStart, winEnd, err := a.parseWindow(in.Start, in.End, in.Duration, a.Cfg.Limits.DefaultWindow, a.Cfg.Limits.MaxIncidentWindow)
 		if err != nil {
 			return a.toolErrorWithReason("search_logs", svc.ID, "invalid_arguments", err)
@@ -502,6 +498,14 @@ func (a *App) toolSearchLogs(ctx context.Context, _ *mcp.CallToolRequest, in sea
 			}(index, source)
 		}
 		wg.Wait()
+		// A kind reports no_binding when its binding defines no log search.
+		reads = slices.DeleteFunc(reads, func(read logRead) bool {
+			return read.outcome.Status == "skipped" && read.outcome.Reason == "no_binding"
+		})
+		if len(reads) == 0 {
+			return a.toolErrorWithReason("search_logs", svc.ID, "binding_missing",
+				fmt.Errorf("service %s has no %s binding", svc.ID, a.toolKindNames(registry.ToolSearchLogs)))
+		}
 		anyRead := false
 		for _, read := range reads {
 			if read.outcome.Status == "ok" {
@@ -509,12 +513,17 @@ func (a *App) toolSearchLogs(ctx context.Context, _ *mcp.CallToolRequest, in sea
 			}
 		}
 		if !anyRead {
-			o := reads[0].outcome
-			sourceErr := errors.New(o.Error)
-			if o.Error == "" {
-				sourceErr = fmt.Errorf("%s source %s", o.Kind, o.Status)
+			messages := make([]string, len(reads))
+			for index, read := range reads {
+				messages[index] = read.outcome.Error
+				if messages[index] == "" {
+					messages[index] = fmt.Sprintf("%s source %s", read.outcome.Kind, read.outcome.Status)
+				}
+				if len(reads) > 1 {
+					messages[index] = string(read.outcome.Kind) + ": " + messages[index]
+				}
 			}
-			return a.toolErrorWithReason("search_logs", svc.ID, o.Reason, sourceErr)
+			return a.toolErrorWithReason("search_logs", svc.ID, reads[0].outcome.Reason, errors.New(strings.Join(messages, "; ")))
 		}
 		outcomes := make([]evidence.SourceOutcome, len(reads))
 		var items []evidence.Item
@@ -836,16 +845,12 @@ type logRead struct {
 	items   []evidence.Item
 }
 
-// logSources gives the log sources of a service in rank order. An OpenSearch
-// binding without an index list has no search, so it is not a log source.
+// logSources gives the bound log kinds of a service in rank order.
 func (a *App) logSources(svc config.Service) []logSource {
 	var sources []logSource
 	for _, kind := range a.boundKinds(svc, registry.ToolSearchLogs) {
 		binding := svc.Sources.Binding(string(kind.Name))
 		if binding == nil {
-			continue
-		}
-		if ref, ok := binding.(config.OpensearchRef); ok && len(ref.Indices) == 0 {
 			continue
 		}
 		sources = append(sources, logSource{kind: kind, binding: binding})

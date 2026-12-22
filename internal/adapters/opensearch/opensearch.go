@@ -441,16 +441,16 @@ func (c *Client) Window(ctx context.Context, opts Options) (Result, error) {
 	if len(binding.Indices) == 0 {
 		return result, errors.New("the opensearch binding has no search")
 	}
+	filter, err := newRecordFilter(opts.Text, opts.Regex)
+	if err != nil {
+		return result, err
+	}
 	proven, err := c.checkProduct(ctx, binding.Product)
 	if err != nil {
 		return result, err
 	}
 	if !proven {
 		result.Partial = true
-	}
-	filter, err := newRecordFilter(opts.Text, opts.Regex)
-	if err != nil {
-		return result, err
 	}
 	// The query sends milliseconds, so the local check uses the same bounds.
 	start, end := opts.Start.UTC().Truncate(time.Millisecond), opts.End.UTC().Truncate(time.Millisecond)
@@ -469,11 +469,17 @@ func (c *Client) Window(ctx context.Context, opts Options) (Result, error) {
 	if limit <= 0 {
 		limit = defaultSize
 	}
-	if opts.Limit > 0 && opts.Limit < limit {
-		limit = opts.Limit
-	}
 	if c.MaxItems > 0 && c.MaxItems < limit {
 		limit = c.MaxItems
+	}
+	keep := limit
+	if opts.Limit > 0 && opts.Limit < keep {
+		keep = opts.Limit
+	}
+	// A local filter reads the full page of the binding, and the caller limit
+	// then counts the matching records.
+	if !filter.active() {
+		limit = keep
 	}
 	timeout := binding.Timeout
 	if timeout <= 0 {
@@ -673,8 +679,8 @@ func (c *Client) Window(ctx context.Context, opts Options) (Result, error) {
 		}
 		return candidates[i].order < candidates[j].order
 	})
-	if len(candidates) > limit {
-		candidates = candidates[len(candidates)-limit:]
+	if len(candidates) > keep {
+		candidates = candidates[len(candidates)-keep:]
 		result.Truncated = true
 	}
 	result.Items = make([]evidence.Item, 0, len(candidates))

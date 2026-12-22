@@ -58,22 +58,10 @@ func opensearchKind() registry.Kind {
 			}
 			read, err := client.Window(ctx, opensearch.Options{
 				ServiceID: serviceID,
-				Binding: opensearch.Binding{
-					Indices:        ref.Indices,
-					Query:          ref.Query,
-					TimeField:      ref.TimeField,
-					MessageField:   ref.MessageField,
-					SeverityField:  ref.SeverityField,
-					Product:        ref.Product,
-					Fields:         ref.Fields,
-					Size:           ref.Size,
-					Timeout:        ref.Timeout,
-					TerminateAfter: ref.TerminateAfter,
-					MaxWindow:      ref.MaxWindow,
-				},
-				Start: window.Start,
-				End:   window.End,
-				Limit: window.Limit,
+				Binding:   opensearchBinding(ref),
+				Start:     window.Start,
+				End:       window.End,
+				Limit:     window.Limit,
 			})
 			if err != nil {
 				return nil, err
@@ -106,8 +94,8 @@ func opensearchKind() registry.Kind {
 			return bindingMismatch(opensearch.Kind)
 		}
 		if len(ref.Indices) == 0 {
-			// Without an index list the binding has no search, so the tool
-			// does not select it as a log source.
+			// Without an index list the binding has no search. search_logs
+			// drops a source that reports no_binding.
 			return evidence.SourceOutcome{
 				SourceName: ref.Source, Kind: opensearch.Kind, ServiceID: serviceID,
 				Status: "skipped", Reason: "no_binding", Complete: true,
@@ -123,24 +111,12 @@ func opensearchKind() registry.Kind {
 			}
 			read, err := client.Window(ctx, opensearch.Options{
 				ServiceID: serviceID,
-				Binding: opensearch.Binding{
-					Indices:        ref.Indices,
-					Query:          ref.Query,
-					TimeField:      ref.TimeField,
-					MessageField:   ref.MessageField,
-					SeverityField:  ref.SeverityField,
-					Product:        ref.Product,
-					Fields:         ref.Fields,
-					Size:           ref.Size,
-					Timeout:        ref.Timeout,
-					TerminateAfter: ref.TerminateAfter,
-					MaxWindow:      ref.MaxWindow,
-				},
-				Start: window.Start,
-				End:   window.End,
-				Limit: window.Limit,
-				Text:  window.Text,
-				Regex: window.Regex,
+				Binding:   opensearchBinding(ref),
+				Start:     window.Start,
+				End:       window.End,
+				Limit:     window.Limit,
+				Text:      window.Text,
+				Regex:     window.Regex,
 			})
 			if err != nil {
 				return nil, err
@@ -174,7 +150,7 @@ func opensearchKind() registry.Kind {
 			"The adapter sends no POST request, no request body, no scroll, and no source parameter. " +
 			"The binding can declare the product opensearch or elasticsearch. Elasticsearch is read only from 8.15.0 to 9.6.0, with basic authentication and an unverified row. " +
 			"search_logs uses the fixed search of a binding with an index list, and returns its log_line items only. " +
-			"The text and regex arguments filter the returned page locally, after the redaction, so Loki filters on the server and OpenSearch filters on one bounded page. " +
+			"The text and regex arguments filter one bounded page of the binding size locally, after the redaction. Loki filters on the server. " +
 			"A filtered page is not complete when more hits exist.",
 		Binding: config.BindingCodecFor("opensearch"),
 		NewAdapter: func(env registry.AdapterEnv) (any, error) {
@@ -198,6 +174,23 @@ func opensearchKind() registry.Kind {
 			Window: readWindow,
 			Logs:   readLogs,
 		},
+	}
+}
+
+// opensearchBinding gives the fixed search of one binding.
+func opensearchBinding(ref config.OpensearchRef) opensearch.Binding {
+	return opensearch.Binding{
+		Indices:        ref.Indices,
+		Query:          ref.Query,
+		TimeField:      ref.TimeField,
+		MessageField:   ref.MessageField,
+		SeverityField:  ref.SeverityField,
+		Product:        ref.Product,
+		Fields:         ref.Fields,
+		Size:           ref.Size,
+		Timeout:        ref.Timeout,
+		TerminateAfter: ref.TerminateAfter,
+		MaxWindow:      ref.MaxWindow,
 	}
 }
 

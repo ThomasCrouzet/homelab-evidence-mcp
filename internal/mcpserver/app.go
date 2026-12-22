@@ -301,7 +301,7 @@ func (a *App) Server() *mcp.Server {
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:         "search_logs",
-		Description:  "Return log_line items from the log sources of a service: Loki, and OpenSearch or Elasticsearch with an index binding. Each source keeps text and timeout limits. The OpenSearch filter reads the returned page only, after redaction, so a filtered read can be incomplete; Loki filters on the server. The caller cannot change the URL, the selector, the index, the query, or the fields.",
+		Description:  "Examine the logs of a service_id: Loki, and OpenSearch or Elasticsearch with an index list in the binding. Use the optional text and regex filters. Loki filters on the server. OpenSearch and Elasticsearch filter one bounded page after redaction, so complete is false when more records exist. The configuration supplies the selector, the index, the query, and the fields. The caller cannot change them.",
 		Annotations:  readOnlyAnns(true),
 		OutputSchema: searchLogsSchema,
 	}, a.toolSearchLogs)

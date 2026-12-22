@@ -178,9 +178,9 @@ OpenSearch is a log source of `search_logs` when its binding names an index
 list. The tool sends the fixed search of the binding and keeps the `log_line`
 items only. It filters `text` and `regex` locally, on the redacted message and
 before the line cut, so an argument cannot probe a redacted value. The filter
-sees one bounded page: when the search has more hits than the page, or an
-unknown total, the source is not `complete`. Loki filters on the server, so its
-`complete` does not depend on the page. A binding without an index list has no
+reads one page of the binding `size`, and `limit` counts the matching lines.
+When the search has more hits than the page, or an unknown total, the source is
+not `complete`. Loki filters on the server. A binding without an index list has no
 search, so it is not a log source; `incident_context` still reports its cluster
 health.
 The AdGuard Home query log is opt-in in the binding and appears as `log_line`
