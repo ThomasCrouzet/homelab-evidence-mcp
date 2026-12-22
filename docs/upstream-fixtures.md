@@ -202,6 +202,18 @@ release that the live check used.
   read-only role. The adapter reads no client record and no cloud connector
   host. The first Network release that exposed `/proxy/network/integration` is
   not verified
+- **UptimeKuma**:
+  Compatibility: unverified
+  Upstream version: Uptime Kuma 2.5.13 (public status page)
+  Evidence: documented replay of
+  `internal/adapters/upstream/testdata/uptimekuma/status-page-2.5.13.json` and
+  `internal/adapters/upstream/testdata/uptimekuma/heartbeat-2.5.13.json`
+  Access path: `GET /api/status-page/{slug}` and
+  `GET /api/status-page/heartbeat/{slug}` with public access or a proxy
+  `basic` or `header` credential
+  Gap: no live check. The adapter reads no Socket.IO stream, no `/metrics`
+  route, no badge, and no write route. The server keeps at most 100
+  heartbeats for each monitor and gives no total.
 
 ## Read-only scopes
 
@@ -264,6 +276,12 @@ the upstream scope:
   `/v1/sites/{siteId}/devices`, `/v1/sites/{siteId}/devices/{deviceId}/statistics/latest`,
   and `/v1/sites/{siteId}/clients` only. The adapter reads a local console only
   and refuses the cloud connector host.
+- Uptime Kuma: the public status page is the default read mode and needs no
+  credential. When a reverse proxy protects the status page, configure HTTP
+  basic or a static header in the proxy; this project reads with a `basic` or
+  `header` auth scheme and the adapter adds no Uptime Kuma login.
+  The adapter sends only the two public status-page GET routes and calls no
+  Socket.IO stream, no `/metrics` route, and no write route.
 
 The server does not refresh, rotate, or create credentials. Provision and rotate
 them outside the server. A restart reads the new value from `token_env` or

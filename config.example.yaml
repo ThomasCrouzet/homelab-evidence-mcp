@@ -234,6 +234,16 @@ sources:
       scheme: bearer
       token_env: OPENSEARCH_TOKEN
 
+  uptime-kuma:
+    kind: uptime_kuma
+    base_url: http://uptime-kuma.example.internal:3001
+    # The public status page needs no credential. A reverse proxy may protect
+    # it with HTTP basic or a static header; use the matching auth block.
+    # auth:
+    #   scheme: header
+    #   header: X-Proxy-Key
+    #   token_env: UPTIME_KUMA_PROXY_KEY
+
 # The auth block supports five schemes. Each one maps to one request header:
 #   bearer:        Authorization: Bearer TOKEN
 #   basic:         Authorization: Basic BASE64(USER_NAME:PASSWORD)
@@ -374,6 +384,10 @@ services:
         timeout: 1s
         terminate_after: 10000
         max_window: 24h
+      uptime_kuma:
+        source: uptime-kuma
+        slug: public-status
+        monitors: [api, "2"]
 
   - id: git-forge
     display_name: Git Forge

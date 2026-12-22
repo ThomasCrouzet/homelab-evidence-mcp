@@ -27,6 +27,7 @@ carries the same facts in pretty-printed JSON.
   `kubernetes`, `proxmox`, `proxmox_backup`, `opnsense`, `adguard_home`,
   `home_assistant`, `tailscale`, or `unifi`.
   `home_assistant`, `tailscale`, or `opensearch`.
+  `home_assistant`, `tailscale`, or `uptime_kuma`.
 - Evidence `kind` is `endpoint_check`, `container_state`, `log_line`,
   `cron_check`, `metric_sample`, `notification`, `alert_state`, `event`, or
   `resource_state`.

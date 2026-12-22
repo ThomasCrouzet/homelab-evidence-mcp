@@ -122,6 +122,15 @@ sources:
       scheme: header
       header: X-API-KEY
       token_env: UNIFI_API_KEY
+  uptime-kuma:
+    kind: uptime_kuma
+    base_url: http://uptime-kuma.example.internal:3001
+    # The public status page needs no credential. A reverse proxy with HTTP
+    # basic or a static header can protect it; use the matching scheme here.
+    # auth:
+    #   scheme: header
+    #   header: X-Proxy-Key
+    #   token_env: UPTIME_KUMA_PROXY_KEY
 services:
   - id: media
     display_name: Media
@@ -165,7 +174,15 @@ services:
         site: default
         devices: [media-switch]
         client_count: false
+      uptime_kuma:
+        source: uptime-kuma
+        slug: public-status
+        monitors: [api, "2"]
 ```
+
+The Uptime Kuma public status page is the default read mode. If a reverse proxy
+protects the page, use source `auth` with `scheme: basic` or
+`scheme: header`; the adapter does not log in to Uptime Kuma.
 
 On Unix, store the configuration file in a directory that is not in the
 repository. Set its mode to `0600`. On Windows, set a user-only ACL. The

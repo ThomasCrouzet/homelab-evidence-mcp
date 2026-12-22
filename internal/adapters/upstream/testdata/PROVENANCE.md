@@ -291,6 +291,19 @@ Verification levels:
 - `opensearch/search-malformed-3.10.1.json`: OpenSearch 3.10.1 search response
   with `hits.total.value` of the wrong JSON type. Level: synthetic-contract.
   The test server uses it to check that the adapter refuses a malformed value.
+- `uptimekuma/status-page-2.5.13.json`: Uptime Kuma 2.5.13
+  `GET /api/status-page/{slug}`. Level: documented-replay. Covers published
+  monitors with ids 1 to 5, `sendUrl: false`, `sendUrl: true` with a URL and
+  tags, incident text, and a maintenance list. Field names follow
+  `server/routers/status-page-router.js`, `server/model/status_page.js`,
+  `server/model/group.js`, and `server/model/monitor.js` at tag 2.5.13.
+- `uptimekuma/heartbeat-2.5.13.json`: Uptime Kuma 2.5.13
+  `GET /api/status-page/heartbeat/{slug}`. Level: documented-replay. Covers
+  status numbers 0, 1, 2, and 3, an empty list, a `msg` field that is always
+  empty, a null ping, an integer ping, and a `uptimeList`. The time text is
+  `YYYY-MM-DD HH:mm:ss.SSS` in UTC from `R.isoDateTimeMillis(dayjs.utc())` in
+  `server/model/monitor.js` and `server/routers/api-router.js`, with
+  `server/jobs/clear-old-data.js` for retention. The values are synthetic.
 
 ## Upstream references
 
@@ -336,6 +349,12 @@ Verification levels:
   `RestClusterHealthAction.java`, `SearchResponse.java`, `RestSearchAction.java`,
   `MainResponse.java`, `RestMainAction.java`, `SearchHits.java`, and
   `SearchHit.java`
+- Uptime Kuma: <https://github.com/louislam/uptime-kuma/tree/2.5.13> and the
+  public status-page routes in `server/routers/status-page-router.js`,
+  `server/model/status_page.js`, `server/model/heartbeat.js`,
+  `server/model/monitor.js`, `server/model/group.js`, and
+  `server/jobs/clear-old-data.js` at that tag. The time format follows
+  `redbean-node` 0.3.3 `isoDateTimeMillis` as resolved by the tag lock file.
 
 ## Review
 

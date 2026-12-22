@@ -15,6 +15,7 @@ func TestReadOriginClockComesFromTheKind(t *testing.T) {
 		evidence.SourceHealthchecks: true,
 		evidence.SourceNtfy:         true,
 		"prometheus":                true,
+		"uptime_kuma":               true,
 	}
 	for _, kind := range builtinCatalog().Kinds() {
 		origin := readOrigin(kind, synthRef{source: "lab"}, "read-key")

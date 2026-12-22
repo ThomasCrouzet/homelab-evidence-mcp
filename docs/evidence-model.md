@@ -10,6 +10,7 @@ Each evidence item has these fields:
   `prometheus`, `alertmanager`, `metrics`, `kubernetes`, `proxmox`,
   `proxmox_backup`, `opnsense`, `adguard_home`, `home_assistant`, `tailscale`,
   or `unifi`.
+  or `uptime_kuma`.
 - `source_id` is the source-specific identity.
 - `kind` is `endpoint_check`, `container_state`, `log_line`, `cron_check`,
   `metric_sample`, `notification`, `alert_state`, `event`, or `resource_state`.
@@ -109,6 +110,14 @@ The sources set `observed_at` as follows:
   device when `statistics/latest` gives it, and the collection time of the
   device list otherwise. A missing device or site item uses the read time. The
   connected client count uses the collection time.
+- **Uptime Kuma**: `observed_at` contains the naive UTC heartbeat time from the
+  public route, with `source_time_known: true` and `source_zone_known: true`.
+  A monitor with no usable heartbeat uses the collection time and
+  `source_time_known: false`; it stays `unknown` and never reports `down`.
+  The `msg` field is empty on the public route and never enters an item. A
+  window reports only heartbeats inside the window and sets `attributes.change`
+  on a state change. When the oldest returned heartbeat is later than the
+  window start, the read reports `retention_limited` and `complete: false`.
 
 When the source response cache supplies a current snapshot, `observed_at`
 keeps its initial time, and `retrieved_at` contains the time of the current

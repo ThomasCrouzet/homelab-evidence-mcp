@@ -16,6 +16,8 @@ beszel, ntfy, prometheus, alertmanager, metrics, kubernetes, proxmox,
 proxmox_backup, opnsense, adguard_home, home_assistant, tailscale, and unifi.
 proxmox_backup, opnsense, adguard_home, home_assistant, tailscale, and
 opensearch.
+proxmox_backup, opnsense, adguard_home, home_assistant, tailscale, and
+uptime_kuma.
 
 ## Request rate
 

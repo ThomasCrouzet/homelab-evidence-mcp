@@ -29,6 +29,7 @@ func builtinKinds() []registry.Kind {
 		tailscaleKind(),
 		unifiKind(),
 		opensearchKind(),
+		uptimeKumaKind(),
 	}
 }
 
