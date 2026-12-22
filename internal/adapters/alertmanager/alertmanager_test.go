@@ -619,3 +619,85 @@ func TestUnusableTimeStaysEncodable(t *testing.T) {
 		t.Fatalf("encode: %v, unknown times %d", err, res.UnknownTime)
 	}
 }
+
+// TestWindowUsesTheCollectionTimeOfACachedBody covers the fault of FIX1 item 2:
+// an endsAt between the collection time and the read time is not an observed
+// end, because the same item states ends_at_passed: false.
+func TestWindowUsesTheCollectionTimeOfACachedBody(t *testing.T) {
+	alerts := `[{"labels":{"alertname":"TimeoutAfterCollection"},"startsAt":"2026-12-22T06:00:00Z",` +
+		`"endsAt":"2026-12-22T12:30:00Z","fingerprint":"0c00000000000001"}]`
+	server := httptest.NewServer(routes(statusBody, alerts, `[]`))
+	defer server.Close()
+	hc := httpx.NewLockedClient(httpx.Options{Timeout: 2 * time.Second, CacheTTL: 10 * time.Minute,
+		Now: func() time.Time { return readTime }})
+	if err := hc.RegisterDestination("am", server.URL); err != nil {
+		t.Fatal(err)
+	}
+	eng, err := redaction.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cli := &Client{HTTP: hc, DestName: "am", Redact: eng, Now: func() time.Time { return readTime }}
+	if _, err := cli.Snapshot(context.Background(), "svc", Filters{}, 10); err != nil {
+		t.Fatal(err)
+	}
+	// The second read comes from the cache: the body keeps the collection time.
+	cli.Now = func() time.Time { return readTime.Add(90 * time.Minute) }
+	res, err := cli.Window(context.Background(), "svc", Filters{},
+		readTime.Add(50*time.Minute), readTime.Add(80*time.Minute), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 1 {
+		t.Fatalf("items = %d, want the alert whose endsAt is still a timeout", len(res.Items))
+	}
+	item := res.Items[0]
+	if passed, _ := item.Attributes["ends_at_passed"].(bool); passed {
+		t.Fatal("the item claims ends_at_passed and also stays in the window")
+	}
+	if flag, _ := item.Attributes["started_before_window"].(bool); !flag {
+		t.Fatalf("started_before_window missing: %+v", item.Attributes)
+	}
+}
+
+// TestActiveSilenceEndsAfterTheWindow covers FIX1 item 3: an active silence
+// keeps an endsAt in the future, and it enters a window that it spans.
+func TestActiveSilenceEndsAfterTheWindow(t *testing.T) {
+	silences := `[{"id":"66666666-6666-4666-8666-666666666666","status":{"state":"active"},` +
+		`"startsAt":"2026-12-22T07:00:00Z","endsAt":"2026-12-22T15:00:00Z",` +
+		`"matchers":[{"name":"alertname","value":"ActiveSpans","isRegex":false,"isEqual":true}]}]`
+	cli := setup(t, routes(statusBody, `[]`, silences))
+	res, err := cli.Window(context.Background(), "svc", Filters{},
+		time.Date(2026, 12, 22, 8, 0, 0, 0, time.UTC), time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 1 {
+		t.Fatalf("items = %d, want the active silence", len(res.Items))
+	}
+	item := res.Items[0]
+	if state, _ := item.Attributes["state"].(string); state != "active" {
+		t.Fatalf("state = %v", item.Attributes["state"])
+	}
+	if flag, _ := item.Attributes["started_before_window"].(bool); !flag {
+		t.Fatalf("started_before_window missing: %+v", item.Attributes)
+	}
+}
+
+// TestPendingSilenceAfterTheWindowStaysOut covers the second half of FIX1 item
+// 3: a pending silence that starts after the window end is not evidence of the
+// window, although its state is not expired.
+func TestPendingSilenceAfterTheWindowStaysOut(t *testing.T) {
+	silences := `[{"id":"77777777-7777-4777-8777-777777777777","status":{"state":"pending"},` +
+		`"startsAt":"2026-12-22T12:00:00Z","endsAt":"2026-12-22T13:00:00Z",` +
+		`"matchers":[{"name":"alertname","value":"PendingLater","isRegex":false,"isEqual":true}]}]`
+	cli := setup(t, routes(statusBody, `[]`, silences))
+	res, err := cli.Window(context.Background(), "svc", Filters{},
+		time.Date(2026, 12, 22, 8, 0, 0, 0, time.UTC), time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 0 {
+		t.Fatalf("items = %d, want no item for a silence that starts after the window", len(res.Items))
+	}
+}

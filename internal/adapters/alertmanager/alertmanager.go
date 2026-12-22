@@ -175,10 +175,12 @@ func (c *Client) collect(ctx context.Context, serviceID string, filters Filters,
 				// A record without a source time cannot overlap a window.
 				continue
 			}
-			// An endsAt after the collection is the resolve timeout, not an
-			// observed end, so the alert interval stays open.
+			// An endsAt at or after the collection time is the resolve timeout
+			// of an alert that still fires, not an observed end, so the alert
+			// interval stays open. The comparison uses the collection time of
+			// this body, because that is the time that sets ends_at_passed.
 			last, lastKnown := sourceTime(record.EndsAt)
-			if lastKnown && last.After(retrievedAt) {
+			if lastKnown && !last.Before(alertsCollected) {
 				last = time.Time{}
 			}
 			if !lastKnown {
