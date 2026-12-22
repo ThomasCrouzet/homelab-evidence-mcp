@@ -761,3 +761,49 @@ adapter bounds the rows of each route, the items of one read, the version text,
 and the summary text. Each cut reports `truncated`. The API key is the
 basic-auth user name and the secret is the password. Neither appears in an
 output, an error, or a log.
+
+## Tailscale
+
+The Tailscale adapter reads device state and key expiry from the control API.
+It is unverified against a live tailnet. It has this behavior:
+
+- The source `base_url` ends with `/api/v2`. The adapter sends one
+  `GET /tailnet/{tailnet}/devices` request for each read, which is
+  `GET /api/v2/tailnet/{tailnet}/devices` on the default host. It sends no
+  `fields` query value, so the API returns the default fields. It never sends
+  `fields=all` and never sends a write request.
+- The `tailnet` key names the tailnet or uses `-` for the default tailnet of
+  the credential. The adapter filters the returned list locally to the device
+  identifiers in `devices`. A named device that the complete list does not
+  hold gives an explicit missing item with `attributes.found: false`,
+  severity `unknown`, and `freshness: missing`. The read reports
+  `complete: false` with `unmatched_binding`.
+- The adapter drops every identity and free-text field: name, hostname,
+  addresses, user, tags, node key, machine key, serial numbers, endpoints,
+  distro, and client version. The item holds the configured device
+  identifier, closed state words, closed key-expiry words, parsed timestamps,
+  `attributes.os` from a closed set, and `attributes.source_time_known: false`.
+  The source id is a keyed opaque identifier of the configured device.
+- One binding reads a snapshot. The evidence kind is `resource_state`.
+  `observed_at` is the collection time of the response and `retrieved_at` is
+  the read time. A past incident window reports `unsupported_history` and
+  sends no request. The local Tailscale API is out of scope.
+- `connectedToControl: true` gives `state: control_connected`. A false value
+  gives `state: control_disconnected` with severity `error`. An absent value
+  gives `state: unknown`. `lastSeen` is an attribute only; the adapter never
+  uses it to claim current connectivity. A connected device with a present
+  `lastSeen` is a contradiction and becomes `state: unknown` with
+  `attributes.last_seen_conflict: true`.
+- Key expiry comes only from `expires` and `keyExpiryDisabled`. The adapter
+  reports `key_expiry` as `future`, `expired`, `disabled`, or `unknown`.
+  `keyExpiryDisabled: true` gives `disabled` and no duration. A future value
+  gives `expires_at` and `expires_in_seconds`. A past value gives `expired`
+  with severity `warning`. Absent, empty, null, zero, or invalid values give
+  `unknown`. An unaccepted `authorized: false` gives severity `warning`;
+  `updateAvailable` and `isExternal` are attributes only.
+- The response body holds the personal data of the whole tailnet, so the
+  adapter reads each response with the source cache disabled. The adapter
+  bounds the device records and items of one read by the local budget. A list
+  above the budget reports `local_truncated: true`, `truncated: true`, and
+  `complete: false`. An invalid record beside valid records is discarded and
+  counted; a null or absent `devices` member is an error, not an empty tailnet.

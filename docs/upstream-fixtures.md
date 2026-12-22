@@ -167,6 +167,16 @@ release that the live check used.
   or a service call. The binding refuses `person`, `device_tracker` and `zone`
   entities because their state is a location. History and logbook need the
   recorder. Logbook entries report only time, domain and configured entity.
+- **Tailscale**:
+  Compatibility: unverified
+  Upstream version: tailscale.com/client/tailscale/v2 v2.13.0 (devices list)
+  Evidence: documented replay of
+  `internal/adapters/upstream/testdata/tailscale/devices-v1.106.7.json`
+  Access path: `GET /api/v2/tailnet/{tailnet}/devices` with `bearer` and scope
+  `devices:core:read`
+  Gap: no live tailnet check. The API has no version marker in the response.
+  Headscale and older `fields` variants are not verified. The adapter reads no
+  local API and calls no write route.
 
 ## Read-only scopes
 
@@ -220,6 +230,9 @@ the upstream scope:
   read-only reverse proxy in front that permits `GET` on `/control/status`,
   `/control/stats`, and `/control/querylog` only. An instance with no web user
   answers without a credential and still has that exposure.
+- Tailscale: use a bearer credential with the `devices:core:read` scope. The
+  adapter sends only `GET /api/v2/tailnet/{tailnet}/devices` with the default
+  fields. It calls no write route and no local API.
 
 The server does not refresh, rotate, or create credentials. Provision and rotate
 them outside the server. A restart reads the new value from `token_env` or

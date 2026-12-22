@@ -208,6 +208,14 @@ sources:
       scheme: bearer
       token_env: HOME_ASSISTANT_TOKEN
 
+  tailscale:
+    kind: tailscale
+    base_url: https://api.tailscale.com/api/v2
+    # Use a bearer credential with the devices:core:read scope.
+    auth:
+      scheme: bearer
+      token_env: TAILSCALE_API_TOKEN
+
 # The auth block supports five schemes. Each one maps to one request header:
 #   bearer:        Authorization: Bearer TOKEN
 #   basic:         Authorization: Basic BASE64(USER_NAME:PASSWORD)
@@ -326,6 +334,11 @@ services:
         include_message: false
         # Set the --event-ttl value of the API server. Its default is 1h.
         event_retention: 1h
+      tailscale:
+        source: tailscale
+        # Use - for the default tailnet of the credential.
+        tailnet: "-"
+        devices: [nmedia0001CNTRL]
 
   - id: git-forge
     display_name: Git Forge

@@ -102,6 +102,12 @@ sources:
     #   scheme: basic
     #   username: evidence-reader
     #   password_file: /run/secrets/adguard_password
+  tailscale:
+    kind: tailscale
+    base_url: https://api.tailscale.com/api/v2
+    auth:
+      scheme: bearer
+      token_env: TAILSCALE_API_TOKEN
 services:
   - id: media
     display_name: Media
@@ -136,6 +142,7 @@ services:
         interfaces: [wan]
         services: [openssh, unbound]
       adguard_home: { source: adguard-home, query_log: false }
+      tailscale: { source: tailscale, tailnet: "-", devices: [nmedia0001CNTRL] }
 ```
 
 On Unix, store the configuration file in a directory that is not in the

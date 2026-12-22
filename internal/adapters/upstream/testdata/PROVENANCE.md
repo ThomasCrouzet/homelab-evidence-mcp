@@ -226,6 +226,15 @@ Verification levels:
 - `homeassistant/logbook-2026.12.3.json`: Home Assistant Core 2026.12.3
   `GET /api/logbook/{start}` entry. Level: synthetic-contract. Covers `when`,
   `state`, `entity_id`, `name` and `message`; the adapter reads only `when`.
+- `tailscale/devices-v1.106.7.json`: Tailscale control API
+  `GET /api/v2/tailnet/{tailnet}/devices` with the default fields. Level:
+  documented-replay. Covers an online device with absent `lastSeen`, an offline
+  device with an old `lastSeen`, a connected device with an old `lastSeen` and
+  past `expires`, a device with missing `connectedToControl` and empty
+  `expires`, and an external device. Names, addresses, user, tags, keys, and
+  distro use synthetic example values. The device schema follows
+  `tailscale/tailscale-client-go-v2` tag v2.13.0 `devices.go`, read on
+  2026-12-22.
 
 ## Upstream references
 
@@ -259,6 +268,9 @@ Verification levels:
   `homeassistant/components/history/__init__.py`,
   `homeassistant/components/recorder/history/__init__.py` and
   `homeassistant/components/logbook/rest_api.py` at that tag
+- Tailscale: <https://tailscale.com/api> and
+  <https://github.com/tailscale/tailscale-client-go-v2/releases/tag/v2.13.0>
+  (`devices.go` device schema)
 
 ## Review
 

@@ -16,6 +16,7 @@ import (
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/adapters/healthchecks"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/adapters/loki"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/adapters/ntfy"
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/adapters/tailscale"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/evidence"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/httpx"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/redaction"
@@ -217,6 +218,47 @@ func TestReplayNtfyV2_37(t *testing.T) {
 	items, _, err = cli.History(context.Background(), "svc", "alerts", start, end, 10)
 	if err != nil || len(items) != 1 || items[0].Severity != evidence.SeverityError {
 		t.Fatalf("items=%+v err=%v", items, err)
+	}
+}
+
+func TestReplayTailscaleV1_1067(t *testing.T) {
+	client, engine := serveFixture(t, "/tailnet/-/devices", "tailscale/devices-v1.106.7.json")
+	cli := &tailscale.Client{HTTP: client, DestName: "upstream", Redact: engine, MaxItems: 200}
+	result, err := cli.Snapshot(context.Background(), "svc", tailscale.Binding{
+		Tailnet: "-",
+		Devices: []string{"nmedia0001CNTRL", "noffline002CNTRL", "nconflict03CNTRL", "nincomplete4CNTRL", "nexternal05CNTRL"},
+	}, 200)
+	if err != nil || len(result.Items) != 5 || result.MissingExpected || result.Truncated {
+		t.Fatalf("items=%d result=%+v err=%v", len(result.Items), result, err)
+	}
+	states := map[string]evidence.Item{}
+	for _, item := range result.Items {
+		id, _ := item.Attributes["device"].(string)
+		states[id] = item
+		if item.Kind != evidence.KindResourceState {
+			t.Fatalf("kind=%s", item.Kind)
+		}
+	}
+	if states["nmedia0001CNTRL"].Attributes["state"] != "control_connected" || states["nmedia0001CNTRL"].Severity != evidence.SeverityInfo {
+		t.Fatalf("online=%+v", states["nmedia0001CNTRL"].Attributes)
+	}
+	if states["noffline002CNTRL"].Attributes["state"] != "control_disconnected" || states["noffline002CNTRL"].Severity != evidence.SeverityError {
+		t.Fatalf("offline=%+v", states["noffline002CNTRL"].Attributes)
+	}
+	if states["nconflict03CNTRL"].Attributes["state"] != "unknown" || states["nconflict03CNTRL"].Attributes["last_seen_conflict"] != true {
+		t.Fatalf("stale=%+v", states["nconflict03CNTRL"].Attributes)
+	}
+	if states["nconflict03CNTRL"].Attributes["key_expiry"] != "expired" || states["nconflict03CNTRL"].Severity != evidence.SeverityWarning {
+		t.Fatalf("expired=%+v", states["nconflict03CNTRL"].Attributes)
+	}
+	if states["nincomplete4CNTRL"].Attributes["state"] != "unknown" || states["nincomplete4CNTRL"].Attributes["key_expiry"] != "unknown" {
+		t.Fatalf("incomplete=%+v", states["nincomplete4CNTRL"].Attributes)
+	}
+	if states["nexternal05CNTRL"].Attributes["is_external"] != true || states["nexternal05CNTRL"].Attributes["key_expiry"] != "future" {
+		t.Fatalf("external=%+v", states["nexternal05CNTRL"].Attributes)
+	}
+	if _, present := states["nmedia0001CNTRL"].Attributes["last_seen"]; present {
+		t.Fatalf("online device has last_seen: %+v", states["nmedia0001CNTRL"].Attributes)
 	}
 }
 
