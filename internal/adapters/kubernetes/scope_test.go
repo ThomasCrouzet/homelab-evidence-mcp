@@ -145,11 +145,11 @@ func TestSnapshotTakesOneFailureFromOneContainer(t *testing.T) {
 		"two containers": {
 			`"containerStatuses":[{"name":"a","lastState":{"terminated":{"exitCode":0}}},` +
 				`{"name":"b","lastState":{"terminated":{"exitCode":137,"reason":"OOMKilled"}}}]`,
-			map[string]any{"exit_code": 137, "restart_reason": "oomkilled", "waiting_reason": nil, "init_container": nil},
+			map[string]any{"exit_code": 137, "termination_reason": "oomkilled", "restart_reason": nil, "waiting_reason": nil, "init_container": nil},
 		},
 		"current state": {
 			`"containerStatuses":[{"name":"a","state":{"terminated":{"exitCode":1,"reason":"Error"}},"lastState":{"terminated":{"exitCode":137,"reason":"OOMKilled"}}}]`,
-			map[string]any{"exit_code": 1, "restart_reason": "error"},
+			map[string]any{"exit_code": 1, "termination_reason": "error", "restart_reason": nil},
 		},
 		"init failure": {
 			`"initContainerStatuses":[{"name":"i","restartCount":4,"state":{"waiting":{"reason":"CrashLoopBackOff"}},"lastState":{"terminated":{"exitCode":2,"reason":"Error"}}}],` +

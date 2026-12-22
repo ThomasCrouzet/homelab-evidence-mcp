@@ -447,7 +447,12 @@ func (c *Client) podItem(raw json.RawMessage, serviceID, namespace string, colle
 	if failure.terminated != nil {
 		attrs["exit_code"] = failure.terminated.ExitCode
 		if failure.terminated.Reason != "" {
-			attrs["restart_reason"] = closedReason(failure.terminated.Reason, terminationReasons)
+			reason := closedReason(failure.terminated.Reason, terminationReasons)
+			if failure.restarts > 0 {
+				attrs["restart_reason"] = reason
+			} else {
+				attrs["termination_reason"] = reason
+			}
 		}
 	}
 	if failure.waiting != "" {
@@ -522,6 +527,9 @@ type containerFailure struct {
 	waiting    string
 	terminated *terminalReason
 	init       bool
+	// restarts is the restart count of that container. A termination without a
+	// restart is not a restart reason.
+	restarts int
 }
 
 // lastTermination gives the newest termination of a container.
@@ -540,7 +548,7 @@ func failureOf(initContainers, containers []containerStatus) containerFailure {
 	var best containerFailure
 	bestRank := 0
 	consider := func(status containerStatus, init bool) {
-		current := containerFailure{terminated: status.lastTermination(), init: init}
+		current := containerFailure{terminated: status.lastTermination(), init: init, restarts: status.RestartCount}
 		if status.State.Waiting != nil {
 			current.waiting = status.State.Waiting.Reason
 		}

@@ -282,6 +282,55 @@ func TestSnapshotMapsAnUnknownReasonToUnknown(t *testing.T) {
 	}
 }
 
+// TestSnapshotSeparatesTheTerminationReasonFromTheRestartReason detects a
+// restart reason on a container that did not restart.
+func TestSnapshotSeparatesTheTerminationReasonFromTheRestartReason(t *testing.T) {
+	cases := map[string]struct {
+		phase  string
+		status string
+		want   map[string]any
+	}{
+		"restarted container": {
+			phase: "Running",
+			status: `"containerStatuses":[{"name":"app","ready":true,"restartCount":2,"state":{"running":{}},` +
+				`"lastState":{"terminated":{"exitCode":137,"reason":"OOMKilled"}}}]`,
+			want: map[string]any{"restart_reason": "oomkilled", "termination_reason": nil, "exit_code": 137},
+		},
+		"ended container": {
+			phase: "Succeeded",
+			status: `"containerStatuses":[{"name":"app","ready":false,"restartCount":0,` +
+				`"state":{"terminated":{"exitCode":1,"reason":"Error"}}}]`,
+			want: map[string]any{"restart_reason": nil, "termination_reason": "error", "exit_code": 1, "restarting": false},
+		},
+		"completed init container": {
+			phase: "Running",
+			status: `"initContainerStatuses":[{"name":"setup","restartCount":0,` +
+				`"state":{"terminated":{"exitCode":0,"reason":"Completed"}}}],` +
+				`"containerStatuses":[{"name":"app","ready":true,"restartCount":0,"state":{"running":{}}}]`,
+			want: map[string]any{"restart_reason": nil, "termination_reason": nil, "exit_code": nil, "init_container": nil},
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(podList("", pod("media", "media-job-1", tc.phase, tc.status))))
+			})
+			res, err := f.client.Snapshot(context.Background(), "svc", Binding{Namespaces: []string{"media"}}, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(res.Items) != 1 {
+				t.Fatalf("items = %d", len(res.Items))
+			}
+			for key, want := range tc.want {
+				if got := res.Items[0].Attributes[key]; got != want {
+					t.Errorf("%s = %v, want %v", key, got, want)
+				}
+			}
+		})
+	}
+}
+
 func TestSnapshotRaisesSeverityAtTheConfiguredRestartThreshold(t *testing.T) {
 	body := pod("media", "media-api-3", "Running", `"conditions":[{"type":"Ready","status":"True"}],`+
 		`"containerStatuses":[{"name":"app","ready":true,"restartCount":5,`+

@@ -624,9 +624,15 @@ Kubernetes v1.36.8. It has this behavior:
   counts. It does not show pod names, labels, annotations, container names, or
   container messages. The pod body can hold environment values, so it stays out
   of the source cache through `httpx.WithoutStore`.
-- The attributes `exit_code`, `restart_reason`, and `waiting_reason` come from
-  one container. A container with a nonzero exit code comes first, and then a
-  waiting container. `init_container: true` marks an init container.
+- The attributes `exit_code`, `termination_reason`, `restart_reason`, and
+  `waiting_reason` come from one container. A container with a non-zero exit
+  code comes first, then a container that waits. `init_container: true` marks an
+  init container. `exit_code` is the exit code of the last termination of that
+  container. `termination_reason` is the reason of that termination when the
+  restart count of the container is zero. `restart_reason` is the same reason
+  when the restart count is above zero. A container without a restart has no
+  `restart_reason`. A completed init container explains no failure, so it has no
+  reason and no exit code.
 - A failed pod has severity `error`. A pending pod, a not-ready pod, and a
   running pod at or above `restart_warning` have severity `warning`. Other known
   pod states have severity `info`. The restart count is a current counter, not
