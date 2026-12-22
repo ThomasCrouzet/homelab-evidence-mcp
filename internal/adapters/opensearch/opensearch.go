@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/evidence"
@@ -105,6 +106,10 @@ type Options struct {
 	Start     time.Time
 	End       time.Time
 	Limit     int
+	// Text and Regex filter the returned records locally, on the redacted
+	// message and before the line cut. They never reach the server.
+	Text  string
+	Regex string
 }
 
 // Result states what one read gave and what it left out.
@@ -115,6 +120,9 @@ type Result struct {
 	UpstreamTruncated bool
 	Partial           bool
 	WindowClamped     bool
+	// FilterBounded reports a local filter that saw one bounded page while
+	// the search holds more hits. A hit outside the page is then unknown.
+	FilterBounded bool
 }
 
 // statusError is a non-200 answer of one fixed route. It never carries the body.
@@ -440,6 +448,10 @@ func (c *Client) Window(ctx context.Context, opts Options) (Result, error) {
 	if !proven {
 		result.Partial = true
 	}
+	filter, err := newRecordFilter(opts.Text, opts.Regex)
+	if err != nil {
+		return result, err
+	}
 	// The query sends milliseconds, so the local check uses the same bounds.
 	start, end := opts.Start.UTC().Truncate(time.Millisecond), opts.End.UTC().Truncate(time.Millisecond)
 	maxWindow := binding.MaxWindow
@@ -528,6 +540,19 @@ func (c *Client) Window(ctx context.Context, opts Options) (Result, error) {
 			result.Partial = true
 		}
 	}
+	// A local filter sees only the returned page. When the search holds more
+	// hits than the page, a record outside the page is unknown.
+	pageHits := len(*decoded.Hits.Hits)
+	pageBounded := pageHits > limit
+	if decoded.Hits.Total != nil && decoded.Hits.Total.Value != nil && *decoded.Hits.Total.Value > int64(pageHits) {
+		pageBounded = true
+	}
+	if decoded.Hits.Total != nil && decoded.Hits.Total.Relation != nil && *decoded.Hits.Total.Relation == "gte" {
+		pageBounded = true
+	}
+	if filter.active() && pageBounded {
+		result.FilterBounded = true
+	}
 	allowed := make(map[string]bool, len(binding.Fields))
 	for _, field := range binding.Fields {
 		allowed[field] = true
@@ -579,6 +604,11 @@ func (c *Client) Window(ctx context.Context, opts Options) (Result, error) {
 		}
 		line, rn := c.redact(redaction.SanitizeControl(message))
 		line = redaction.NeutralizeInstructionLike(line)
+		// The local filter reads the redacted message before the line cut, so
+		// an argument cannot probe a value that the redaction removed.
+		if !filter.matches(line) {
+			continue
+		}
 		line, lineTruncated := redaction.TruncateBytes(line, maxLine)
 		summary, summaryTruncated := c.cleanText(line, 200)
 		severity, severitySource, severityField := severityFor(hit.Source, allowed, binding.MessageField, binding.SeverityField, line)
@@ -907,4 +937,69 @@ func severityFromLevel(value string) (evidence.Severity, bool) {
 func timePtr(t time.Time) *time.Time {
 	t = t.UTC()
 	return &t
+}
+
+// recordFilter applies the text and regex arguments to the redacted message.
+// It uses the checks and the limits of the Loki selector.
+type recordFilter struct {
+	text  string
+	regex *regexp.Regexp
+}
+
+// newRecordFilter checks the arguments and builds the filter.
+func newRecordFilter(text, rx string) (recordFilter, error) {
+	filter := recordFilter{}
+	if text != "" {
+		if hasControlText(text) {
+			return filter, errors.New("search text must be single-line")
+		}
+		if len(text) > 200 {
+			return filter, errors.New("search text too long")
+		}
+		filter.text = text
+	}
+	if rx != "" {
+		if hasControlText(rx) {
+			return filter, errors.New("search regex must be single-line")
+		}
+		if len(rx) > 200 {
+			return filter, errors.New("search regex too long")
+		}
+		compiled, err := regexp.Compile(rx)
+		if err != nil {
+			return filter, errors.New("invalid search regex")
+		}
+		// Refuse an abnormally complex expression as a precaution.
+		if strings.Count(rx, "+")+strings.Count(rx, "*") > 8 {
+			return filter, errors.New("search regex too complex")
+		}
+		filter.regex = compiled
+	}
+	return filter, nil
+}
+
+// active reports whether an argument filters the records.
+func (f recordFilter) active() bool {
+	return f.text != "" || f.regex != nil
+}
+
+// matches reports whether the redacted message passes the filter.
+func (f recordFilter) matches(line string) bool {
+	if f.text != "" && !strings.Contains(line, f.text) {
+		return false
+	}
+	if f.regex != nil && !f.regex.MatchString(line) {
+		return false
+	}
+	return true
+}
+
+// hasControlText reports a control character in a filter argument.
+func hasControlText(value string) bool {
+	for _, r := range value {
+		if unicode.IsControl(r) {
+			return true
+		}
+	}
+	return false
 }

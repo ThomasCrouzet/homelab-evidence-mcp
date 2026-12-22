@@ -130,7 +130,7 @@ Every tool uses call budgets and emits audit events.
 | `list_services` | Optional `prefix`, `offset`, `limit` | IDs and coverage |
 | `service_status` | `service_id` | Status snapshot |
 | `incident_context` | `service_id`, optional window, `max_items` | Timeline |
-| `search_logs` | `service_id`, optional filters and window | Loki lines |
+| `search_logs` | `service_id`, optional filters and window | Log lines |
 | `failed_crons` | Optional `service_id`, window | Current failing checks |
 | `get_evidence` | Opaque `id` from a previous result | Temporary cached item |
 
@@ -159,10 +159,12 @@ successful `structuredContent`. Its `reason` comes from this closed set:
   Treat it as a capacity error and retry later.
 - `canceled`: the caller canceled the request. Send a new request.
 
-A failed single-source `search_logs` request reports the source coverage code
-from the evidence model instead. Examples are `upstream_error`,
+A failed `search_logs` source reports the source coverage code from the
+evidence model instead. Examples are `upstream_error`,
 `authentication_failed`, `request_budget_exceeded`,
-`source_concurrency_limited`, and `retry_exhausted`.
+`source_concurrency_limited`, and `retry_exhausted`. When one source fails and
+another answers, the result keeps the records of the other source and
+`isError` stays false. The tool returns `isError: true` only when no source answers.
 
 `service_status` marks Loki, ntfy, Grafana, and Gotify as `skipped`.
 It collects Gatus, Docker, Healthchecks, Beszel, Alertmanager, Kubernetes,
@@ -172,11 +174,22 @@ Gotify gives stored notification history in `incident_context`. Every Gotify
 source reports `retention_limited: true` and `complete: false`.
 Grafana gives annotation events in `incident_context`. An alert annotation is
 the history of a state change, not the current alert state.
-OpenSearch is not part of `search_logs`. Its fixed search gives `log_line` items
-in `incident_context`.
+OpenSearch is a log source of `search_logs` when its binding names an index
+list. The tool sends the fixed search of the binding and keeps the `log_line`
+items only. It filters `text` and `regex` locally, on the redacted message and
+before the line cut, so an argument cannot probe a redacted value. The filter
+sees one bounded page: when the search has more hits than the page, or an
+unknown total, the source is not `complete`. Loki filters on the server, so its
+`complete` does not depend on the page. A binding without an index list has no
+search, so it is not a log source; `incident_context` still reports its cluster
+health.
 The AdGuard Home query log is opt-in in the binding and appears as `log_line`
 items in `incident_context`. The kind is not part of `search_logs`.
 `search_logs` accepts optional `text`, `regex`, and `limit` arguments.
+When a service has two or more log sources, `sources` holds the outcome of
+each one, and `source` repeats the first kind in rank order. A one-source
+service has no `sources` field. `complete` and `source_complete` cover every
+log source: one incomplete source makes them false.
 Every evidence result keeps `complete` equal to `source_complete`.
 `delivery_complete` and the omission fields describe local output loss only.
 A byte-budget trim does not change source coverage.

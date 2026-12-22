@@ -152,8 +152,11 @@ See [timestamp quality](evidence-model.md#timestamp-quality).
 
 ## Limits
 
-- `search_logs` returns one source. If a service binds two log kinds, the kind
-  with the lower rank answers, and the tool does not read the other kind.
+- `search_logs` reads every bound log kind of the service at the same time,
+  within the one total timeout. `source` holds the first kind in rank order,
+  and `sources` holds each outcome when the service has two or more log
+  sources. The line limit is shared in rounds, so a source that returns fewer
+  lines gives its unused share to the other one.
 - `failed_crons` reads each cron kind that the service binds. With a
   `service_id`, it calls `Window` with `FailedOnly`. A kind whose window holds
   other records must then give the failed jobs only.

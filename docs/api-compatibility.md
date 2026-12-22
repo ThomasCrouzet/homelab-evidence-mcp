@@ -1011,8 +1011,12 @@ keeps its present output. The adapter has this behavior:
   total that is only a lower bound makes the read incomplete. After an early end
   (`terminate_after`), the records are possibly not the newest ones. The read
   then reports `truncated: true`.
-- It is not part of `search_logs`. That tool reads one log source kind for each
-  service.
+- It is a log source of `search_logs` when the binding names an index list. The
+  tool sends the same fixed search and returns the `log_line` items only, not
+  the cluster health item. The `text` and `regex` arguments filter the returned
+  page locally, on the redacted message and before the line cut, so they never
+  reach the server. A filtered source is incomplete when the search has more
+  hits than the page. A binding without an index list is not a log source.
 - Use a credential with the `cluster_monitor` privilege, and with read access to
   the bound indices only.
 
