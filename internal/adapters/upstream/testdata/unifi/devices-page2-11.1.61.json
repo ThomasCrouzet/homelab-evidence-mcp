@@ -1,0 +1,1 @@
+{"count":1,"data":[{"id":"22222222-2222-4222-8222-222222222222","name":"ap.example.invalid","model":"U6-LR","macAddress":"02:00:00:00:00:02","ipAddress":"192.0.2.12","state":"ONLINE","firmwareVersion":"version-2-last","firmwareUpdatable":false,"supported":true,"features":["accessPoint"],"interfaces":["radios"]}],"limit":200,"offset":1,"totalCount":2}

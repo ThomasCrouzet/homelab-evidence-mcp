@@ -175,6 +175,20 @@ release that the live check used.
   Gap: no live tailnet check. The API has no version marker in the response.
   Headscale and older `fields` variants are not verified. The adapter reads no
   local API and calls no write route.
+- **UniFi**:
+  Compatibility: unverified
+  Upstream version: UniFi Network 11.1.61
+  Evidence: documented replay of the seven files under
+  `internal/adapters/upstream/testdata/unifi/`, with synthetic coverage of
+  invalid records, failed routes, and an absent site or device
+  Access path: `GET /v1/info`, `GET /v1/sites`, `GET /v1/sites/{siteId}/devices`,
+  `GET /v1/sites/{siteId}/devices/{deviceId}/statistics/latest`, and
+  `GET /v1/sites/{siteId}/clients?limit=0&offset=0` on a local console, with
+  `X-API-KEY` authentication
+  Gap: no live console check. The API key has full controller authority and no
+  read-only role. The adapter reads no client record and no cloud connector
+  host. The first Network release that exposed `/proxy/network/integration` is
+  not verified
 
 ## Read-only scopes
 
@@ -231,6 +245,12 @@ the upstream scope:
 - Tailscale: use a bearer credential with the `devices:core:read` scope. The
   adapter sends only `GET /api/v2/tailnet/{tailnet}/devices` with the default
   fields. It calls no write route and no local API.
+- UniFi Network: the API key has full controller authority. The console offers
+  no read-only role for the integration API. Accept that risk or put a
+  read-only reverse proxy in front that permits `GET` on `/v1/info`, `/v1/sites`,
+  `/v1/sites/{siteId}/devices`, `/v1/sites/{siteId}/devices/{deviceId}/statistics/latest`,
+  and `/v1/sites/{siteId}/clients` only. The adapter reads a local console only
+  and refuses the cloud connector host.
 
 The server does not refresh, rotate, or create credentials. Provision and rotate
 them outside the server. A restart reads the new value from `token_env` or

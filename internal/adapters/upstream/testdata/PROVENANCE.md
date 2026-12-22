@@ -242,6 +242,29 @@ Verification levels:
   device. The request example on <https://tailscale.com/api> shows a time, so
   the fixture has both forms.
 
+- `unifi/info-11.1.61.json`: UniFi Network integration API 11.1.61
+  `GET /v1/info`. Level: documented-replay. Covers `applicationVersion`.
+- `unifi/sites-11.1.61.json`: UniFi Network 11.1.61 `GET /v1/sites`.
+  Level: documented-replay. Covers one site page with a synthetic site id and
+  example names.
+- `unifi/devices-page1-11.1.61.json`: UniFi Network 11.1.61
+  `GET /v1/sites/{siteId}/devices` page 1. Level: documented-replay. Covers an
+  `OFFLINE` switch and a page count of 2.
+- `unifi/devices-page2-11.1.61.json`: UniFi Network 11.1.61
+  `GET /v1/sites/{siteId}/devices` page 2. Level: documented-replay. Covers an
+  `ONLINE` access point with a synthetic firmware version.
+- `unifi/devices-states-11.1.61.json`: UniFi Network 11.1.61
+  `GET /v1/sites/{siteId}/devices`. Level: synthetic-contract. Covers every
+  documented `state` enum value and one unknown value. All names, addresses,
+  and ids are synthetic.
+- `unifi/stats-11.1.61.json`: UniFi Network 11.1.61
+  `GET /v1/sites/{siteId}/devices/{deviceId}/statistics/latest`.
+  Level: documented-replay. Structure follows the 11.1.61 schema for the
+  latest statistics of a device; the values are synthetic.
+- `unifi/clients-11.1.61.json`: UniFi Network 11.1.61
+  `GET /v1/sites/{siteId}/clients?limit=0&offset=0`. Level: documented-replay.
+  Covers a zero-record page with a non-zero `totalCount`.
+
 ## Upstream references
 
 - Gatus: <https://github.com/TwiN/gatus/releases/tag/v5.38.0>
@@ -277,6 +300,10 @@ Verification levels:
 - Tailscale: <https://tailscale.com/api> and
   <https://github.com/tailscale/tailscale-client-go-v2/releases/tag/v2.13.0>
   (`devices.go` device schema)
+- UniFi Network: <https://developer.ui.com/network/v11.1.61/openapi.json>
+  (official integration API 11.1.61, local console server only), with
+  <https://developer.ui.com/network/v11.1.61/gettingstarted> and
+  <https://developer.ui.com/network/v11.1.61/error-handling>
 
 ## Review
 

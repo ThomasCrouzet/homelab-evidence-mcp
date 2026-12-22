@@ -8,8 +8,8 @@ Each evidence item has these fields:
 - `service_id` is the canonical service identifier.
 - `source` is `gatus`, `docker`, `loki`, `healthchecks`, `beszel`, `ntfy`,
   `prometheus`, `alertmanager`, `metrics`, `kubernetes`, `proxmox`,
-  `proxmox_backup`, `opnsense`, `adguard_home`, `home_assistant`, or
-  `tailscale`.
+  `proxmox_backup`, `opnsense`, `adguard_home`, `home_assistant`, `tailscale`,
+  or `unifi`.
 - `source_id` is the source-specific identity.
 - `kind` is `endpoint_check`, `container_state`, `log_line`, `cron_check`,
   `metric_sample`, `notification`, `alert_state`, `event`, or `resource_state`.
@@ -105,6 +105,10 @@ The sources set `observed_at` as follows:
   state, the time of a state change, or the time of a logbook entry.
 - **Tailscale**: `observed_at` contains the collection time of the device list.
   `attributes.last_seen` contains the time that the control API reports.
+- **UniFi Network**: `observed_at` contains the last heartbeat time of a named
+  device when `statistics/latest` gives it, and the collection time of the
+  device list otherwise. A missing device or site item uses the read time. The
+  connected client count uses the collection time.
 
 When the source response cache supplies a current snapshot, `observed_at`
 keeps its initial time, and `retrieved_at` contains the time of the current

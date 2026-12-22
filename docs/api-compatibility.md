@@ -859,3 +859,54 @@ names follow `tailscale-client-go-v2` v2.13.0. The adapter has this behavior:
   `local_truncated: true`, `truncated: true`, and
   `complete: false`. An invalid record beside valid records is discarded and
   counted; a null or absent `devices` member is an error, not an empty tailnet.
+
+## UniFi Network
+
+The UniFi Network adapter reads the current device state of one local console
+through the official Network integration API 11.1.61. It is unverified against a
+live console. The upstream document lists two servers. The cloud connector host
+is refused. The adapter reads a local console only and has this behavior:
+
+- The source `base_url` is the local console address with the
+  `/proxy/network/integration` prefix and no API version suffix. The source
+  uses `scheme: header` with `X-API-KEY` and reads the value from `token_env`
+  or `token_file`. The key has full controller authority and has no read-only
+  role. The documentation states that limit.
+- Each read resolves the site name or internal reference against `GET /v1/sites`
+  on every call. The site id never stays in configuration, because a console
+  re-provision changes it. A configured site that a complete site list does not
+  hold gives an explicit missing item with `attributes.found: false`, severity
+  `unknown`, and `freshness: missing`.
+- The adapter walks every page of `GET /v1/sites/{siteId}/devices` with
+  `limit=200`, compares every record with the binding device names or ids, and
+  then bounds the items of the read by the local budget. A configured device
+  that a complete device list does not hold gives an explicit missing item. A
+  lost later page or an inconsistent page makes the read partial and never
+  produces a missing item.
+- The adapter maps the device `state` enum to closed words: `online`,
+  `offline`, `pending_adoption`, `updating`, `getting_ready`, `adopting`,
+  `deleting`, `connection_interrupted`, `isolated`, and
+  `u5g_incorrect_topology`. Unknown text gives `unknown` with severity
+  `unknown`. `ONLINE` is the last state that the controller knows.
+- The adapter reads `GET /v1/sites/{siteId}/devices/{deviceId}/statistics/latest`
+  for each named device only. `lastHeartbeatAt` is the source time of the item.
+  The adapter compares the heartbeat age with the interval from
+  `lastHeartbeatAt` to `nextHeartbeatAt`. A status `online` and a heartbeat
+  older than twice that interval is contradictory data and gives severity
+  `unknown`. A failed statistics read keeps the device item, sets
+  `heartbeat_status: unknown`, and makes the read partial with reason
+  `partial_fetch`.
+- The connected client count is opt-in with `client_count: true`. The adapter
+  reads `GET /v1/sites/{siteId}/clients` with `limit=0` and `offset=0`, checks
+  that the page holds no client record and echoes `limit=0`, and emits the
+  `totalCount` as one aggregate item with `attributes.client_count`. No client
+  record or client field reaches the evidence.
+- The adapter drops MAC address, IP address, model serial, device id, site id,
+  device name, and site name from the item. The item holds the configured
+  selector through a keyed opaque source id, closed state words, firmware and
+  application version text under the redaction engine and a 64-rune bound, and
+  numeric statistics. It sends every read with the source cache disabled,
+  because the response holds network identifiers.
+- One binding reads a snapshot. The evidence kind is `resource_state`. A past
+  incident window reports `unsupported_history` and sends no request. The
+  adapter never sends a write request and never calls the cloud connector host.

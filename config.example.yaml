@@ -216,6 +216,16 @@ sources:
       scheme: bearer
       token_env: TAILSCALE_API_TOKEN
 
+  unifi:
+    kind: unifi
+    # Use a local console only. Never use the cloud connector host.
+    base_url: https://console.example.internal/proxy/network/integration
+    # The key has full controller authority. It has no read-only role.
+    auth:
+      scheme: header
+      header: X-API-KEY
+      token_env: UNIFI_API_KEY
+
 # The auth block supports five schemes. Each one maps to one request header:
 #   bearer:        Authorization: Bearer TOKEN
 #   basic:         Authorization: Basic BASE64(USER_NAME:PASSWORD)
@@ -338,6 +348,11 @@ services:
         # Use - for the default tailnet of the credential.
         tailnet: "-"
         devices: [nmedia0001CNTRL]
+      unifi:
+        source: unifi
+        site: default
+        devices: [media-switch]
+        client_count: false
 
   - id: git-forge
     display_name: Git Forge

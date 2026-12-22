@@ -9,8 +9,8 @@ This example has this topology:
 - The MCP client host runs `homelab-evidence-mcp` as a stdio process.
 - The monitoring host gives access to Gatus, Loki, Healthchecks, Beszel, ntfy,
   Prometheus, Alertmanager, the metrics endpoints, the Kubernetes API, Proxmox
-  VE, Proxmox Backup Server, OPNsense, AdGuard Home, Home Assistant, and the
-  Tailscale API.
+  VE, Proxmox Backup Server, OPNsense, AdGuard Home, Home Assistant, the
+  Tailscale API, and UniFi Network.
 - Each Docker host gives access through a read-limited socket proxy.
 
 ## Pilot services
@@ -115,6 +115,13 @@ sources:
     auth:
       scheme: bearer
       token_env: TAILSCALE_API_TOKEN
+  unifi:
+    kind: unifi
+    base_url: https://console.example.internal/proxy/network/integration
+    auth:
+      scheme: header
+      header: X-API-KEY
+      token_env: UNIFI_API_KEY
 services:
   - id: media
     display_name: Media
@@ -153,6 +160,11 @@ services:
         source: home-assistant
         entities: [sensor.media_cpu_temperature]
       tailscale: { source: tailscale, tailnet: "-", devices: [nmedia0001CNTRL] }
+      unifi:
+        source: unifi
+        site: default
+        devices: [media-switch]
+        client_count: false
 ```
 
 On Unix, store the configuration file in a directory that is not in the

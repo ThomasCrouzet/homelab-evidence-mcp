@@ -27,6 +27,7 @@ func builtinKinds() []registry.Kind {
 		adguardHomeKind(),
 		homeAssistantKind(),
 		tailscaleKind(),
+		unifiKind(),
 	}
 }
 

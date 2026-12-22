@@ -20,7 +20,8 @@
 For homelab operators investigating an incident, this Go binary collects
 evidence from Gatus, Docker Engine, Loki, Healthchecks, Beszel, ntfy,
 Prometheus, Alertmanager, metrics endpoints, Kubernetes, Proxmox VE,
-Proxmox Backup Server, OPNsense, AdGuard Home, Home Assistant, and Tailscale.
+Proxmox Backup Server, OPNsense, AdGuard Home, Home Assistant, Tailscale, and
+UniFi Network.
 A configured `service_id` connects each service's identities across sources.
 The MCP client receives one redacted timeline with timestamps, source states,
 and collection limits.
@@ -68,6 +69,7 @@ All routes below use `GET`.
 | AdGuard Home | `/control/status` and `/control/stats` | DNS state, query log |
 | Home Assistant | `/api/states/{entity_id}` | State, history, logbook |
 | Tailscale | `/tailnet/{tailnet}/devices` | Device control state |
+| UniFi Network | `/v1/sites/{siteId}/devices` | Device state, client count |
 
 Gatus selects the latest status by the greatest valid timestamp. An undated
 record or a record without a success field makes the snapshot coverage
@@ -89,6 +91,10 @@ Task history has a retention limit and is not a backup history.
 OPNsense reads firmware, gateway, interface, and service state only. It never
 calls `/api/core/system/status`, a log route, or a route that needs `POST`.
 A past window answers `unsupported_history`.
+UniFi Network reads a local console only. It resolves the configured site on each
+read and reads the latest statistics of each named device. The connected client
+count is opt-in and holds no client record. The API key has full controller
+authority. A past window answers `unsupported_history`.
 Home Assistant reads one entity state for each allowlisted entity. History and
 logbook reads are opt-in and bounded. The logbook reports only the time, the
 domain and the configured entity.
@@ -156,7 +162,7 @@ from the evidence model instead. Examples are `upstream_error`,
 `service_status` marks Loki and ntfy as `skipped`.
 It collects Gatus, Docker, Healthchecks, Beszel, Alertmanager, Kubernetes,
 Proxmox VE, Proxmox Backup Server, OPNsense, AdGuard Home, Home Assistant,
-and Tailscale snapshots.
+Tailscale, and UniFi Network snapshots.
 The AdGuard Home query log is opt-in in the binding and appears as `log_line`
 items in `incident_context`. The kind is not part of `search_logs`.
 `search_logs` accepts optional `text`, `regex`, and `limit` arguments.
