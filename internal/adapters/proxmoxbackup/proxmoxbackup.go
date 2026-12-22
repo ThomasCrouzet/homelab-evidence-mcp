@@ -75,7 +75,6 @@ type Client struct {
 
 	keyOnce sync.Once
 	key     []byte
-	keyErr  error
 }
 
 // reasonError gives an explicit reason code for a failed read.
@@ -91,6 +90,7 @@ func (e reasonError) Reason() string { return e.reason }
 // fields, including gc-status and history, stay out.
 type usageRow struct {
 	Store             string `json:"store"`
+	MountStatus       string `json:"mount-status"`
 	Total             *int64 `json:"total"`
 	Used              *int64 `json:"used"`
 	Avail             *int64 `json:"avail"`
@@ -102,28 +102,19 @@ type usageRow struct {
 // adminRow holds one datastore configuration row. Comment and other free text
 // fields stay out.
 type adminRow struct {
-	Store       string          `json:"store"`
-	Maintenance json.RawMessage `json:"maintenance"`
+	Store       string  `json:"store"`
+	Maintenance *string `json:"maintenance"`
 }
 
-// taskRow holds the task list fields that the adapter reads. The user, token,
-// worker id, and raw exit message stay out.
+// taskRow holds the task list fields that the adapter reads. The user, the
+// worker id, and the raw error message stay out. The node field is not read:
+// the server always answers "localhost", and the path fixes the node.
 type taskRow struct {
 	UPID       string `json:"upid"`
-	Node       string `json:"node"`
 	StartTime  *int64 `json:"starttime"`
-	Type       string `json:"type"`
+	EndTime    *int64 `json:"endtime"`
 	WorkerType string `json:"worker_type"`
 	Status     string `json:"status"`
-	ExitState  string `json:"exitstatus"`
-}
-
-// rowType gives the worker type from either upstream field name.
-func (r taskRow) rowType() string {
-	if r.Type != "" {
-		return r.Type
-	}
-	return r.WorkerType
 }
 
 // Snapshot reads the configured datastore state and its maintenance state.
@@ -197,6 +188,9 @@ func (c *Client) Snapshot(ctx context.Context, serviceID, datastore string) (Res
 		switch {
 		case epoch < minEpochSeconds || epoch > maxEpochSeconds:
 			attrs["estimated_full_invalid"] = true
+		case epoch == 0:
+			// The server sends 0 when the usage does not change. It is not a date.
+			attrs["estimated_full_past"] = true
 		default:
 			full := time.Unix(epoch, 0).UTC()
 			attrs["estimated_full_at"] = full.Format(time.RFC3339)
@@ -218,12 +212,26 @@ func (c *Client) Snapshot(ctx context.Context, serviceID, datastore string) (Res
 	severity := evidence.SeverityInfo
 	summary := "proxmox_backup datastore available"
 	switch {
+	case maintenance != "" && maintenance != "read-only" && row.Error != "":
+		// This maintenance mode blocks the usage read, so the error row is the
+		// expected answer.
+		severity = evidence.SeverityWarning
+		summary = "proxmox_backup datastore maintenance " + maintenance
 	case row.Error != "" || (row.Avail != nil && *row.Avail < 0):
 		severity = evidence.SeverityError
 		summary = "proxmox_backup datastore error"
 	case maintenance != "":
 		severity = evidence.SeverityWarning
 		summary = "proxmox_backup datastore maintenance " + maintenance
+	case row.MountStatus == "notmounted":
+		severity = evidence.SeverityWarning
+		summary = "proxmox_backup datastore not mounted"
+	case row.Total == nil && row.Avail == nil:
+		// The server sends no size when the token has no audit right on the
+		// datastore. The row does not prove an available datastore.
+		severity = evidence.SeverityUnknown
+		summary = "proxmox_backup datastore state unknown"
+		result.Partial = true
 	}
 	summary, redactions, cut := redaction.ApplyAndTruncate(c.Redact, summary, summaryMax)
 	item := evidence.Item{
@@ -301,10 +309,6 @@ func (c *Client) collectTasks(ctx context.Context, serviceID, datastore, node st
 	}
 	candidates := make([]candidate, 0, len(rows))
 	for index, row := range rows {
-		if node != "" && row.Node != "" && row.Node != node {
-			result.Discarded++
-			continue
-		}
 		if row.UPID == "" {
 			result.Discarded++
 			continue
@@ -316,11 +320,11 @@ func (c *Client) collectTasks(ctx context.Context, serviceID, datastore, node st
 		if *row.StartTime < startUnix || *row.StartTime > endUnix {
 			continue
 		}
-		if taskTypeOf(row.rowType()) == "" {
+		if taskTypeOf(row.WorkerType) == "" {
 			// Garbage collection and sync tasks are outside the binding scope.
 			continue
 		}
-		state := taskState(row.Status, row.ExitState)
+		state := taskState(row)
 		if failedOnly && state != "error" {
 			continue
 		}
@@ -348,7 +352,7 @@ func (c *Client) collectTasks(ctx context.Context, serviceID, datastore, node st
 	lastSuccess := time.Time{}
 	hasLastSuccess := false
 	for _, cand := range candidates {
-		if taskTypeOf(cand.row.rowType()) == "backup" && cand.state == "ok" && !cand.at.After(retrieved) {
+		if taskTypeOf(cand.row.WorkerType) == "backup" && cand.state == "ok" && !cand.at.After(retrieved) {
 			if !hasLastSuccess || cand.at.After(lastSuccess) {
 				lastSuccess = cand.at
 				hasLastSuccess = true
@@ -358,7 +362,7 @@ func (c *Client) collectTasks(ctx context.Context, serviceID, datastore, node st
 
 	result.Items = make([]evidence.Item, 0, len(candidates))
 	for index, cand := range candidates {
-		taskType := taskTypeOf(cand.row.rowType())
+		taskType := taskTypeOf(cand.row.WorkerType)
 		state := cand.state
 		kind := evidence.KindEvent
 		if state == "error" {
@@ -382,6 +386,9 @@ func (c *Client) collectTasks(ctx context.Context, serviceID, datastore, node st
 			attrs["last_successful_backup"] = "observed"
 			attrs["last_successful_backup_at"] = lastSuccess.Format(time.RFC3339)
 			attrs["last_successful_backup_age_seconds"] = int64(retrieved.Sub(lastSuccess) / time.Second)
+		} else if result.Truncated || result.Discarded > 0 {
+			// The read did not see each task, so it cannot deny a backup.
+			attrs["last_successful_backup"] = "unknown_incomplete_read"
 		} else {
 			attrs["last_successful_backup"] = "missing_in_read_window"
 		}
@@ -498,24 +505,19 @@ func backendType(raw string) string {
 	}
 }
 
-// maintenanceType maps the maintenance member to a fixed label. The upstream
-// set is open, so an unknown value becomes other and never raw text.
-func maintenanceType(raw json.RawMessage) string {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+// maintenanceType maps the maintenance property string to a fixed label. The
+// string holds the type, with or without its key, and an optional message, for
+// example "type=offline,message=text". An unknown type becomes other.
+func maintenanceType(raw *string) string {
+	if raw == nil {
 		return ""
 	}
-	value := ""
-	switch trimmed[0] {
-	case '"':
-		_ = json.Unmarshal(trimmed, &value)
-	case '{':
-		var object struct {
-			Type string `json:"type"`
-		}
-		if json.Unmarshal(trimmed, &object) == nil {
-			value = object.Type
-		}
+	first, _, _ := strings.Cut(*raw, ",")
+	key, value, keyed := strings.Cut(first, "=")
+	if !keyed {
+		value = key
+	} else if key != "type" {
+		return "unknown"
 	}
 	switch value {
 	case "read-only", "offline", "delete", "unmount", "s3-refresh":
@@ -542,39 +544,22 @@ func taskTypeOf(raw string) string {
 	}
 }
 
-// taskState maps the task status to a fixed state without free text.
-func taskState(status, exitState string) string {
-	switch strings.TrimSpace(status) {
-	case "running":
+// taskState maps the task status to a fixed state without free text. A running
+// task has no status and no end time. A finished task has "OK", "unknown",
+// "WARNINGS: <count>", or the raw error message.
+func taskState(row taskRow) string {
+	switch {
+	case row.Status == "" && row.EndTime == nil:
 		return "running"
-	case "OK":
+	case row.Status == "" || row.Status == "unknown":
+		return "unknown"
+	case row.Status == "OK":
 		return "ok"
-	case "Error", "error":
-		return "error"
-	case "Warning", "warning":
+	case strings.HasPrefix(row.Status, "WARNINGS: "):
 		return "warning"
-	}
-	if strings.HasPrefix(strings.TrimSpace(status), "Error:") {
+	default:
 		return "error"
 	}
-	if strings.HasPrefix(strings.TrimSpace(status), "Warning:") {
-		return "warning"
-	}
-	switch strings.TrimSpace(exitState) {
-	case "OK":
-		return "ok"
-	case "error":
-		return "error"
-	case "warning":
-		return "warning"
-	}
-	if strings.HasPrefix(strings.TrimSpace(exitState), "Error") {
-		return "error"
-	}
-	if strings.HasPrefix(strings.TrimSpace(exitState), "Warning") {
-		return "warning"
-	}
-	return "unknown"
 }
 
 func taskSeverity(state string) evidence.Severity {
@@ -595,18 +580,11 @@ func taskSeverity(state string) evidence.Severity {
 func (c *Client) taskID(upid string) string {
 	c.keyOnce.Do(func() {
 		c.key = make([]byte, 32)
-		if _, err := rand.Read(c.key); err != nil {
-			c.keyErr = err
-			c.key = nil
-		}
+		_, _ = rand.Read(c.key) // it never returns an error
 	})
-	if c.key != nil {
-		mac := hmac.New(sha256.New, c.key)
-		mac.Write([]byte(upid))
-		return "task_" + hex.EncodeToString(mac.Sum(nil)[:16])
-	}
-	sum := sha256.Sum256([]byte(upid))
-	return "task_" + hex.EncodeToString(sum[:16])
+	mac := hmac.New(sha256.New, c.key)
+	mac.Write([]byte(upid))
+	return "task_" + hex.EncodeToString(mac.Sum(nil)[:16])
 }
 
 func (c *Client) now() time.Time {

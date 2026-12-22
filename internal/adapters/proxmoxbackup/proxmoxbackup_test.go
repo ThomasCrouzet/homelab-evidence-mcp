@@ -190,13 +190,14 @@ func TestSnapshotMaintenanceAndMissingAdmin(t *testing.T) {
 		severity  evidence.Severity
 		wantAttrs any
 	}{
-		{`{"type":"read-only"}`, "read-only", evidence.SeverityWarning, "read-only"},
-		{`{"type":"offline"}`, "offline", evidence.SeverityWarning, "offline"},
-		{`{"type":"delete"}`, "delete", evidence.SeverityWarning, "delete"},
-		{`{"type":"unmount"}`, "unmount", evidence.SeverityWarning, "unmount"},
-		{`{"type":"s3-refresh"}`, "s3-refresh", evidence.SeverityWarning, "s3-refresh"},
-		{`{"type":"new-upstream-mode"}`, "other", evidence.SeverityWarning, "other"},
-		{`{"type":""}`, "unknown", evidence.SeverityWarning, "unknown"},
+		{`"read-only"`, "read-only", evidence.SeverityWarning, "read-only"},
+		{`"type=offline"`, "offline", evidence.SeverityWarning, "offline"},
+		{`"type=read-only,message=type=offline"`, "read-only", evidence.SeverityWarning, "read-only"},
+		{`"delete,message=x"`, "delete", evidence.SeverityWarning, "delete"},
+		{`"type=unmount"`, "unmount", evidence.SeverityWarning, "unmount"},
+		{`"type=s3-refresh"`, "s3-refresh", evidence.SeverityWarning, "s3-refresh"},
+		{`"type=new-upstream-mode"`, "other", evidence.SeverityWarning, "other"},
+		{`"message=x"`, "unknown", evidence.SeverityWarning, "unknown"},
 	} {
 		usage := fixture(t, "datastore-usage-4.2.15-1.json")
 		admin := fmt.Sprintf(`{"data":[{"store":"store-a","maintenance":%s}]}`, tc.raw)
@@ -289,6 +290,7 @@ func TestSnapshotEstimatedFullAndOutOfRange(t *testing.T) {
 	}{
 		{"1798761600", true, false, true},
 		{"1700000000", true, true, true},
+		{"0", true, true, false}, // the upstream value for no estimated date
 		{"999999999999", false, false, false},
 		{"-5", false, false, false},
 	} {
@@ -326,6 +328,7 @@ func TestTaskStatesFromFixtures(t *testing.T) {
 	}{
 		{"success", "tasks-success-4.2.15-1.json", 1, evidence.KindEvent, "ok", evidence.SeverityInfo, "proxmox_backup task backup ok"},
 		{"failed", "tasks-failed-4.2.15-1.json", 1, evidence.KindCronCheck, "error", evidence.SeverityError, "proxmox_backup task backup error"},
+		{"warnings", "tasks-warnings-4.2.15-1.json", 1, evidence.KindEvent, "warning", evidence.SeverityWarning, "proxmox_backup task prune warning"},
 		{"running", "tasks-running-4.2.15-1.json", 1, evidence.KindEvent, "running", evidence.SeverityInfo, "proxmox_backup task backup running"},
 		{"empty", "tasks-empty-4.2.15-1.json", 0, "", "", "", ""},
 		{"stale", "tasks-stale-4.2.15-1.json", 1, evidence.KindEvent, "ok", evidence.SeverityInfo, "proxmox_backup task backup ok"},
@@ -398,8 +401,8 @@ func TestTasksExactSourceTimeAndOrder(t *testing.T) {
 	usage := fixture(t, "datastore-usage-4.2.15-1.json")
 	admin := fixture(t, "datastore-admin-4.2.15-1.json")
 	body := fmt.Sprintf(`{"data":[
-	  {"upid":"UPID:node-a:2:0:%d:backup:store-a:102:reader@pbs!audit:","node":"node-a","starttime":%d,"type":"backup","status":"stopped","exitstatus":"OK"},
-	  {"upid":"UPID:node-a:1:0:%d:backup:store-a:101:reader@pbs!audit:","node":"node-a","starttime":%d,"type":"backup","status":"stopped","exitstatus":"OK"}
+	  {"upid":"UPID:node-a:2:0:%d:backup:store-a:102:reader@pbs!audit:","node":"localhost","starttime":%d,"worker_type":"backup","status":"OK"},
+	  {"upid":"UPID:node-a:1:0:%d:backup:store-a:101:reader@pbs!audit:","node":"localhost","starttime":%d,"worker_type":"backup","status":"OK"}
 	]}`, fixtureT0, fixtureT0, fixtureT0-60, fixtureT0-60)
 	server := newTestServer(t, fixtureHandler(t, usage, admin, []byte(body)))
 	start := time.Unix(fixtureT0-3600, 0).UTC()
@@ -465,7 +468,7 @@ func TestTaskBoundAndOneAbove(t *testing.T) {
 	makeBody := func(count int) []byte {
 		entries := make([]string, 0, count)
 		for index := 0; index < count; index++ {
-			entries = append(entries, fmt.Sprintf(`{"upid":"UPID:node-a:%d:0:%d:backup:store-a:10%d:reader@pbs!audit:","node":"node-a","starttime":%d,"type":"backup","status":"stopped","exitstatus":"OK"}`, index, fixtureT0, index, fixtureT0-index))
+			entries = append(entries, fmt.Sprintf(`{"upid":"UPID:node-a:%d:0:%d:backup:store-a:10%d:reader@pbs!audit:","node":"localhost","starttime":%d,"worker_type":"backup","status":"OK"}`, index, fixtureT0, index, fixtureT0-index))
 		}
 		return []byte(`{"data":[` + strings.Join(entries, ",") + `]}`)
 	}
@@ -544,25 +547,130 @@ func TestTaskWindowClampAndRange(t *testing.T) {
 	}
 }
 
-func TestTaskStatesFromStatusAndExitStatus(t *testing.T) {
+// TestTaskStatesFollowTheUpstreamText uses the texts of the TaskState Display
+// implementation. An error is the raw message, without a prefix.
+func TestTaskStatesFollowTheUpstreamText(t *testing.T) {
 	for _, tc := range []struct {
-		status string
-		exit   string
+		fields string
 		want   string
 	}{
-		{"running", "", "running"},
-		{"OK", "", "ok"},
-		{"stopped", "OK", "ok"},
-		{"stopped", "Error: failed", "error"},
-		{"stopped", "Warning: slow", "warning"},
-		{"Error: direct", "", "error"},
-		{"Warning: direct", "", "warning"},
-		{"stopped", "", "unknown"},
-		{"unkwnown", "", "unknown"},
+		{`"endtime":1795089660,"status":"OK"`, "ok"},
+		{`"endtime":1795089660,"status":"unknown"`, "unknown"},
+		{`"endtime":1795089660,"status":"WARNINGS: 3"`, "warning"},
+		{`"endtime":1795089660,"status":"connection reset by peer"`, "error"},
+		{`"endtime":1795089660,"status":"Warning: this is an error message"`, "error"},
+		{`"endtime":1795089660`, "unknown"},
+		{`"pid":1`, "running"},
 	} {
-		if got := taskState(tc.status, tc.exit); got != tc.want {
-			t.Errorf("status=%q exit=%q: got %q, want %q", tc.status, tc.exit, got, tc.want)
+		body := fmt.Sprintf(`{"data":[{"upid":"UPID:a","node":"localhost","starttime":%d,"worker_type":"backup",%s}]}`, fixtureT0, tc.fields)
+		result := readTasks(t, body, 100, 720*time.Hour, false)
+		if len(result.Items) != 1 || result.Items[0].Attributes["state"] != tc.want {
+			t.Errorf("%s: items %+v, want state %s", tc.fields, result.Items, tc.want)
+			continue
 		}
+		if raw := decodeItem(t, result.Items[0]); strings.Contains(raw, "reset by peer") || strings.Contains(raw, "error message") {
+			t.Errorf("the item shows the upstream message: %s", raw)
+		}
+	}
+}
+
+// readTasks reads one task list body for the configured node node-a.
+func readTasks(t *testing.T, body string, limit int, span time.Duration, failedOnly bool) Result {
+	t.Helper()
+	server := newTestServer(t, fixtureHandler(t, nil, nil, []byte(body)))
+	read := server.client.Window
+	if failedOnly {
+		read = server.client.Crons
+	}
+	result, err := read(context.Background(), "backups", "store-a", "node-a",
+		time.Unix(fixtureT0-3600, 0).UTC(), time.Unix(fixtureT0+3600, 0).UTC(), limit, limit, span)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+// TestFailedTaskReachesFailedCrons detects a failed task that failed_crons
+// drops, because the server sends the raw message and the node localhost.
+func TestFailedTaskReachesFailedCrons(t *testing.T) {
+	result := readTasks(t, string(fixture(t, "tasks-failed-4.2.15-1.json")), 100, 720*time.Hour, true)
+	if len(result.Items) != 1 || result.Discarded != 0 || result.Items[0].Severity != evidence.SeverityError {
+		t.Fatalf("discarded=%d items %+v, want one failed task", result.Discarded, result.Items)
+	}
+}
+
+// TestCronsReportAPageOfOtherStates proves the truncation report. The errors
+// filter removes only the OK state, so other states use the limit.
+func TestCronsReportAPageOfOtherStates(t *testing.T) {
+	for _, status := range []string{`,"endtime":1795089660,"status":"WARNINGS: 1"`, `,"endtime":1795089660,"status":"unknown"`, ""} {
+		rows := make([]string, 3)
+		for index := range rows {
+			rows[index] = fmt.Sprintf(`{"upid":"UPID:%d","node":"localhost","starttime":%d,"worker_type":"prunejob"%s}`, index, fixtureT0, status)
+		}
+		result := readTasks(t, `{"data":[`+strings.Join(rows, ",")+`]}`, 2, 720*time.Hour, true)
+		if len(result.Items) != 0 || !result.Truncated {
+			t.Errorf("%s: items=%d truncated=%t, want no item and a truncated read", status, len(result.Items), result.Truncated)
+		}
+	}
+}
+
+// TestIncompleteReadDoesNotDenyABackup detects a claim about a missing backup
+// from a read that did not see each task.
+func TestIncompleteReadDoesNotDenyABackup(t *testing.T) {
+	failed := `{"upid":"UPID:%d","node":"localhost","starttime":%d,"worker_type":"backup","endtime":1795089660,"status":"failure"}`
+	cut := fmt.Sprintf(`{"data":[`+failed+`,`+failed+`]}`, 1, fixtureT0, 2, fixtureT0-60)
+	invalid := fmt.Sprintf(`{"data":[`+failed+`,{"node":"localhost","worker_type":"backup"}]}`, 1, fixtureT0)
+	for name, result := range map[string]Result{
+		"truncated": readTasks(t, cut, 1, 720*time.Hour, false),
+		"discarded": readTasks(t, invalid, 100, 720*time.Hour, false),
+	} {
+		if len(result.Items) != 1 || result.Items[0].Attributes["last_successful_backup"] != "unknown_incomplete_read" {
+			t.Errorf("%s: %+v", name, result.Items)
+		}
+	}
+}
+
+// TestSnapshotWithoutUsageIsNotAvailable uses the rows that the server sends
+// without a size and without an error text.
+func TestSnapshotWithoutUsageIsNotAvailable(t *testing.T) {
+	for _, tc := range []struct {
+		mount    string
+		summary  string
+		severity evidence.Severity
+		partial  bool
+	}{
+		{"notmounted", "proxmox_backup datastore not mounted", evidence.SeverityWarning, false},
+		{"nonremovable", "proxmox_backup datastore state unknown", evidence.SeverityUnknown, true},
+	} {
+		usage := fmt.Sprintf(`{"data":[{"store":"store-a","mount-status":%q,"backend-type":"filesystem"}]}`, tc.mount)
+		server := newTestServer(t, fixtureHandler(t, []byte(usage), []byte(`{"data":[{"store":"store-a"}]}`), nil))
+		result, err := server.client.Snapshot(context.Background(), "backups", "store-a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		item := result.Items[0]
+		if item.Summary != tc.summary || item.Severity != tc.severity || result.Partial != tc.partial {
+			t.Errorf("%s: summary %q severity %s partial %t", tc.mount, item.Summary, item.Severity, result.Partial)
+		}
+	}
+}
+
+// TestSnapshotOfflineMaintenanceIsNotAnError uses the error row that the server
+// sends when a maintenance mode blocks the usage read.
+func TestSnapshotOfflineMaintenanceIsNotAnError(t *testing.T) {
+	usage := `{"data":[{"store":"store-a","mount-status":"nonremovable","error":"offline maintenance mode: private text"}]}`
+	admin := `{"data":[{"store":"store-a","maintenance":"offline,message=private text"}]}`
+	server := newTestServer(t, fixtureHandler(t, []byte(usage), []byte(admin), nil))
+	result, err := server.client.Snapshot(context.Background(), "backups", "store-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := result.Items[0]
+	if item.Severity != evidence.SeverityWarning || item.Summary != "proxmox_backup datastore maintenance offline" || !result.Partial {
+		t.Fatalf("severity %s summary %q partial %t", item.Severity, item.Summary, result.Partial)
+	}
+	if strings.Contains(decodeItem(t, item), "private") {
+		t.Fatalf("the item shows the maintenance text: %+v", item)
 	}
 }
 
@@ -584,7 +692,7 @@ func TestTaskIDDoesNotShowUpstreamID(t *testing.T) {
 	usage := fixture(t, "datastore-usage-4.2.15-1.json")
 	admin := fixture(t, "datastore-admin-4.2.15-1.json")
 	upid := "UPID:node-a:1:0:" + fmt.Sprint(fixtureT0) + ":backup:store-a:101:reader@pbs!audit:"
-	tasks := fmt.Sprintf(`{"data":[{"upid":%q,"node":"node-a","starttime":%d,"type":"backup","status":"stopped","exitstatus":"OK"}]}`, upid, fixtureT0)
+	tasks := fmt.Sprintf(`{"data":[{"upid":%q,"node":"localhost","starttime":%d,"worker_type":"backup","status":"OK"}]}`, upid, fixtureT0)
 	server := newTestServer(t, fixtureHandler(t, usage, admin, []byte(tasks)))
 	result, err := server.client.Window(context.Background(), "backups", "store-a", "node-a", time.Unix(fixtureT0-3600, 0).UTC(), time.Unix(fixtureT0+3600, 0).UTC(), 100, 100, time.Hour)
 	if err != nil {

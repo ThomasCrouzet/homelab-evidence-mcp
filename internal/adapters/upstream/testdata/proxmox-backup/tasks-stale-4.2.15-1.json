@@ -1,17 +1,16 @@
 {
   "data": [
     {
-      "upid": "UPID:node-a:00000007:00000008:1794225600:backup:store-a:104:reader@pbs!audit:",
-      "node": "node-a",
+      "upid": "UPID:node-a:00000007:00000008:00000003:6AF1B5C0:backup:store-a\\x3avm\\x2f104:reader@pbs!audit:",
+      "node": "localhost",
       "pid": 7,
       "pstart": 8,
       "starttime": 1794225600,
-      "type": "backup",
-      "id": "104",
+      "worker_type": "backup",
+      "worker_id": "store-a:vm/104",
       "user": "reader@pbs!audit",
-      "tokenid": "audit",
-      "status": "stopped",
-      "exitstatus": "OK"
+      "endtime": 1794226200,
+      "status": "OK"
     }
   ]
 }

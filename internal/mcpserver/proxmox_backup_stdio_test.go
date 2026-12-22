@@ -41,23 +41,23 @@ func TestStdioProxmoxBackupEvidence(t *testing.T) {
 	var nonGET atomic.Int32
 
 	usageBody := fmt.Sprintf(`{"data":[
-	  {"store":"store-a","total":1000,"used":400,"avail":600,"backend-type":"filesystem","error":null},
-	  {"store":"store-other","total":2000,"used":100,"avail":1900,"backend-type":"s3","error":null}
+	  {"store":"store-a","total":1000,"used":400,"avail":600,"backend-type":"filesystem"},
+	  {"store":"store-other","total":2000,"used":100,"avail":1900,"backend-type":"s3"}
 	],"note":%q}`, leakToken)
 	adminBody := fmt.Sprintf(`{"data":[
-	  {"store":"store-a","comment":"private comment %s","backend-type":"filesystem","maintenance":null}
+	  {"store":"store-a","comment":"private comment %s","backend-type":"filesystem"}
 	]}`, leakToken)
-	taskRecord := func(index int, status, exitState string) string {
-		return fmt.Sprintf(`{"upid":"UPID:node-a:%012d:%012d:%d:backup:store-a:10%d:%s:","node":"node-a","starttime":%d,"type":"backup","id":"10%d","user":%q,"tokenid":"audit","status":%q,"exitstatus":%q}`,
-			index, index, startUnix, index, leakToken, startUnix, index, leakToken, status, exitState)
+	taskRecord := func(index int, status string) string {
+		return fmt.Sprintf(`{"upid":"UPID:node-a:%012d:%012d:%d:backup:store-a:10%d:%s:","node":"localhost","starttime":%d,"endtime":%d,"worker_type":"backup","worker_id":"store-a:vm/10%d","user":%q,"status":%q}`,
+			index, index, startUnix, index, leakToken, startUnix, startUnix+60, index, leakToken, status)
 	}
 	tasksBody := func(records int, failed bool) string {
 		entries := make([]string, 0, records)
 		for index := 0; index < records; index++ {
 			if failed {
-				entries = append(entries, taskRecord(index, "stopped", "Error: "+leakToken))
+				entries = append(entries, taskRecord(index, "backup failed: "+leakToken))
 			} else {
-				entries = append(entries, taskRecord(index, "stopped", "OK"))
+				entries = append(entries, taskRecord(index, "OK"))
 			}
 		}
 		return `{"data":[` + strings.Join(entries, ",") + `]}`

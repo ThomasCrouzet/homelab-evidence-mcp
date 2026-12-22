@@ -1,17 +1,16 @@
 {
   "data": [
     {
-      "upid": "UPID:node-a:00000003:00000004:1795089600:backup:store-a:102:reader@pbs!audit:",
-      "node": "node-a",
+      "upid": "UPID:node-a:00000003:00000004:00000001:6AFEE4C0:backup:store-a\\x3avm\\x2f102:reader@pbs!audit:",
+      "node": "localhost",
       "pid": 3,
       "pstart": 4,
       "starttime": 1795089600,
-      "type": "backup",
-      "id": "102",
+      "worker_type": "backup",
+      "worker_id": "store-a:vm/102",
       "user": "reader@pbs!audit",
-      "tokenid": "audit",
-      "status": "stopped",
-      "exitstatus": "Error: guest backup failed"
+      "endtime": 1795089660,
+      "status": "guest backup failed"
     }
   ]
 }

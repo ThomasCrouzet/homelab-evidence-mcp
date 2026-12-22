@@ -385,6 +385,7 @@ The Alertmanager adapter has this behavior:
 
 The Proxmox Backup Server adapter has this behavior:
 
+- The source `base_url` ends with `/api2/json`.
 - The adapter sends `GET /status/datastore-usage` and `GET /admin/datastore`
   for `service_status`, and `GET /nodes/{node}/tasks` for `incident_context`
   and `failed_crons`. The client rejects a redirect and cannot change the
@@ -400,14 +401,21 @@ The Proxmox Backup Server adapter has this behavior:
   `attributes.datastore_error: true`, `complete: false`, and
   `reason: partial_fetch`. The `-1` sentinel is not a byte count. The source
   error text stays out of the evidence.
+- A removable datastore that is not mounted has severity `warning`. A row
+  without a size and without an error has an unknown state, severity `unknown`,
+  and `complete: false`. The server sends this row when the token has no audit
+  right on the datastore.
 - A maintenance entry maps to `read-only`, `offline`, `delete`, `unmount`, or
   `s3-refresh` and sets severity `warning`. The upstream set is open, so an
-  unknown value becomes `other` and never raw text. The datastore list body
+  unknown value becomes `other` and never raw text. A mode that blocks the usage
+  read gives an error row. The severity then stays `warning`, and the read is
+  partial. The datastore list body
   contains settings, so it stays out of the source cache through
   `httpx.WithoutStore`. The `comment` field stays out of the evidence.
 - `estimated-full-date` becomes `attributes.estimated_full_at` when it is a
   usable epoch. It is an estimate, not a deadline. An epoch before the read sets
-  `attributes.estimated_full_past: true` and means flat or falling usage. An
+  `attributes.estimated_full_past: true` and means flat or falling usage. The
+  value `0` has no date. An
   out-of-range value sets `attributes.estimated_full_invalid: true` and is not
   written as a date.
 - The task reads cover the backup, verification, and prune worker types. Other
@@ -416,9 +424,14 @@ The Proxmox Backup Server adapter has this behavior:
   bound plus one as a page hint, reads one page, and never sends `limit=0`. The
   newest tasks are kept, a cut sets `local_truncated`, and `Order` stays stable.
 - A task `starttime` becomes `observed_at` with `source_time_known: true` and
-  `source_zone_known: true`. The state is `ok`, `error`, `warning`, `running`,
-  or `unknown` from `status` and `exitstatus`. The `upid`, user, token name,
-  worker id, and exit message stay out. The source id is a keyed opaque id.
+  `source_zone_known: true`. The window selects a task by its `starttime`, so a
+  task that starts before the window and fails in it is not in the result.
+- The task list has one `status` field and no `exitstatus` field. A running task
+  has no `status`. `OK` is `ok`, `WARNINGS: <count>` is `warning`, and `unknown`
+  is `unknown`. Each other text is the raw error message and gives `error`. The
+  text, the `upid`, the user, and the worker id stay out. The source id is a
+  keyed opaque id. The server answers `localhost` in the `node` field of each
+  task, so the adapter does not compare it with the configured node.
 - A backup, verification, or prune task is an `event` item. A failed task is a
   `cron_check` item. A malformed task row is counted in `discarded` and gives
   `partial_invalid_records`. An empty or absent task array stays explicit and
@@ -430,7 +443,10 @@ The Proxmox Backup Server adapter has this behavior:
 - There is no upstream field for the last good backup. When a successful backup
   task is in the returned window, the adapter reports
   `attributes.last_successful_backup: observed`, its time, and its age against
-  the read time. Otherwise it reports `missing_in_read_window`. A failed-cron
+  the read time. Otherwise it reports `missing_in_read_window`. A truncated read
+  or a read with a discarded record reports `unknown_incomplete_read` instead,
+  because it cannot deny a backup. The value covers the full datastore, not one
+  guest. A failed-cron
   read sends `errors=1`, so it reports `not_read_for_failed_crons` and does not
   claim that no backup succeeded. Every task item states the effective window.
   The adapter never reports a backup task as healthy.

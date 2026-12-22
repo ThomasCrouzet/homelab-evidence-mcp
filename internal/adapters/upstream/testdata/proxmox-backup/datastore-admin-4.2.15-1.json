@@ -3,14 +3,15 @@
     {
       "store": "store-a",
       "comment": "fixture comment",
-      "backend-type": "filesystem",
-      "maintenance": null
+      "mount-status": "nonremovable",
+      "backend-type": "filesystem"
     },
     {
       "store": "store-other",
-      "comment": "other fixture comment",
-      "backend-type": "s3",
-      "maintenance": null
+      "comment": null,
+      "mount-status": "nonremovable",
+      "maintenance": "type=read-only,message=fixture maintenance text",
+      "backend-type": "s3"
     }
   ]
 }

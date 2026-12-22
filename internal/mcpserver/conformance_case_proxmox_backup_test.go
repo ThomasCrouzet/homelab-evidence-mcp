@@ -13,18 +13,18 @@ func init() {
 	const pbsT0 = 1795089600
 	sourceTime := time.Unix(pbsT0, 0).UTC()
 
-	task := func(upid, taskType, status, exitState string, start int64) string {
-		return fmt.Sprintf(`{"upid":%q,"node":"node-a","pid":1,"pstart":2,"starttime":%d,"type":%q,"id":"101","user":"reader@pbs!audit","status":%q,"exitstatus":%q}`,
-			upid, start, taskType, status, exitState)
+	task := func(upid, status string) string {
+		return fmt.Sprintf(`{"upid":%q,"node":"localhost","pid":1,"pstart":2,"starttime":%d,"worker_type":"backup","worker_id":"store-a:vm/101","user":"reader@pbs!audit","endtime":%d,"status":%q}`,
+			upid, pbsT0, pbsT0+60, status)
 	}
 	tasksBody := func(records ...string) string {
 		return `{"data":[` + strings.Join(records, ",") + `]}`
 	}
-	manyTasks := func(taskType, status, exitState string) func(int) string {
+	manyTasks := func(status string) func(int) string {
 		return func(records int) string {
 			entries := make([]string, 0, records)
 			for index := 0; index < records; index++ {
-				entries = append(entries, task(fmt.Sprintf("UPID:node-a:fixture:%012d:backup:store-a:101:reader@pbs!audit:", index), taskType, status, exitState, pbsT0))
+				entries = append(entries, task(fmt.Sprintf("UPID:node-a:fixture:%012d:backup:store-a:101:reader@pbs!audit:", index), status))
 			}
 			return tasksBody(entries...)
 		}
@@ -64,13 +64,13 @@ func init() {
 				c.SourceTime = sourceTime
 				c.CollectionTimeReason = ""
 				c.MayBeIncompleteReason = "a task read covers one bounded window only"
-				c.WrongTypes = `{"data":[{"upid":"fixture","starttime":"not-a-number","type":"backup","status":"OK"}]}`
+				c.WrongTypes = `{"data":[{"upid":"fixture","starttime":"not-a-number","worker_type":"backup","status":"OK"}]}`
 				c.Partial = tasksBody(
-					task("UPID:node-a:fixture:000000000001:backup:store-a:101:reader@pbs!audit:", "backup", "stopped", "OK", pbsT0),
-					`{"node":"node-a","starttime":1795089600,"type":"backup","status":"stopped","exitstatus":"OK"}`,
+					task("UPID:node-a:fixture:000000000001:backup:store-a:101:reader@pbs!audit:", "OK"),
+					`{"node":"localhost","starttime":1795089600,"worker_type":"backup","endtime":1795089660,"status":"OK"}`,
 				)
 				c.PartialReason = ""
-				c.Many = manyTasks("backup", "stopped", "OK")
+				c.Many = manyTasks("OK")
 				c.ManyLimit = 3
 				c.ManyReason = ""
 				c.NoTextReason = "the adapter emits fixed labels and allowlisted state values only, not free text of the source"
@@ -83,13 +83,13 @@ func init() {
 				c.SourceTime = sourceTime
 				c.CollectionTimeReason = ""
 				c.MayBeIncompleteReason = "a task read covers one bounded window only"
-				c.WrongTypes = `{"data":[{"upid":"fixture","starttime":"not-a-number","type":"backup","status":"Error"}]}`
+				c.WrongTypes = `{"data":[{"upid":"fixture","starttime":"not-a-number","worker_type":"backup","status":"failure"}]}`
 				c.Partial = tasksBody(
-					task("UPID:node-a:fixture:000000000001:backup:store-a:101:reader@pbs!audit:", "backup", "stopped", "Error: fixture", pbsT0),
-					`{"node":"node-a","starttime":1795089600,"type":"backup","status":"stopped","exitstatus":"OK"}`,
+					task("UPID:node-a:fixture:000000000001:backup:store-a:101:reader@pbs!audit:", "fixture failure"),
+					`{"node":"localhost","starttime":1795089600,"worker_type":"backup","endtime":1795089660,"status":"OK"}`,
 				)
 				c.PartialReason = ""
-				c.Many = manyTasks("backup", "stopped", "Error: fixture")
+				c.Many = manyTasks("fixture failure")
 				c.ManyLimit = 3
 				c.ManyReason = ""
 				c.NoTextReason = "the adapter emits fixed labels and allowlisted state values only, not free text of the source"

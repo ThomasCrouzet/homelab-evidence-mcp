@@ -83,16 +83,22 @@ Verification levels:
   configured datastore, a second datastore under `s3`, and an estimate.
 - `proxmox-backup/datastore-admin-4.2.15-1.json`: Proxmox Backup Server
   4.2.15-1 `GET /admin/datastore`. Level: documented-replay. Covers a free-text
-  comment that must stay out of evidence and a null maintenance block.
+  comment that must stay out of evidence and a maintenance property string.
 - `proxmox-backup/tasks-success-4.2.15-1.json`: Proxmox Backup Server
   4.2.15-1 `GET /nodes/{node}/tasks`. Level: documented-replay. Covers a
-  stopped backup task with exit status `OK`.
+  finished backup task with status `OK`. The fields of each task fixture follow
+  `into_task_list_item` in `src/api2/node/tasks.rs`. The status text follows the
+  `TaskState` display in `proxmox-rest-server/src/worker_task.rs`. Both files
+  were read on the master branch on 2026-12-22, not at the release tag.
 - `proxmox-backup/tasks-failed-4.2.15-1.json`: Proxmox Backup Server
   4.2.15-1 `GET /nodes/{node}/tasks`. Level: documented-replay. Covers a
-  stopped backup task with an error exit status.
+  finished backup task. Its status is the raw error message without a prefix.
+- `proxmox-backup/tasks-warnings-4.2.15-1.json`: Proxmox Backup Server
+  4.2.15-1 `GET /nodes/{node}/tasks`. Level: documented-replay. Covers a
+  finished prune job with status `WARNINGS: 2`.
 - `proxmox-backup/tasks-running-4.2.15-1.json`: Proxmox Backup Server
   4.2.15-1 `GET /nodes/{node}/tasks`. Level: documented-replay. Covers a
-  running backup task with no end state.
+  running backup task without the `endtime` and `status` fields.
 - `proxmox-backup/tasks-empty-4.2.15-1.json`: Proxmox Backup Server
   4.2.15-1 `GET /nodes/{node}/tasks`. Level: synthetic-contract. Covers an
   empty task history inside the window.
