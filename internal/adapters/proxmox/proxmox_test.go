@@ -435,3 +435,179 @@ func TestErrorsOmitBody(t *testing.T) {
 		t.Fatalf("error does not name the status: %s", err)
 	}
 }
+
+// taskRowAt builds one task record of /nodes/{node}/tasks. An end time of zero
+// writes no endtime field, which is the running-task shape of the source.
+func taskRowAt(upid string, start, end time.Time, status string) string {
+	if end.IsZero() {
+		return fmt.Sprintf(`{"upid":%q,"node":"example-a","type":"vzdump","id":"101","status":%q,"starttime":%d}`,
+			upid, status, start.Unix())
+	}
+	return fmt.Sprintf(`{"upid":%q,"node":"example-a","type":"vzdump","id":"101","status":%q,"starttime":%d,"endtime":%d}`,
+		upid, status, start.Unix(), end.Unix())
+}
+
+// TestTaskWindowKeepsTasksThatOverlapTheStart covers issue #261 for the
+// Proxmox VE kind: the window keeps a task whose run interval overlaps it, the
+// request asks before the window start, and a task that starts before the
+// window says so.
+func TestTaskWindowKeepsTasksThatOverlapTheStart(t *testing.T) {
+	start := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	end := start.Add(time.Hour)
+	body := `{"data":[` +
+		taskRowAt("UPID:example-a:01:01:01:vzdump:101:root@pam:", start.Add(-2*time.Hour), start.Add(-115*time.Minute), "OK") + `,` +
+		taskRowAt("UPID:example-a:02:02:02:vzdump:101:root@pam:", start.Add(-30*time.Minute), start.Add(10*time.Minute), "OK") + `,` +
+		taskRowAt("UPID:example-a:03:03:03:vzdump:101:root@pam:", start.Add(-45*time.Minute), start.Add(20*time.Minute), "command failed") + `,` +
+		taskRowAt("UPID:example-a:04:04:04:vzdump:101:root@pam:", start.Add(-10*time.Minute), time.Time{}, "RUNNING") + `,` +
+		taskRowAt("UPID:example-a:05:05:05:vzdump:101:root@pam:", start.Add(20*time.Minute), start.Add(30*time.Minute), "OK") + `,` +
+		taskRowAt("UPID:example-a:06:06:06:vzdump:101:root@pam:", start.Add(90*time.Minute), start.Add(95*time.Minute), "OK") + `,` +
+		taskRowAt("UPID:example-a:07:07:07:vzdump:101:root@pam:", end, end.Add(10*time.Minute), "OK") +
+		`]}`
+	cli, rec := setup(t, map[string]string{"/nodes/example-a/tasks": body})
+	res, err := cli.Tasks(context.Background(), "cluster", baseOptions(), start, end)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.UnknownTime != 0 {
+		t.Fatalf("unknown_time_records = %d", res.UnknownTime)
+	}
+	if len(res.Items) != 5 {
+		t.Fatalf("items = %d, want the 5 tasks that overlap the window: %+v", len(res.Items), res.Items)
+	}
+	flagged := 0
+	for _, item := range res.Items {
+		if flag, present := item.Attributes["started_before_window"]; present {
+			if flag != true {
+				t.Fatalf("started_before_window = %v", flag)
+			}
+			flagged++
+			if !item.ObservedAt.Before(start) {
+				t.Fatalf("a task at %s carries started_before_window", item.ObservedAt)
+			}
+		}
+	}
+	if flagged != 3 {
+		t.Fatalf("started_before_window on %d items, want the 3 tasks that start before the window", flagged)
+	}
+	if len(rec.requests) != 1 {
+		t.Fatalf("requests %v", rec.requests)
+	}
+	wantSince := fmt.Sprintf("since=%d", start.Add(-24*time.Hour).Unix())
+	if !strings.Contains(rec.requests[0], wantSince) || !strings.Contains(rec.requests[0], fmt.Sprintf("until=%d", end.Unix())) {
+		t.Fatalf("request %s must carry %s and until=%d", rec.requests[0], wantSince, end.Unix())
+	}
+}
+
+// TestTaskWindowCutKeepsTheTasksInTheWindow covers the item cut of issue #261:
+// older finished tasks must not displace the tasks of the window.
+func TestTaskWindowCutKeepsTheTasksInTheWindow(t *testing.T) {
+	start := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	end := start.Add(time.Hour)
+	body := `{"data":[` +
+		taskRowAt("UPID:example-a:11:11:11:vzdump:101:root@pam:", start.Add(-20*time.Hour), start.Add(-20*time.Hour+60), "OK") + `,` +
+		taskRowAt("UPID:example-a:12:12:12:vzdump:101:root@pam:", start.Add(-3*time.Hour), start.Add(-3*time.Hour+60), "OK") + `,` +
+		taskRowAt("UPID:example-a:13:13:13:vzdump:101:root@pam:", start.Add(-2*time.Hour), start.Add(-2*time.Hour+60), "OK") + `,` +
+		taskRowAt("UPID:example-a:14:14:14:vzdump:101:root@pam:", start.Add(10*time.Minute), start.Add(20*time.Minute), "OK") + `,` +
+		taskRowAt("UPID:example-a:15:15:15:vzdump:101:root@pam:", start.Add(30*time.Minute), start.Add(40*time.Minute), "OK") +
+		`]}`
+	cli, _ := setup(t, map[string]string{"/nodes/example-a/tasks": body})
+	opts := baseOptions()
+	opts.TaskLimit = 2
+	res, err := cli.Tasks(context.Background(), "cluster", opts, start, end)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Truncated {
+		t.Fatal("a page above the bound must stay visible as truncated")
+	}
+	if len(res.Items) != 2 {
+		t.Fatalf("items = %d, want 2", len(res.Items))
+	}
+	for _, item := range res.Items {
+		if !item.ObservedAt.Before(end) || item.ObservedAt.Before(start) {
+			t.Fatalf("item at %s is not a task of the window", item.ObservedAt)
+		}
+		if _, present := item.Attributes["started_before_window"]; present {
+			t.Fatalf("an old finished task displaced a task of the window: %+v", item.Attributes)
+		}
+	}
+}
+
+// TestTaskPageFullOfLookbackTasksIsTruncated covers FIX1 item 4: a page that is
+// full because the lookback holds tasks keeps the present truncated marker,
+// because a task that started before the lookback can be behind the cut.
+func TestTaskPageFullOfLookbackTasksIsTruncated(t *testing.T) {
+	start := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	end := start.Add(time.Hour)
+	body := `{"data":[` +
+		taskRowAt("UPID:example-a:11:11:11:vzdump:101:root@pam:", start.Add(-5*time.Hour), start.Add(-4*time.Hour), "OK") + `,` +
+		taskRowAt("UPID:example-a:12:12:12:vzdump:101:root@pam:", start.Add(-4*time.Hour), start.Add(-3*time.Hour), "OK") + `,` +
+		taskRowAt("UPID:example-a:13:13:13:vzdump:101:root@pam:", start.Add(-3*time.Hour), start.Add(-2*time.Hour), "OK") +
+		`]}`
+	cli, _ := setup(t, map[string]string{"/nodes/example-a/tasks": body})
+	opts := baseOptions()
+	opts.TaskLimit = 2
+	res, err := cli.Tasks(context.Background(), "cluster", opts, start, end)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 0 {
+		t.Fatalf("items = %d, want no task in the window", len(res.Items))
+	}
+	if !res.Truncated {
+		t.Fatal("a full page that holds tasks of the lookback only is not truncated")
+	}
+}
+
+// TestTaskEndBeforeStartKeepsTheFinalState covers FIX1 item 5: a row whose
+// endtime is before its starttime keeps the state of its status text, and the
+// item does not claim to be current.
+func TestTaskEndBeforeStartKeepsTheFinalState(t *testing.T) {
+	start := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	end := start.Add(time.Hour)
+	body := `{"data":[` +
+		taskRowAt("UPID:example-a:21:21:21:vzdump:101:root@pam:", start.Add(-10*time.Minute), start.Add(-70*time.Minute), "OK") +
+		`]}`
+	cli, _ := setup(t, map[string]string{"/nodes/example-a/tasks": body})
+	res, err := cli.Tasks(context.Background(), "cluster", baseOptions(), start, end)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 1 {
+		t.Fatalf("items = %d, want the task with the broken end time", len(res.Items))
+	}
+	item := res.Items[0]
+	if state, _ := item.Attributes["state"].(string); state != "ok" {
+		t.Fatalf("state = %v, want the final status text", state)
+	}
+	if current, ok := item.Attributes["current"].(bool); ok && current {
+		t.Fatal("an ended task is marked current")
+	}
+}
+
+// TestTaskRetentionDoesNotMoveTheWindowStart detects a task of the requested
+// window with the attribute of an earlier task. The retention is shorter than
+// the window, and the task runs across the retention cutoff.
+func TestTaskRetentionDoesNotMoveTheWindowStart(t *testing.T) {
+	end := readTime
+	start := end.Add(-10 * time.Hour)
+	body := `{"data":[` +
+		taskRowAt("UPID:example-a:01:01:01:vzdump:101:root@pam:", start.Add(-time.Hour), time.Time{}, "RUNNING") + `,` +
+		taskRowAt("UPID:example-a:02:02:02:vzdump:101:root@pam:", start.Add(time.Hour), time.Time{}, "RUNNING") +
+		`]}`
+	cli, _ := setup(t, map[string]string{"/nodes/example-a/tasks": body})
+	opts := baseOptions()
+	opts.TaskRetention = 5 * time.Hour
+	res, err := cli.Tasks(context.Background(), "cluster", opts, start, end)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 2 {
+		t.Fatalf("items = %d, want 2", len(res.Items))
+	}
+	for index, want := range []bool{true, false} {
+		if _, got := res.Items[index].Attributes["started_before_window"]; got != want {
+			t.Fatalf("item %d: started_before_window present = %t, want %t", index, got, want)
+		}
+	}
+}

@@ -18,6 +18,7 @@ func healthchecksKind() registry.Kind {
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolFailedCrons, registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityWarning},
 		Capabilities:      []string{"service_status", "failed_crons", "current_state"},
+		Feature:           "healthchecks",
 		CompatibilityNote: "Healthchecks uses GET /api/v3/checks/ with X-Api-Key. It accepts the unique_key from a read-only key. It does not include ping URLs, UUIDs, or unique keys.",
 		Binding:           config.BindingCodecFor("healthchecks"),
 		NewAdapter: func(env registry.AdapterEnv) (any, error) {

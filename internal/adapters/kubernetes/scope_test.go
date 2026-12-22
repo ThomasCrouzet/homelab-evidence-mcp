@@ -60,15 +60,16 @@ func TestWindowScopesTheEventsWithTheSelectedPods(t *testing.T) {
 	if got := reasons(res); got != "own owner" || res.Unattributed != 0 {
 		t.Fatalf("reasons %q unattributed %d, want the events of the pod and of its owner", got, res.Unattributed)
 	}
-	if got := len(f.requests()); got != 2 {
-		t.Fatalf("requests=%d, want one pod list and one event list", got)
+	if got := len(f.requests()); got != 3 {
+		t.Fatalf("requests=%d, want one pod list, one ReplicaSet get, and one event list", got)
 	}
-	// Another object is not evidence. It can be a deleted pod of the service,
-	// so the read cannot claim full coverage.
+	// Another workload object is not certain. It can be the service without a
+	// current pod, so the read cannot claim full coverage. A kind outside the
+	// known workload set can concern the service too, so it stays uncertain.
 	events = append(events, eventFor("other", "Pod", "database-0"), eventFor("kind", "Service", "media-1"))
 	res = read()
-	if got := reasons(res); got != "own owner" || res.Unattributed != 2 {
-		t.Fatalf("reasons %q unattributed %d", got, res.Unattributed)
+	if got := reasons(res); got != "own owner" || res.Unattributed != 2 || res.OtherObjects != 0 {
+		t.Fatalf("reasons %q unattributed %d other %d", got, res.Unattributed, res.OtherObjects)
 	}
 }
 
@@ -145,11 +146,11 @@ func TestSnapshotTakesOneFailureFromOneContainer(t *testing.T) {
 		"two containers": {
 			`"containerStatuses":[{"name":"a","lastState":{"terminated":{"exitCode":0}}},` +
 				`{"name":"b","lastState":{"terminated":{"exitCode":137,"reason":"OOMKilled"}}}]`,
-			map[string]any{"exit_code": 137, "restart_reason": "oomkilled", "waiting_reason": nil, "init_container": nil},
+			map[string]any{"exit_code": 137, "termination_reason": "oomkilled", "restart_reason": nil, "waiting_reason": nil, "init_container": nil},
 		},
 		"current state": {
 			`"containerStatuses":[{"name":"a","state":{"terminated":{"exitCode":1,"reason":"Error"}},"lastState":{"terminated":{"exitCode":137,"reason":"OOMKilled"}}}]`,
-			map[string]any{"exit_code": 1, "restart_reason": "error"},
+			map[string]any{"exit_code": 1, "termination_reason": "error", "restart_reason": nil},
 		},
 		"init failure": {
 			`"initContainerStatuses":[{"name":"i","restartCount":4,"state":{"waiting":{"reason":"CrashLoopBackOff"}},"lastState":{"terminated":{"exitCode":2,"reason":"Error"}}}],` +

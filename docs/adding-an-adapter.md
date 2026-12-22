@@ -72,7 +72,8 @@ The examples use the kind `prom`.
    - `Tools`: the tools that read the kind.
    - `SummarySeverities`: the severities that `factual_summary` counts.
    - `Capabilities`: the doctor capability words.
-   - `Feature`: an optional word for `evidence_capabilities.features`.
+   - `Feature`: the `evidence_capabilities.features` word. Set it to the kind
+     name.
    - `CompatibilityNote`: the method, the path, and the read limits.
    - `Binding`: `config.BindingCodecFor("prom")`.
    - `NewAdapter`: the client constructor. It receives `registry.AdapterEnv`.
@@ -152,8 +153,11 @@ See [timestamp quality](evidence-model.md#timestamp-quality).
 
 ## Limits
 
-- `search_logs` returns one source. If a service binds two log kinds, the kind
-  with the lower rank answers, and the tool does not read the other kind.
+- `search_logs` reads every bound log kind of the service at the same time,
+  within the one total timeout. `source` holds the first kind in rank order,
+  and `sources` holds each outcome when the service has two or more log
+  sources. The line limit is shared in rounds, so a source that returns fewer
+  lines gives its unused share to the other one.
 - `failed_crons` reads each cron kind that the service binds. With a
   `service_id`, it calls `Window` with `FailedOnly`. A kind whose window holds
   other records must then give the failed jobs only.
@@ -167,6 +171,10 @@ See [timestamp quality](evidence-model.md#timestamp-quality).
   severity, codec, rank, or client constructor.
 - It refuses a tool without its read functions, and a kind that the doctor
   cannot check.
+- It refuses a kind without a feature word. Each kind gives its own kind name,
+  so `features` holds one word for each kind. `adapter_kinds` stays the only
+  list of kinds. `TestFeatureWordsMatchKindNames` fails when a word does not
+  equal the kind name.
 - Do not report a complete read when data is missing. A partial read sets
   `complete` to `false` and gives a reason.
 
@@ -177,6 +185,7 @@ These tests fail when a step is missing:
 | Missing step | Test |
 | --- | --- |
 | 2 or 4 | `TestCodecsAndDescriptorsMatch` |
+| 3, `Feature` | `TestFeatureWordsMatchKindNames` |
 | 5, kind name | `TestConfigSchemaListsEveryRegisteredKind` |
 | 5, binding keys | `TestServiceSchemaExposesEverySourceShape` |
 | 6 or 7, case file | `TestAdapterConformance` |
@@ -233,6 +242,18 @@ the case in `Reads`.
   current read. Use `httpx.CollectionTime` for `observed_at` when the source has
   no time. A read that uses `httpx.WithoutStore` for each response gives its
   reason in `NoSourceCacheReason`, and the check then requires new requests.
+- `scope`: every kind that serves `incident_context` runs through a host scope
+  and through a dependency-group scope. The scope holds three members: two
+  members share one binding, and the third member has another binding of the
+  same kind. The two bindings send one read each, so a shared binding sends no
+  second request. Each member gets its own items with its own `service_id` and
+  its own evidence identifiers, and no item of one member mixes with another
+  member. Each member reports the outcome and the completeness of one service
+  read. `observed_at`, `retrieved_at`, and the time origin are those of the
+  service read.
+- `scope-cache`: a second scope read that the source cache answers gives the
+  same evidence as the first read, with the read time of the current read. A
+  kind declares `NoSourceCacheReason` when it does not keep its responses.
 - `hostile`: unsafe text, long text, deep nesting, and wrong value types.
   The adapter removes control characters. It keeps markup, because the evidence
   is marked untrusted. It reports a cut text with `truncated`.
@@ -399,7 +420,7 @@ func exampleKind() registry.Kind {
 		Tools:             []registry.Tool{registry.ToolServiceStatus},
 		SummarySeverities: []evidence.Severity{evidence.SeverityInfo, evidence.SeverityWarning},
 		Capabilities:      []string{"state"},
-		Feature:           "evidence_states",
+		Feature:           "example",
 		CompatibilityNote: "GET /v1/state returns the state of one target",
 		Binding: config.BindingCodec{
 			Kind: "example",

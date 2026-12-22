@@ -16,6 +16,7 @@ func kubernetesKind() registry.Kind {
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityWarning, evidence.SeverityError},
 		Capabilities:      []string{"service_status", "incident_context", "pods", "events"},
+		Feature:           "kubernetes",
 		CompatibilityNote: "Kubernetes uses GET list routes for pods and core v1 events in each configured namespace. It reads no secret, log, or exec route.",
 		Binding:           config.BindingCodecFor("kubernetes"),
 		NewAdapter: func(env registry.AdapterEnv) (any, error) {
@@ -54,6 +55,7 @@ func kubernetesBinding(ref config.KubernetesRef) kubernetes.Binding {
 		RestartWarning: ref.RestartWarning,
 		IncludeMessage: ref.IncludeMessage,
 		EventRetention: ref.EventRetention,
+		Workloads:      ref.Workloads,
 	}
 }
 
@@ -129,6 +131,11 @@ func applyKubernetesResult(outcome *evidence.SourceOutcome, result kubernetes.Re
 		// pod of the service.
 		outcome.Complete = false
 		outcome.Reason = "identity_unverified"
+		if result.ReplicaSetForbidden > 0 {
+			// Without the optional permission the adapter keeps the pod scope,
+			// so a Deployment event stays unverified. State the cause.
+			outcome.Error = "the ReplicaSet get route returned HTTP 403, so a Deployment event stays unverified. Grant get on replicasets in the apps group."
+		}
 	case result.RetentionLimited:
 		outcome.Complete = false
 		outcome.Reason = "retention_limited"

@@ -19,7 +19,7 @@ func opensearchKind() registry.Kind {
 			if err != nil {
 				return nil, err
 			}
-			read, err := client.Snapshot(ctx, serviceID)
+			read, err := client.Snapshot(ctx, serviceID, ref.Product)
 			if err != nil {
 				return nil, err
 			}
@@ -58,20 +58,10 @@ func opensearchKind() registry.Kind {
 			}
 			read, err := client.Window(ctx, opensearch.Options{
 				ServiceID: serviceID,
-				Binding: opensearch.Binding{
-					Indices:        ref.Indices,
-					Query:          ref.Query,
-					TimeField:      ref.TimeField,
-					MessageField:   ref.MessageField,
-					Fields:         ref.Fields,
-					Size:           ref.Size,
-					Timeout:        ref.Timeout,
-					TerminateAfter: ref.TerminateAfter,
-					MaxWindow:      ref.MaxWindow,
-				},
-				Start: window.Start,
-				End:   window.End,
-				Limit: window.Limit,
+				Binding:   opensearchBinding(ref),
+				Start:     window.Start,
+				End:       window.End,
+				Limit:     window.Limit,
 			})
 			if err != nil {
 				return nil, err
@@ -79,7 +69,7 @@ func opensearchKind() registry.Kind {
 			result = read
 			items := read.Items
 			if includeHealth {
-				health, healthErr := client.Snapshot(ctx, serviceID)
+				health, healthErr := client.Snapshot(ctx, serviceID, ref.Product)
 				if healthErr != nil {
 					result.Partial = true
 				} else {
@@ -98,16 +88,70 @@ func opensearchKind() registry.Kind {
 		markEmpty(&outcome)
 		return outcome, items
 	}
+	readLogs := func(ctx context.Context, host registry.Host, serviceID string, binding config.Binding, window registry.Window) (evidence.SourceOutcome, []evidence.Item) {
+		ref, ok := binding.(config.OpensearchRef)
+		if !ok {
+			return bindingMismatch(opensearch.Kind)
+		}
+		if len(ref.Indices) == 0 {
+			// Without an index list the binding has no search. search_logs
+			// drops a source that reports no_binding.
+			return evidence.SourceOutcome{
+				SourceName: ref.Source, Kind: opensearch.Kind, ServiceID: serviceID,
+				Status: "skipped", Reason: "no_binding", Complete: true,
+			}, nil
+		}
+		// search_logs gives log lines only. The cluster health item is not a
+		// log line, so this read sends the fixed search alone.
+		var result opensearch.Result
+		outcome, items := host.RunSource(ctx, ref.Source, opensearch.Kind, func(ctx context.Context) ([]evidence.Item, error) {
+			client, err := adapterOf[opensearch.Client](host, opensearch.Kind, ref.Source)
+			if err != nil {
+				return nil, err
+			}
+			read, err := client.Window(ctx, opensearch.Options{
+				ServiceID: serviceID,
+				Binding:   opensearchBinding(ref),
+				Start:     window.Start,
+				End:       window.End,
+				Limit:     window.Limit,
+				Text:      window.Text,
+				Regex:     window.Regex,
+			})
+			if err != nil {
+				return nil, err
+			}
+			result = read
+			return read.Items, nil
+		})
+		outcome.ServiceID = serviceID
+		applyOpensearchResult(&outcome, result)
+		if outcome.Status == "ok" && result.FilterBounded {
+			// The filter saw one bounded page, so a hit outside the page is
+			// unknown.
+			outcome.Complete = false
+			outcome.Truncated, outcome.LocalTruncated = true, true
+			if outcome.Reason == "" || outcome.Reason == "empty_result" {
+				outcome.Reason = "truncated"
+			}
+		}
+		markEmpty(&outcome)
+		return outcome, items
+	}
 	return registry.Kind{
 		Name:              opensearch.Kind,
-		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext},
+		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext, registry.ToolSearchLogs},
 		SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityWarning, evidence.SeverityCritical},
-		Capabilities:      []string{"service_status", "incident_context", "cluster_health", "fixed_search", "resource_state"},
+		Capabilities:      []string{"service_status", "incident_context", "search_logs", "cluster_health", "fixed_search", "resource_state"},
 		Feature:           "opensearch",
 		CompatibilityNote: "OpenSearch uses GET / to prove the product, GET /_cluster/health?level=cluster for cluster health, " +
 			"and an optional GET /{indices}/_search with the fixed q, time field, and _source allowlist of the binding. " +
+			"The search severity comes from one allowlisted field path, then from the line text. " +
 			"The adapter sends no POST request, no request body, no scroll, and no source parameter. " +
-			"The kind is not part of search_logs. Elasticsearch is not supported.",
+			"The binding can declare the product opensearch or elasticsearch. The proven Elasticsearch range is 8.15.0 to 9.6.0, with basic authentication and an unverified row. A release outside the range keeps its read and is partial. " +
+			"search_logs uses the fixed search of a binding with an index list, and returns its log_line items only. " +
+			"The text and regex arguments filter one bounded page of the binding size locally, after the redaction. Loki filters on the server. " +
+			"A filtered page is not complete when more hits exist.",
 		Binding: config.BindingCodecFor("opensearch"),
 		NewAdapter: func(env registry.AdapterEnv) (any, error) {
 			return &opensearch.Client{
@@ -128,7 +172,25 @@ func opensearchKind() registry.Kind {
 				return readHealth(ctx, host, serviceID, ref)
 			},
 			Window: readWindow,
+			Logs:   readLogs,
 		},
+	}
+}
+
+// opensearchBinding gives the fixed search of one binding.
+func opensearchBinding(ref config.OpensearchRef) opensearch.Binding {
+	return opensearch.Binding{
+		Indices:        ref.Indices,
+		Query:          ref.Query,
+		TimeField:      ref.TimeField,
+		MessageField:   ref.MessageField,
+		SeverityField:  ref.SeverityField,
+		Product:        ref.Product,
+		Fields:         ref.Fields,
+		Size:           ref.Size,
+		Timeout:        ref.Timeout,
+		TerminateAfter: ref.TerminateAfter,
+		MaxWindow:      ref.MaxWindow,
 	}
 }
 

@@ -14,6 +14,8 @@ type OpensearchRef struct {
 	Query          string
 	TimeField      string
 	MessageField   string
+	SeverityField  string
+	Product        string
 	Fields         []string
 	Size           int
 	Timeout        time.Duration
@@ -34,6 +36,8 @@ type fileOpensearchRef struct {
 	Query          string   `yaml:"query"`
 	TimeField      string   `yaml:"time_field"`
 	MessageField   string   `yaml:"message_field"`
+	SeverityField  string   `yaml:"severity_field"`
+	Product        string   `yaml:"product"`
 	Fields         []string `yaml:"fields"`
 	Size           *int     `yaml:"size"`
 	Timeout        string   `yaml:"timeout"`
@@ -83,6 +87,11 @@ func validateOpensearchBinding(file any, path string, sources map[string]Source)
 	query := strings.TrimSpace(ref.Query)
 	timeField := strings.TrimSpace(ref.TimeField)
 	messageField := strings.TrimSpace(ref.MessageField)
+	severityField := strings.TrimSpace(ref.SeverityField)
+	product := strings.TrimSpace(ref.Product)
+	if product == "" {
+		product = "opensearch"
+	}
 	size := opensearchDefaultSize
 	if ref.Size != nil {
 		size = *ref.Size
@@ -118,6 +127,9 @@ func validateOpensearchBinding(file any, path string, sources map[string]Source)
 		}
 		if messageField != "" {
 			errs = append(errs, ValidationError{path + ".message_field", "requires an index list"})
+		}
+		if severityField != "" {
+			errs = append(errs, ValidationError{path + ".severity_field", "requires an index list"})
 		}
 		if len(ref.Fields) > 0 {
 			errs = append(errs, ValidationError{path + ".fields", "requires an index list"})
@@ -200,8 +212,21 @@ func validateOpensearchBinding(file any, path string, sources map[string]Source)
 	if timeField != "" && opensearchFieldRe.MatchString(timeField) && !seenField[timeField] {
 		errs = append(errs, ValidationError{path + ".time_field", "must name one allowlisted field"})
 	}
+	if product != "opensearch" && product != "elasticsearch" {
+		errs = append(errs, ValidationError{path + ".product", "must be opensearch or elasticsearch"})
+	}
 	if messageField != "" && opensearchFieldRe.MatchString(messageField) && !seenField[messageField] {
 		errs = append(errs, ValidationError{path + ".message_field", "must name one allowlisted field"})
+	}
+	if severityField != "" {
+		switch {
+		case !opensearchFieldRe.MatchString(severityField):
+			errs = append(errs, ValidationError{path + ".severity_field", "must be a safe field name"})
+		case severityField == messageField:
+			errs = append(errs, ValidationError{path + ".severity_field", "must not name the message field"})
+		case !seenField[severityField]:
+			errs = append(errs, ValidationError{path + ".severity_field", "must name one allowlisted field"})
+		}
 	}
 	if len(errs) > 0 {
 		return nil, errs
@@ -212,6 +237,8 @@ func validateOpensearchBinding(file any, path string, sources map[string]Source)
 		Query:          query,
 		TimeField:      timeField,
 		MessageField:   messageField,
+		SeverityField:  severityField,
+		Product:        product,
 		Fields:         fields,
 		Size:           size,
 		Timeout:        timeout,

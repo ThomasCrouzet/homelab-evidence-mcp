@@ -19,6 +19,7 @@ func uptimeKumaKind() registry.Kind {
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityWarning},
 		Capabilities:      []string{"service_status", "incident_context", "historical_results"},
+		Feature:           "uptime_kuma",
 		CompatibilityNote: "Uptime Kuma uses GET /api/status-page/{slug} and GET /api/status-page/heartbeat/{slug}. " +
 			"The adapter reads no Socket.IO stream, no /metrics route, no badge, and no incident text. " +
 			"The server keeps at most 100 heartbeats for each monitor and gives no total.",

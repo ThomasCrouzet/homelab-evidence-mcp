@@ -17,6 +17,35 @@ func init() {
 	searchBody := func(value string) string {
 		return `{"took":4,"timed_out":false,"_shards":{"total":1,"successful":1,"skipped":0,"failed":0},"hits":{"total":{"value":2,"relation":"eq"},"hits":[{"_index":"app-logs","_id":"doc-1","_source":{"@timestamp":"2026-12-21T10:05:00.000Z","message":"` + value + `","level":"info","service":"api"}},{"_index":"app-logs","_id":"doc-2","_source":{"@timestamp":"2026-12-21T10:04:00.000Z","message":"slow request warning","level":"warning","service":"api"}}]}}`
 	}
+	searchCase := func(c *conformanceCase) {
+		c.Path = "/app-logs/_search"
+		c.Routes = map[string]string{"/": root}
+		c.Fixture = searchHits
+		c.Text = searchBody
+		c.NoTextReason = ""
+		c.RequestsPerRead = 2
+		c.Many = func(records int) string {
+			parts := make([]string, 0, records)
+			for index := 0; index < records; index++ {
+				at := sourceTime.Add(-time.Duration(index) * time.Minute).Format("2006-01-02T15:04:05.000Z")
+				parts = append(parts, fmt.Sprintf(`{"_index":"app-logs","_id":"doc-%d","_source":{"@timestamp":"%s","message":"line","level":"info","service":"api"}}`, index, at))
+			}
+			return fmt.Sprintf(`{"took":4,"timed_out":false,"_shards":{"total":1,"successful":1,"skipped":0,"failed":0},"hits":{"total":{"value":%d,"relation":"eq"},"hits":[%s]}}`, records, strings.Join(parts, ","))
+		}
+		c.ManyLimit = 2
+		c.ManyReason = ""
+		c.WrongTypes = `{"timed_out":false,"_shards":{"total":1,"successful":1,"skipped":0,"failed":0},"hits":{"total":{"value":"two","relation":"eq"},"hits":[]}}`
+		c.Partial = `{"timed_out":false,"_shards":{"total":1,"successful":1,"skipped":0,"failed":0},"hits":{"total":{"value":2,"relation":"eq"},"hits":[{"_source":{"@timestamp":"2026-12-21T10:05:00.000Z","message":"request ok","level":"info"}},{"_source":{"@timestamp":"2026-12-21T10:06:00","message":"no zone","level":"info"}}]}}`
+		c.PartialReason = ""
+		c.Truncated = ""
+		c.SourceTime = sourceTime
+		c.CollectionTimeReason = ""
+		c.NoZoneReason = ""
+		c.ErrorBody = nil
+		c.ErrorBodyReason = "OpenSearch reports errors with an HTTP status, not an error object with HTTP 200"
+		c.PaginationReason = "the adapter sends one bounded search request and does not page"
+		c.MayBeIncompleteReason = ""
+	}
 	registerConformanceCase(conformanceCase{
 		Kind: evidence.SourceKind("opensearch"),
 		Binding: func(source string) config.Binding {
@@ -56,34 +85,11 @@ func init() {
 				c.PaginationReason = "the health read sends one root request and one health request and does not page"
 				c.MayBeIncompleteReason = ""
 			},
-			readWindow: func(c *conformanceCase) {
-				c.Path = "/app-logs/_search"
-				c.Routes = map[string]string{"/": root}
-				c.Fixture = searchHits
-				c.Text = searchBody
-				c.NoTextReason = ""
-				c.RequestsPerRead = 2
-				c.Many = func(records int) string {
-					parts := make([]string, 0, records)
-					for index := 0; index < records; index++ {
-						at := sourceTime.Add(-time.Duration(index) * time.Minute).Format("2006-01-02T15:04:05.000Z")
-						parts = append(parts, fmt.Sprintf(`{"_index":"app-logs","_id":"doc-%d","_source":{"@timestamp":"%s","message":"line","level":"info","service":"api"}}`, index, at))
-					}
-					return fmt.Sprintf(`{"took":4,"timed_out":false,"_shards":{"total":1,"successful":1,"skipped":0,"failed":0},"hits":{"total":{"value":%d,"relation":"eq"},"hits":[%s]}}`, records, strings.Join(parts, ","))
-				}
-				c.ManyLimit = 2
-				c.ManyReason = ""
-				c.WrongTypes = `{"timed_out":false,"_shards":{"total":1,"successful":1,"skipped":0,"failed":0},"hits":{"total":{"value":"two","relation":"eq"},"hits":[]}}`
-				c.Partial = `{"timed_out":false,"_shards":{"total":1,"successful":1,"skipped":0,"failed":0},"hits":{"total":{"value":2,"relation":"eq"},"hits":[{"_source":{"@timestamp":"2026-12-21T10:05:00.000Z","message":"request ok","level":"info"}},{"_source":{"@timestamp":"2026-12-21T10:06:00","message":"no zone","level":"info"}}]}}`
-				c.PartialReason = ""
-				c.Truncated = ""
-				c.SourceTime = sourceTime
-				c.CollectionTimeReason = ""
-				c.NoZoneReason = ""
-				c.ErrorBody = nil
-				c.ErrorBodyReason = "OpenSearch reports errors with an HTTP status, not an error object with HTTP 200"
-				c.PaginationReason = "the adapter sends one bounded search request and does not page"
-				c.MayBeIncompleteReason = ""
+			readWindow: searchCase,
+			readLogs: func(c *conformanceCase) {
+				// search_logs sends the same fixed search and keeps the
+				// log_line items only.
+				searchCase(c)
 			},
 		},
 		NoSourceCacheReason: "health bodies hold cluster state and search bodies hold log data, so the adapter stores no response body",

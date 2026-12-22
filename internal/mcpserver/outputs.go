@@ -84,19 +84,22 @@ type IncidentContextOut evidence.Bundle
 
 // SearchLogsOut is the output of search_logs.
 type SearchLogsOut struct {
-	ServiceID           string                 `json:"service_id"`
-	EffectiveStart      string                 `json:"effective_start"`
-	EffectiveEnd        string                 `json:"effective_end"`
-	Items               []evidence.Item        `json:"items"`
-	Source              evidence.SourceOutcome `json:"source"`
-	Complete            bool                   `json:"complete"`
-	SourceComplete      bool                   `json:"source_complete"`
-	DeliveryComplete    bool                   `json:"delivery_complete"`
-	ByteBudget          int                    `json:"byte_budget"`
-	ByteSize            int                    `json:"byte_size"`
-	ByteBudgetTruncated bool                   `json:"byte_budget_truncated"`
-	OmittedItems        int                    `json:"omitted_items"`
-	Note                string                 `json:"note"`
+	ServiceID      string                 `json:"service_id"`
+	EffectiveStart string                 `json:"effective_start"`
+	EffectiveEnd   string                 `json:"effective_end"`
+	Items          []evidence.Item        `json:"items"`
+	Source         evidence.SourceOutcome `json:"source"`
+	// Sources holds the outcome of each log source. It is present only when
+	// the service has two or more log sources.
+	Sources             []evidence.SourceOutcome `json:"sources,omitempty"`
+	Complete            bool                     `json:"complete"`
+	SourceComplete      bool                     `json:"source_complete"`
+	DeliveryComplete    bool                     `json:"delivery_complete"`
+	ByteBudget          int                      `json:"byte_budget"`
+	ByteSize            int                      `json:"byte_size"`
+	ByteBudgetTruncated bool                     `json:"byte_budget_truncated"`
+	OmittedItems        int                      `json:"omitted_items"`
+	Note                string                   `json:"note"`
 }
 
 // FailedCronsOut is the output of failed_crons.

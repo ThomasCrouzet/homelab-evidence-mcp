@@ -118,7 +118,9 @@ release that the live check used.
   Access path: `GET /cluster/resources`, `GET /nodes/{node}/status`,
   `GET /nodes/{node}/storage`, and `GET /nodes/{node}/tasks`
   Gap: no live node, token ACL, or task retention check. The API document does
-  not state its own exact version string
+  not state its own exact version string. The source read at 2026-12-22 shows
+  that `since` and `until` compare `starttime` only (`PVE/API2/Tasks.pm`, lines
+  196-197), and that a running task has no `endtime` (same file, line 233).
 - **ProxmoxBackup**:
   Compatibility: unverified
   Upstream version: Proxmox Backup Server 4.2.15-1
@@ -129,7 +131,10 @@ release that the live check used.
   `GET /nodes/{node}/tasks` with `pbs_api_token`
   Gap: no live check. `GET /version` is documented but the adapter does not call
   it. The token needs the `Audit` role on `/system/tasks` to see tasks of other
-  users. The adapter never calls `stop_task`.
+  users. The adapter never calls `stop_task`. The source read at 2026-12-22 shows
+  that `since` filters on `starttime` and stops on a task that ended before it
+  (`src/api2/node/tasks.rs`, lines 550-572), and that a running task has no
+  state, so it has no end time.
 - **OPNsense**:
   Compatibility: unverified
   Upstream version: OPNsense 26.7.11
@@ -159,12 +164,21 @@ release that the live check used.
   Upstream version: Home Assistant Core 2026.12.3
   Evidence: documented replay of the state, unavailable, unknown, 404, history
   and logbook fixtures under `internal/adapters/upstream/testdata/homeassistant/`
-  Access path: `GET /api/states/{entity_id}` for each allowlisted entity, and
-  opt-in `GET /api/history/period/{start}` and `GET /api/logbook/{start}`
+  Access path: `GET /api/states/{entity_id}` for each allowlisted entity,
+  `GET /api/` to check the token, and opt-in `GET /api/history/period/{start}`
+  (up to eight entities in `filter_entity_id`) and `GET /api/logbook/{start}`
   Gap: no live check. The adapter never calls `GET /api/states`, a write route,
   or a service call. The binding refuses `person`, `device_tracker` and `zone`
   entities because their state is a location. History and logbook need the
   recorder. Logbook entries report only time, domain and configured entity.
+  Failed login count: `components/http/ban.py:165-182` counts each HTTP 401
+  answer of the client address, `components/http/ban.py:88-94` counts a 401 of
+  a denied entity through the same path, and `components/http/ban.py:170` stops
+  the count when the ban threshold is below one, which is how the HTTP setup
+  passes `ip_ban_enabled: false` (`components/http/__init__.py:248-256`). The
+  address is banned at `components/http/ban.py:182` when the count reaches the
+  configured `login_attempts_threshold`. The adapter sends at most two 401
+  answers for one read.
 - **OpenSearch**:
   Compatibility: unverified
   Upstream version: OpenSearch 3.10.1
@@ -173,11 +187,12 @@ release that the live check used.
   `internal/adapters/upstream/testdata/opensearch/`
   Access path: `GET /`, `GET /_cluster/health?level=cluster`, and an optional
   fixed `GET /{indices}/_search`
-  Gap: no live cluster check. The kind serves `service_status` and
-  `incident_context` only; it is not part of `search_logs`. The adapter sends
+  Gap: no live cluster check. The kind serves `service_status`,
+  `incident_context`, and `search_logs` with an index binding. The adapter sends
   no POST request, no request body, no scroll, and no `source` parameter. It
-  refuses a server that does not prove OpenSearch on `GET /`. Elasticsearch is
-  not supported.
+  refuses a server that does not prove the product of the binding on `GET /`.
+  The proven Elasticsearch range is 8.15.0 to 9.6.0. Another release keeps its
+  read and is reported as partial
 - **Tailscale**:
   Compatibility: unverified
   Upstream version: tailscale.com/client/tailscale/v2 v2.13.0 (devices list)

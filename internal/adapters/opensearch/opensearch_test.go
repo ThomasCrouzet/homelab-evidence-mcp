@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -106,7 +108,7 @@ func TestHealthStates(t *testing.T) {
 				HealthPath: `{"cluster_name":"example-cluster","status":"` + test.status + `","timed_out":false,"number_of_nodes":1,"number_of_data_nodes":1,"discovered_master":true,"discovered_cluster_manager":true,"active_primary_shards":1,"active_shards":2,"relocating_shards":0,"initializing_shards":0,"unassigned_shards":0,"delayed_unassigned_shards":0,"number_of_pending_tasks":0,"number_of_in_flight_fetch":0,"task_max_waiting_in_queue_millis":0,"active_shards_percent_as_number":100.0}`,
 			}}
 			client := newTestClient(t, server)
-			result, err := client.Snapshot(context.Background(), "logs")
+			result, err := client.Snapshot(context.Background(), "logs", "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -154,7 +156,7 @@ func TestHealthTimedOutIsPartial(t *testing.T) {
 	server := &testServer{bodies: map[string]string{
 		HealthPath: `{"status":"green","timed_out":true,"number_of_nodes":1,"number_of_data_nodes":1,"active_primary_shards":1,"active_shards":2,"relocating_shards":0,"initializing_shards":0,"unassigned_shards":0,"delayed_unassigned_shards":0,"active_shards_percent_as_number":100.0}`,
 	}}
-	result, err := newTestClient(t, server).Snapshot(context.Background(), "logs")
+	result, err := newTestClient(t, server).Snapshot(context.Background(), "logs", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +169,7 @@ func TestHealthMissingStatusIsPartial(t *testing.T) {
 	server := &testServer{bodies: map[string]string{
 		HealthPath: `{"timed_out":false,"number_of_nodes":1,"active_shards":1,"unassigned_shards":0}`,
 	}}
-	result, err := newTestClient(t, server).Snapshot(context.Background(), "logs")
+	result, err := newTestClient(t, server).Snapshot(context.Background(), "logs", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +185,7 @@ func TestRefusesServerThatIsNotOpenSearch(t *testing.T) {
 			root = `{"version":{"distribution":"` + distribution + `","number":"8.15.0"}}`
 		}
 		server := &testServer{root: root, bodies: map[string]string{HealthPath: `{"status":"green"}`}}
-		_, err := newTestClient(t, server).Snapshot(context.Background(), "logs")
+		_, err := newTestClient(t, server).Snapshot(context.Background(), "logs", "")
 		if err == nil || !strings.Contains(err.Error(), "OpenSearch") {
 			t.Fatalf("distribution %q: error %v", distribution, err)
 		}
@@ -449,7 +451,7 @@ func TestSearchRecordWithAMisreadTimeLeavesATrace(t *testing.T) {
 // (ClusterHealthResponse.java 467).
 func TestHealthRequestTimeoutGivesNoState(t *testing.T) {
 	server := &testServer{status: map[string]int{HealthPath: http.StatusRequestTimeout}}
-	result, err := newTestClient(t, server).Snapshot(context.Background(), "logs")
+	result, err := newTestClient(t, server).Snapshot(context.Background(), "logs", "")
 	if err == nil || len(result.Items) != 0 || strings.Contains(err.Error(), "upstream-secret-body") {
 		t.Fatalf("result %+v, error %v", result, err)
 	}
@@ -467,5 +469,338 @@ func TestSearchKeepsARecordOfTheLastMillisecond(t *testing.T) {
 	}
 	if len(result.Items) != 1 || result.Partial {
 		t.Fatalf("the record of the last millisecond is lost: %+v", result)
+	}
+}
+
+// searchSeverity reads one record and gives the severity and its stated source.
+func searchSeverity(t *testing.T, source string, fields []string, severityField string) (evidence.Severity, map[string]any) {
+	t.Helper()
+	end := time.Date(2026, 12, 21, 11, 0, 0, 0, time.UTC)
+	server := &testServer{bodies: map[string]string{
+		"/app-logs/_search": searchFixture(`{"_source":`+source+`}`, 1),
+	}}
+	binding := Binding{Indices: []string{"app-logs"}, Query: "a", TimeField: "t", MessageField: "m",
+		SeverityField: severityField, Fields: fields}
+	result, err := newTestClient(t, server).Window(context.Background(), Options{Binding: binding, Start: end.Add(-time.Hour), End: end})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 1 {
+		t.Fatalf("items %d, result %+v", len(result.Items), result)
+	}
+	return result.Items[0].Severity, result.Items[0].Attributes
+}
+
+// #265: a record can hold its severity in a dotted key or in nested objects.
+// The adapter keeps the present names and reads a small list of common names,
+// but only when the binding allowlists the field.
+func TestSearchReadsSeverityFromCommonNames(t *testing.T) {
+	cases := []struct {
+		name     string
+		source   string
+		fields   []string
+		severity evidence.Severity
+		field    string
+	}{
+		{"dotted key", `{"log.level":"error"}`, []string{"t", "m", "log.level"}, evidence.SeverityError, "log.level"},
+		{"nested objects", `{"log":{"level":"warn"}}`, []string{"t", "m", "log.level"}, evidence.SeverityWarning, "log.level"},
+		{"mixed form", `{"log":{"level":"critical"}}`, []string{"t", "m", "log.level"}, evidence.SeverityCritical, "log.level"},
+		{"serilog level", `{"@level":"warning"}`, []string{"t", "m", "@level"}, evidence.SeverityWarning, "@level"},
+		{"otel severity", `{"severity_text":"INFO"}`, []string{"t", "m", "severity_text"}, evidence.SeverityInfo, "severity_text"},
+		{"python level name", `{"levelname":"ERROR"}`, []string{"t", "m", "levelname"}, evidence.SeverityError, "levelname"},
+		{"present name states no path", `{"level":"warning"}`, []string{"t", "m", "level"}, evidence.SeverityWarning, ""},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			source := `{"t":"2026-12-21T10:05:00.000Z","m":"disk full",` + strings.TrimPrefix(test.source, "{")
+			severity, attrs := searchSeverity(t, source, test.fields, "")
+			if severity != test.severity {
+				t.Fatalf("severity %s, want %s", severity, test.severity)
+			}
+			if attrs["severity_source"] != "field" {
+				t.Fatalf("severity_source %v", attrs["severity_source"])
+			}
+			if got, _ := attrs["severity_field"].(string); got != test.field {
+				t.Fatalf("severity_field %q, want %q", got, test.field)
+			}
+		})
+	}
+}
+
+// #265: the configured severity field is read before the common names, and it
+// can hold a path through an array of objects.
+func TestSearchReadsConfiguredSeverityField(t *testing.T) {
+	cases := []struct {
+		name     string
+		source   string
+		field    string
+		fields   []string
+		severity evidence.Severity
+		stated   string
+	}{
+		{"array of objects", `{"t":"2026-12-21T10:05:00.000Z","m":"disk full","checks":[{"level":"error"}]}`,
+			"checks.level", []string{"t", "m", "checks.level"}, evidence.SeverityError, "checks.level"},
+		{"nested array", `{"t":"2026-12-21T10:05:00.000Z","m":"disk full","a":{"b":[{"c":{"level":"warn"}}]}}`,
+			"a.b.c.level", []string{"t", "m", "a.b.c.level"}, evidence.SeverityWarning, "a.b.c.level"},
+		{"field before common name", `{"t":"2026-12-21T10:05:00.000Z","m":"disk full","sev":"critical","log.level":"info"}`,
+			"sev", []string{"t", "m", "sev", "log.level"}, evidence.SeverityCritical, "sev"},
+		{"absent path falls back to the text", `{"t":"2026-12-21T10:05:00.000Z","m":"connection refused"}`,
+			"checks.level", []string{"t", "m", "checks.level"}, evidence.SeverityError, ""},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			severity, attrs := searchSeverity(t, test.source, test.fields, test.field)
+			if severity != test.severity {
+				t.Fatalf("severity %s, want %s", severity, test.severity)
+			}
+			if got, _ := attrs["severity_field"].(string); got != test.stated {
+				t.Fatalf("severity_field %q, want %q", got, test.stated)
+			}
+			if test.stated == "" && attrs["severity_source"] == "field" {
+				t.Fatalf("absent path claims a field source: %v", attrs)
+			}
+			if test.stated != "" && attrs["severity_source"] != "field" {
+				t.Fatalf("severity_source %v", attrs["severity_source"])
+			}
+		})
+	}
+}
+
+// #265: different values in one array, or one value that is not a known
+// severity, give an unknown severity. The adapter does not guess.
+func TestSearchSeverityInArraysStaysUnknownOnDisagreement(t *testing.T) {
+	cases := []struct {
+		name   string
+		source string
+		field  string
+		fields []string
+	}{
+		{"different severities", `{"t":"2026-12-21T10:05:00.000Z","m":"disk full","checks":[{"level":"error"},{"level":"info"}]}`,
+			"checks.level", []string{"t", "m", "checks.level"}},
+		{"one unknown value", `{"t":"2026-12-21T10:05:00.000Z","m":"disk full","checks":[{"level":"error"},{"level":"verbose"}]}`,
+			"checks.level", []string{"t", "m", "checks.level"}},
+		{"list of values", `{"t":"2026-12-21T10:05:00.000Z","m":"disk full","sev":["error","warning"]}`,
+			"sev", []string{"t", "m", "sev"}},
+		{"unknown value in a common name", `{"t":"2026-12-21T10:05:00.000Z","m":"disk full","log.level":"verbose"}`,
+			"", []string{"t", "m", "log.level"}},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			severity, attrs := searchSeverity(t, test.source, test.fields, test.field)
+			if severity != evidence.SeverityUnknown {
+				t.Fatalf("severity %s, want unknown", severity)
+			}
+			if attrs["severity_source"] != "field" {
+				t.Fatalf("severity_source %v", attrs["severity_source"])
+			}
+		})
+	}
+}
+
+// #265: the walk has a fixed bound on elements and on depth. A walk that stops
+// at a bound cannot state the severity.
+func TestSearchSeverityWalkIsBounded(t *testing.T) {
+	parts := make([]string, 0, 17)
+	for index := 0; index < 17; index++ {
+		parts = append(parts, `{"level":"error"}`)
+	}
+	cases := []struct {
+		name   string
+		source string
+		field  string
+		fields []string
+	}{
+		{"too many elements", `{"t":"2026-12-21T10:05:00.000Z","m":"disk full","checks":[` + strings.Join(parts, ",") + `]}`,
+			"checks.level", []string{"t", "m", "checks.level"}},
+		{"too deep", `{"t":"2026-12-21T10:05:00.000Z","m":"disk full","a":{"b":{"c":{"d":{"e":{"f":{"g":{"level":"error"}}}}}}}}`,
+			"a.b.c.d.e.f.g.level", []string{"t", "m", "a.b.c.d.e.f.g.level"}},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			severity, attrs := searchSeverity(t, test.source, test.fields, test.field)
+			if severity != evidence.SeverityUnknown {
+				t.Fatalf("severity %s, want unknown", severity)
+			}
+			if attrs["severity_source"] != "field" {
+				t.Fatalf("severity_source %v", attrs["severity_source"])
+			}
+		})
+	}
+}
+
+// #265: only an allowlisted field can give the severity. A dotted field that
+// the binding does not allowlist stays out of the evidence.
+func TestSearchSeverityFieldNeedsTheAllowlist(t *testing.T) {
+	source := `{"t":"2026-12-21T10:05:00.000Z","m":"disk full","log.level":"error"}`
+	for name, severityField := range map[string]string{"common name": "", "configured name": "log.level"} {
+		t.Run(name, func(t *testing.T) {
+			severity, attrs := searchSeverity(t, source, []string{"t", "m"}, severityField)
+			if severity != evidence.SeverityInfo || attrs["severity_source"] != "text" {
+				t.Fatalf("not allowlisted field reached the evidence: %s %v", severity, attrs)
+			}
+			if attrs["field_log.level"] != nil {
+				t.Fatalf("not allowlisted field in attributes: %v", attrs)
+			}
+		})
+	}
+}
+
+// readFixture loads one versioned upstream fixture. No test contacts a live
+// service.
+func readFixture(t *testing.T, name string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "upstream", "testdata", "opensearch", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// #271: the declared product decides the root marker. Each product refuses the
+// root of the other one, and the message names the declared product without
+// response content.
+func TestProductDeclarationRefusesTheOtherRoot(t *testing.T) {
+	cases := []struct {
+		name    string
+		product string
+		root    string
+		want    string
+	}{
+		{"elasticsearch refuses opensearch", ProductElasticsearch, readFixture(t, "root-3.10.1.json"), "not Elasticsearch"},
+		{"opensearch refuses elasticsearch", ProductOpensearch, readFixture(t, "elasticsearch-root-8.15.0.json"), "not OpenSearch"},
+		{"default refuses elasticsearch", "", readFixture(t, "elasticsearch-root-8.15.0.json"), "not OpenSearch"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			server := &testServer{root: test.root}
+
+			_, err := newTestClient(t, server).Snapshot(context.Background(), "logs", test.product)
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("error %v does not name %q", err, test.want)
+			}
+			if strings.Contains(err.Error(), "You Know") || strings.Contains(err.Error(), "distribution") {
+				t.Fatalf("error carries response content: %v", err)
+			}
+		})
+	}
+}
+
+// #271: the three routes of the documented Elasticsearch fixtures replay for
+// both versions of the proven range.
+func TestElasticsearchFixtureReadSet(t *testing.T) {
+	for _, root := range []string{"elasticsearch-root-8.15.0.json", "elasticsearch-root-9.6.0.json"} {
+		t.Run(root, func(t *testing.T) {
+			end := time.Date(2026, 12, 21, 11, 0, 0, 0, time.UTC)
+			server := &testServer{root: readFixture(t, root), bodies: map[string]string{
+				"/_cluster/health":  readFixture(t, "elasticsearch-health-8.15.0.json"),
+				"/app-logs/_search": readFixture(t, "elasticsearch-search-8.15.0.json"),
+			}}
+			binding := Binding{Product: ProductElasticsearch, Indices: []string{"app-logs"}, Query: "level:ERROR", TimeField: "@timestamp",
+				MessageField: "message", Fields: []string{"@timestamp", "message", "level", "service"}}
+			client := newTestClient(t, server)
+			health, err := client.Snapshot(context.Background(), "logs", ProductElasticsearch)
+			if err != nil || health.Partial || len(health.Items) != 1 || health.Items[0].Attributes["status"] != "green" {
+				t.Fatalf("health %+v err %v", health, err)
+			}
+			window, err := client.Window(context.Background(), Options{Binding: binding, Start: end.Add(-time.Hour), End: end})
+			if err != nil || window.Partial || len(window.Items) != 2 || window.Discarded != 0 {
+				t.Fatalf("window %+v err %v", window, err)
+			}
+			if window.Items[0].Attributes["log.level"] != nil {
+				t.Fatalf("a field outside the allowlist reached the evidence")
+			}
+		})
+	}
+}
+
+// #271: a release outside the proven range is read and reported as a partial
+// read, the same way the adapter reports an OpenSearch read that it cannot
+// trust.
+func TestElasticsearchVersionOutsideTheRangeIsPartial(t *testing.T) {
+	root := strings.Replace(readFixture(t, "elasticsearch-root-8.15.0.json"), `"8.15.0"`, `"7.17.9"`, 1)
+	server := &testServer{root: root, bodies: map[string]string{
+		"/_cluster/health": readFixture(t, "elasticsearch-health-8.15.0.json"),
+	}}
+	health, err := newTestClient(t, server).Snapshot(context.Background(), "logs", ProductElasticsearch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !health.Partial {
+		t.Fatalf("a release outside the proven range is not reported: %+v", health)
+	}
+}
+
+// #271 review: the product check refuses a wrong tagline, a missing tagline, a
+// foreign distribution, and a missing version number. No error carries
+// response content.
+func TestProductCheckRefusesEveryWrongMarker(t *testing.T) {
+	const (
+		openSearchRoot = `{"version":{"distribution":"opensearch","number":"3.10.1"},"tagline":"The OpenSearch Project: https://opensearch.org/"}`
+		elasticRoot    = `{"version":{"number":"8.15.0","build_flavor":"default"},"tagline":"You Know, for Search"}`
+	)
+	cases := []struct {
+		name string
+		root string
+		want string
+	}{
+		{"wrong tagline", strings.Replace(elasticRoot, "You Know, for Search", "The OpenSearch Project", 1), "not Elasticsearch"},
+		{"no tagline", `{"version":{"number":"8.15.0"}}`, "not Elasticsearch"},
+		{"foreign distribution", strings.Replace(elasticRoot, `"number":"8.15.0"`, `"number":"8.15.0","distribution":"opensearch"`, 1), "not Elasticsearch"},
+		{"no version number", `{"version":{"build_flavor":"default"},"tagline":"You Know, for Search"}`, "not Elasticsearch"},
+		{"no version object", `{"tagline":"You Know, for Search"}`, "not Elasticsearch"},
+		{"opensearch root under opensearch", openSearchRoot, ""},
+		{"elasticsearch root under elasticsearch", elasticRoot, ""},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			product := ProductElasticsearch
+			if test.name == "opensearch root under opensearch" {
+				product = ProductOpensearch
+			}
+			server := &testServer{root: test.root, bodies: map[string]string{
+				"/_cluster/health": readFixture(t, "elasticsearch-health-8.15.0.json"),
+			}}
+			_, err := newTestClient(t, server).Snapshot(context.Background(), "logs", product)
+			if test.want == "" {
+				if err != nil {
+					t.Fatalf("the declared product was refused: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("error %v does not name %q", err, test.want)
+			}
+			for _, content := range []string{"You Know", "The OpenSearch Project", "opensearch.org", "distribution", "8.15.0", "3.10.1"} {
+				if strings.Contains(err.Error(), content) {
+					t.Fatalf("the error carries response content %q: %v", content, err)
+				}
+			}
+		})
+	}
+}
+
+// #271 review: the proven range has a fixed lower and upper bound.
+func TestElasticsearchProvenRange(t *testing.T) {
+	cases := []struct {
+		number string
+		want   bool
+	}{
+		{"7.17.0", false},
+		{"8.14.9", false},
+		{"8.15.0", true},
+		{"8.19.0", true},
+		{"9.0.0", true},
+		{"9.6.0", true},
+		{"9.6.5", true},
+		{"9.7.0", false},
+		{"10.0.0", false},
+		{"9", false},
+		{"x.y", false},
+		{"", false},
+	}
+	for _, test := range cases {
+		if got := elasticVersionProven(test.number); got != test.want {
+			t.Fatalf("version %q proven %v, want %v", test.number, got, test.want)
+		}
 	}
 }

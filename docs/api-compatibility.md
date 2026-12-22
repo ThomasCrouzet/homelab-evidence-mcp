@@ -372,9 +372,16 @@ The Alertmanager adapter has this behavior:
 - The API does not return a resolved alert. An absent alert is not a resolved
   alert. Every windowed read reports `complete: false` with
   `retention_limited`, because no read can prove that an alert did not fire.
-- A window keeps the records whose `startsAt` is in the window. An alert that
-  started before the window and still fires is not in it. Use `service_status` to
-  read the current alerts.
+- A window keeps a record whose active interval meets the window: the interval
+  starts at `startsAt` and ends at `endsAt`, or is open. An alert `endsAt` at or
+  after the collection time is not an observed end. It is the time at which
+  Alertmanager will consider the alert resolved if no update arrives, so the
+  interval stays open. A record that starts before the window and meets it is in
+  the result, with its own `startsAt` as the source time and
+  `started_before_window: true`. The item limit selects by class before the cut:
+  an active alert, another alert, an active silence, a pending silence, an
+  expired or unknown silence. Within a class the newest record wins, and the
+  timeline stays oldest first.
 - A record without a `fingerprint` has no stable identity and is discarded and
   counted. A record without a usable `source_time` is kept with the read time
   and counted in `unknown_time_records`.
@@ -424,8 +431,17 @@ The Proxmox Backup Server adapter has this behavior:
   bound plus one as a page hint, reads one page, and never sends `limit=0`. The
   newest tasks are kept, a cut sets `local_truncated`, and `Order` stays stable.
 - A task `starttime` becomes `observed_at` with `source_time_known: true` and
-  `source_zone_known: true`. The window selects a task by its `starttime`, so a
-  task that starts before the window and fails in it is not in the result.
+  `source_zone_known: true`. The window keeps a task whose run meets it: the
+  run starts at `starttime` and ends at `endtime`, or has no end while the task
+  runs. A task that starts before the window and fails in it is in the result,
+  with `attributes.started_before_window: true`. The tasks route filters on
+  `starttime`, so the read asks for a lookback of 24 hours before the window
+  start and filters on overlap before the item cut. The 24 hours are a bound of
+  this read, not a value of the source, and the read cannot see a task that
+  started before that span. A page that is full because of the lookback keeps
+  `truncated`, because a long task can sit behind the cut. An `endtime` before
+  its `starttime` is not a usable end, so the run stays open and the item takes
+  its state from the status text.
 - The task list has one `status` field and no `exitstatus` field. A running task
   has no `status`. `OK` is `ok`, `WARNINGS: <count>` is `warning`, and `unknown`
   is `unknown`. Each other text is the raw error message and gives `error`. The
@@ -439,7 +455,9 @@ The Proxmox Backup Server adapter has this behavior:
 - The task log rotates and the API does not expose its retention. Every task
   read reports `complete: false` with `retention_limited`. The configured
   `task_window` caps the span of one read and sets `attributes.window_clamped`
-  when it shortens the requested window.
+  when it shortens the requested window. A clamped window is a cut of the read,
+  so it also sets `truncated` in the source outcome, also when no task is in the
+  window.
 - There is no upstream field for the last good backup. When a successful backup
   task is in the returned window, the adapter reports
   `attributes.last_successful_backup: observed`, its time, and its age against
@@ -556,25 +574,62 @@ logbook entries from Home Assistant Core 2026.12.3. It has this behavior:
   `found: false` and `freshness: missing`. It does not hide the other entities
   and makes the read partial. If every configured entity is absent, the read
   fails with `unmatched_binding`.
-- Home Assistant answers HTTP 401 for a bad token, and also for an entity that
-  the user cannot read. After one good answer, the adapter keeps its items,
-  sends no more state requests, and reports a partial read.
-- One read sends one request for each entity. The source request limit can end
-  a read of many entities. The adapter then keeps the items that it has and
-  reports a partial read.
+- Home Assistant answers HTTP 401 with a bad token, and also for an entity that
+  the user cannot read. The adapter tells the two apart with `GET /api/`, a
+  route that needs a valid token and no entity permission. A probe of
+  `GET /api/` that answers HTTP 200 proves the token valid: the entity is
+  denied, and it gets an explicit `resource_state` item with `denied: true`,
+  `found: false` and `freshness: missing`. A probe that answers HTTP 401 means
+  that the token is revoked, and the read fails with `authentication_failed`.
+- Each HTTP 401 answer counts as a failed login for the address of the client.
+  Home Assistant counts it in `components/http/ban.py:165-182`, and it bans the
+  address in `components/http/ban.py:182` when the count reaches the configured
+  threshold. A 401 of a denied entity goes through the same count: the ban
+  middleware catches every `HTTPUnauthorized` of a request at
+  `components/http/ban.py:88-94`. Counting is off when `ip_ban_enabled` is
+  false, because the threshold is then below one
+  (`components/http/ban.py:170`). One read therefore accepts at most two HTTP
+  401 answers and stops. The entities after that bound stay unread, the read is
+  partial, and the source status counts them in `omitted`. Only a local bound
+  counts as omitted: the 401 bound, the stop after a failed token probe, the
+  local rate limit and the byte limit. A source route that fails, with HTTP 500
+  or another code, does not add to `omitted`, and the read reports its error.
+- A token probe that fails for another reason than 401 proves nothing about the
+  token. The read keeps its items, stops the requests that can answer 401, and
+  reports a partial read. Without an item, the read fails with the probe error.
+- One history group above the byte limit is split in two and read again, down to
+  one entity. Only the entity that is too large stays without history, and the
+  read is partial. The worst case is 15 history requests for one group of eight
+  entities, so a full binding of 64 entities sends at most 120 history requests
+  and 64 logbook requests when every group splits.
+- `service_status` sends one `GET /api/states/{entity_id}` request for each
+  allowlisted entity. A full binding of 64 entities sends 64 requests.
+- One history request carries at most 8 entities in `filter_entity_id`, so a
+  full binding of 64 entities with history and logbook on sends 8 history
+  requests and 64 logbook requests, 72 in total. The default source limit is
+  100 requests each minute, so the read fits it when no history group is above
+  the byte limit. Groups that split need more requests: a full binding stops at
+  the limit when more than 28 extra history requests are necessary. The read is
+  then partial, or it fails when no entity gave a result. Use a shorter window,
+  fewer entities, or a higher `max_requests_per_minute` for this source.
 - The response bodies stay out of the source response cache.
 - `unavailable` and `unknown` are plain state strings. They give severity
   `error` and `unknown` with the normal item shape.
 - With history and logbook off, `incident_context` gives the entity state for a
   current window. A past window reports `unsupported_history` and sends no
   request.
-- History and logbook reads are opt-in on the binding. `incident_context` uses
+- History and logbook reads are opt-in on the binding. `incident_context` sends
   `GET /api/history/period/{start}` with `filter_entity_id`, `end_time`,
-  `skip_initial_state`, `minimal_response`, `no_attributes` and
-  `significant_changes_only=0`. The state at the window start is not a change,
-  so the evidence does not contain it. The adapter uses
-  `GET /api/logbook/{start}` with `entity` and `end_time`. It sends an explicit
-  time offset in each path and query value.
+  `no_attributes`, `skip_initial_state`, `minimal_response` and
+  `significant_changes_only=0`, in one request for up to eight entities. The
+  body has one list for each entity that has a row, and the entity id of the
+  first list row names it, so the adapter attributes each list to that entity
+  and never to a position. Home Assistant drops an entity that has no row or
+  that the user cannot see, so a list that is absent leaves the coverage of that
+  entity unknown. The state at the window start is not a change, so the evidence
+  does not contain it. The adapter uses `GET /api/logbook/{start}` with `entity`
+  and `end_time`, in one request for each entity. It sends an explicit time
+  offset in each path and query value.
 - The adapter clamps a window to `max_window` and reports `truncated`. It
   reports `retention_limited` when the window starts before `history_retention`.
 - An empty history or logbook array does not prove that nothing changed. The
@@ -600,13 +655,50 @@ Kubernetes v1.36.8. It has this behavior:
   `labelSelector` query parameter of the pod list and does not read a pod
   outside that selector.
 - An event does not have the labels of its pod, so the event list has no
-  selector. With a selector, the adapter first lists the selected pods of the
-  namespace. An event is evidence when `involvedObject` names one of these pods
-  or a direct owner of the pod, such as a ReplicaSet. A Deployment is not a
-  direct owner. The other events of the window are not reported, and the read
-  is incomplete with `identity_unverified`, because one of them can name a
-  deleted pod of the service. Without a selector, each event of the allowlisted
-  namespaces is evidence.
+  labels selector. When `label_selector` is set, the adapter lists the selected
+  pods of the namespace and reads the objects that can hold them. An event is
+  evidence only for an object of the service. The next table gives the rule.
+  Without a selector, each event of the allowlisted namespaces is evidence.
+- The rule for a service with a label selector:
+
+<!-- markdownlint-disable MD013 -->
+
+  | involvedObject of the event | Data the adapter read | Result |
+  | --- | --- | --- |
+  | A selected pod | The pod list with the selector | Evidence |
+  | A direct owner of a selected pod: ReplicaSet, StatefulSet, DaemonSet, Job | `metadata.ownerReferences` of the pod | Evidence |
+  | The owner of such a ReplicaSet, usually a Deployment | `GET /apis/apps/v1/namespaces/{namespace}/replicasets/{name}` by name | Evidence. Needs `get` on `replicasets` in the `apps` group |
+  | A workload object that the binding names in `workloads` | The binding | Evidence. Needs no extra permission |
+  | A pod outside the selector | The pod list | Not evidence. `identity_unverified`, and the read is incomplete |
+  | A ReplicaSet or a Job outside the scope | The pod list and the ReplicaSet read | Not evidence. `identity_unverified`, because it can be a child of a workload of the service with no pod now. The adapter does not read the owner of an unknown ReplicaSet or Job |
+  | A Deployment, StatefulSet, DaemonSet, or CronJob outside the scope, with `workloads` set, and the owner of each ReplicaSet of the pods known | The pod list, the ReplicaSet read, and `workloads` | Not evidence. Another workload, and the read stays complete |
+  | The same kinds without `workloads`, or with `workloads` and a ReplicaSet of the pods with an unknown owner | The pod list and the ReplicaSet read | Not evidence. `identity_unverified`, because the scope can miss a workload of the service |
+  | A kind outside the known workload set, for example a Service, a HorizontalPodAutoscaler, a PersistentVolumeClaim, a PodDisruptionBudget, or a custom controller | The event record | Not evidence. `identity_unverified`, because such an object can concern the service |
+  | A Node | The event record | Not evidence. A node holds no pod of the service, and the read stays complete |
+  | A Deployment that `workloads` does not name, after a ReplicaSet read with HTTP 403, when `workloads` is absent or does not name the owner of a ReplicaSet of the pods | HTTP 403 | Keeps the scope of the pods. `identity_unverified` and a sentence that names the missing permission |
+
+  The adapter reads at most 8 ReplicaSets for one read. These reads have a
+  separate bound, so they cannot stop a page walk. A read that stops at this
+  bound or that fails with a code other than 403 keeps a workload event
+  unverified, because the scope can miss a workload of the service. After HTTP
+  403, `workloads` names the owner of a ReplicaSet when it holds
+  `Deployment/<name>` and the ReplicaSet is `<name>-<hash>`, which is the name
+  that the Deployment controller gives. The controller cuts a long Deployment
+  name, so a ReplicaSet with a name of 253 characters keeps an unknown owner. A
+  list that misses the Deployment of a selected pod therefore gives
+  `identity_unverified`, not a complete read.
+
+<!-- markdownlint-enable MD013 -->
+
+- The optional key `workloads` holds one `Kind/name` value for each workload
+  object of the service. It accepts the kinds Deployment, ReplicaSet,
+  StatefulSet, DaemonSet, Job, and CronJob. It refuses another kind, for example
+  a Pod, a Service, or a custom kind such as an Argo Rollout. The kind is case
+  sensitive, and the value holds no space. The name is a DNS subdomain of 1 to
+  253 characters, so it can hold dots. The list must name each workload object
+  that can hold a pod of the service, because the adapter does not list the
+  ReplicaSets of a named Deployment or the Jobs of a named CronJob.
+
 - Each list follows `metadata.continue` with a `limit` from the binding. The
   adapter sends at most 10 pages for one list and 40 list requests for one read.
   It stops with `pagination_unverified: true` and reports a partial read when a
@@ -624,9 +716,15 @@ Kubernetes v1.36.8. It has this behavior:
   counts. It does not show pod names, labels, annotations, container names, or
   container messages. The pod body can hold environment values, so it stays out
   of the source cache through `httpx.WithoutStore`.
-- The attributes `exit_code`, `restart_reason`, and `waiting_reason` come from
-  one container. A container with a nonzero exit code comes first, and then a
-  waiting container. `init_container: true` marks an init container.
+- The attributes `exit_code`, `termination_reason`, `restart_reason`, and
+  `waiting_reason` come from one container. A container with a non-zero exit
+  code comes first, then a container that waits. `init_container: true` marks an
+  init container. `exit_code` is the exit code of the last termination of that
+  container. `termination_reason` is the reason of that termination when the
+  restart count of the container is zero. `restart_reason` is the same reason
+  when the restart count is above zero. A container without a restart has no
+  `restart_reason`. A completed init container explains no failure, so it has no
+  reason and no exit code.
 - A failed pod has severity `error`. A pending pod, a not-ready pod, and a
   running pod at or above `restart_warning` have severity `warning`. Other known
   pod states have severity `info`. The restart count is a current counter, not
@@ -660,7 +758,10 @@ Kubernetes v1.36.8. It has this behavior:
   adapter sends an event item only when the API returns it.
 - The adapter never sends a request to a secret, log, or exec route. Grant a
   read-only Role and RoleBinding in each allowlisted namespace for pods and
-  events only. For example, in namespace `media`:
+  events. Add `get` on `replicasets` in the `apps` group to read the Deployment
+  of an event. This one rule is optional: without it, the adapter keeps the
+  scope of the pods and names the missing permission in the outcome. For
+  example, in namespace `media`:
 
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
@@ -669,6 +770,9 @@ metadata:
   name: homelab-evidence-reader
   namespace: media
 rules:
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get"]
   - apiGroups: [""]
     resources: ["pods", "events"]
     verbs: ["list"]
@@ -728,8 +832,14 @@ The Proxmox VE adapter has this behavior:
 - The adapter sends `GET /nodes/{node}/tasks` for the task window with fixed
   `since`, `until`, `limit`, and `source=all` query values. A tool argument
   cannot add a query value. A task maps to `event` with `observed_at` equal to
-  its `starttime`. The window selects a task by this time, so a task that starts
-  before the window and fails in it is not in the result.
+  its `starttime`. The window keeps a task whose run meets it: the run starts at
+  `starttime` and ends at `endtime`, and stays open while the task runs. The API
+  filters on the start time only, so `since` is 24 hours before the window start,
+  bounded by the task retention, and the local filter drops a task that ended
+  before the window. A task that starts before the window carries
+  `started_before_window: true`. The 24 hours are a bound of this read, not a
+  value of the source, so the read cannot see a task that started before that
+  span.
 - A task with an empty `id` is a task of the node. Another task is evidence only
   when its `id` names a guest or a storage of the binding. The other tasks are
   not reported. They use the page limit, so a full page always reports
@@ -967,10 +1077,22 @@ is refused. The adapter reads a local console only and has this behavior:
 ## OpenSearch
 
 The OpenSearch adapter is unverified against a live cluster. The field names
-follow OpenSearch 3.10.1. The adapter has this behavior:
+follow OpenSearch 3.10.1. The binding can declare the product `opensearch` or
+`elasticsearch`. The default is `opensearch`, and a configuration without the key
+keeps its present output. The adapter has this behavior:
 
-- It reads `GET /` first. It refuses a server that does not report
-  `version.distribution: opensearch`. Elasticsearch is not supported.
+- It reads `GET /` first and refuses a server that proves it is another
+  product. With `product: opensearch` the root document must report
+  `version.distribution: opensearch`. With `product: elasticsearch` the root
+  document must report the tagline `You Know, for Search`, a version number, and
+  no `version.distribution` other than `elasticsearch`
+  (`MainResponse.java:80` at 8.15.0 and `:81` at 9.6.0). The error names the
+  declared product and carries no response content.
+- Elasticsearch support covers 8.15.0 through 9.6.0, the range that the three
+  routes were read against. A release outside the range keeps its read and
+  reports `partial`. The Elasticsearch row is unverified: no live record
+  exists. Authentication is `basic` only. An API key needs the Authorization
+  `ApiKey` scheme, which the configuration does not support yet.
 - It reads `GET /_cluster/health?level=cluster`. Status `green` is `info`,
   `yellow` is `warning`, and `red` is `error`. Another status is `unknown`. A
   health request that times out on the server answers HTTP 408. The read is then
@@ -982,13 +1104,31 @@ follow OpenSearch 3.10.1. The adapter has this behavior:
   nested objects.
 - The time field must hold an RFC 3339 text with a zone or an epoch in
   milliseconds. The adapter discards and counts a record with another time.
+- Severity comes from the configured `severity_field` first. The adapter then
+  reads an allowlisted `level` or `severity` field, then a small list of common
+  names: `log.level`, `log_level`, `loglevel`, `severity_text`, `levelname`, and
+  `@level`. It reads a name only when the binding allowlists that exact name.
+  A dotted name matches a dotted key, nested objects, and an array of objects.
+  The walk reads at most 16 elements of one array and stops after 6 levels. A
+  value outside those bounds, two values that disagree, or a value that is not a
+  known severity gives `unknown`. `attributes.severity_source` is `field` for
+  one of these reads. `attributes.severity_field` names the path from the
+  common list or from the binding. The two present names `level` and `severity`
+  keep their present output and state no path. Without a severity field, the
+  adapter reads a bounded `level=` field, then the text.
 - It sends no request body, no scroll request, and no `source` parameter.
 - A failed shard, a search without a shard, a search timeout, an early end, or a
   total that is only a lower bound makes the read incomplete. After an early end
   (`terminate_after`), the records are possibly not the newest ones. The read
   then reports `truncated: true`.
-- It is not part of `search_logs`. That tool reads one log source kind for each
-  service.
+- It is a log source of `search_logs` when the binding names an index list. The
+  tool sends the same fixed search and returns the `log_line` items only, not
+  the cluster health item. The `text` and `regex` arguments filter one
+  page of the binding `size` locally, on the redacted message and before the
+  line cut, so they never reach the server. The `limit` argument then counts the
+  matching lines. A filtered source is incomplete when the search has more hits
+  than the page, or an unknown total. A binding without an index list is not a
+  log source.
 - Use a credential with the `cluster_monitor` privilege, and with read access to
   the bound indices only.
 
@@ -1098,10 +1238,22 @@ v0.11.0. The adapter has this behavior:
   `complete: false` with `partial_fetch`. A summary HTTP 500 or `success:
   false` is an error whose message holds no response body. Scrutiny has no
   authentication, so bind it to loopback or an authenticating read-only proxy.
-- One binding reads a snapshot for `service_status`. The evidence kind is
-  `resource_state`. The kind is not part of `incident_context`. The
-  temperature history route and device detail route are out of scope. The
-  `failed_crons` API is not offered.
+- One binding reads a snapshot for `service_status` and for
+  `incident_context`. The evidence kind is `resource_state`.
+- Scrutiny collects a disk state once a day. A window that contains the current
+  time is the usual incident read. It returns one item for each configured
+  disk, whatever the collection date. `observed_at` stays the collector date,
+  also when that date is before the window start, and the attributes give the
+  collector date and its age. A sample older than `stale_after` stays `stale`.
+- A window that ends in the past returns only the disks whose collector date
+  lies in the window. It reports `unsupported_history` and `complete` false,
+  because the summary holds the last sample only. A disk without a collector
+  date is no evidence for a past window. A window that starts after the current
+  time returns no item.
+- A host or dependency-group timeline includes the disk items of each member,
+  also when a sample is older than the window start. The temperature history
+  route and the device detail route are out of scope. The `failed_crons` API is
+  not offered.
 
 ## Gotify
 

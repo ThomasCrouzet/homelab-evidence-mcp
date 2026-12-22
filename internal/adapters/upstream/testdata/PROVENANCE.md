@@ -229,6 +229,19 @@ Verification levels:
 - `homeassistant/logbook-2026.12.3.json`: Home Assistant Core 2026.12.3
   `GET /api/logbook/{start}` entry. Level: synthetic-contract. Covers `when`,
   `state`, `entity_id`, `name` and `message`; the adapter reads only `when`.
+- Multi-entity reads follow `HistoryPeriodView.get` in
+  `components/history/__init__.py:71-90` at tag 2026.12.3: `filter_entity_id`
+  is split on a comma, `filter_entity_ids_by_permission` removes an entity that
+  the user cannot read, and an empty list answers `200 []`. `entity_ids` in
+  `components/logbook/rest_api.py:68-75` accepts a comma separated list of
+  entity ids. `_entity_states_to_dict` in
+  `components/recorder/history/__init__.py:943-959` keeps the requested order and
+  drops an entity without rows, so the adapter attributes each inner array by
+  the `entity_id` of its first `LazyState` row. `APIStatusView` at
+  `components/api/__init__.py:97-106` answers `GET /api/` for any valid token,
+  and `APIEntityStateView.get` at `components/api/__init__.py:240-252` raises
+  `Unauthorized` for an entity without `POLICY_READ`, which the HTTP layer
+  answers with 401.
 - `tailscale/devices-client-v2.13.0.json`: Tailscale control API
   `GET /api/v2/tailnet/{tailnet}/devices` with the default fields. Level:
   documented-replay. The API gives no version, so the file name has the version
@@ -276,6 +289,25 @@ Verification levels:
 - `unifi/clients-11.1.61.json`: UniFi Network 11.1.61
   `GET /v1/sites/{siteId}/clients?limit=0&offset=0`. Level: documented-replay.
   Covers a zero-record page with a non-zero `totalCount`.
+- `opensearch/elasticsearch-root-8.15.0.json`: Elasticsearch 8.15.0 `GET /`
+  response. Level: documented-replay. Source: tag `v8.15.0`,
+  `modules/rest-root/src/main/java/org/elasticsearch/rest/root/MainResponse.java`
+  lines 63-80 (fields and tagline). The version values are synthetic.
+- `opensearch/elasticsearch-root-9.6.0.json`: Elasticsearch 9.6.0 `GET /`
+  response. Level: documented-replay. Source: tag `v9.6.0`, same file, lines
+  63-81. The version values are synthetic.
+- `opensearch/elasticsearch-health-8.15.0.json`: Elasticsearch 8.15.0
+  `GET /_cluster/health?level=cluster` response. Level: documented-replay.
+  Source: tag `v8.15.0`,
+  `server/src/main/java/org/elasticsearch/action/admin/cluster/health/ClusterHealthResponse.java`
+  lines 244-260. 9.6.0 writes the same fields plus
+  `unassigned_primary_shards` (tag `v9.6.0`, same file).
+- `opensearch/elasticsearch-search-8.15.0.json`: Elasticsearch 8.15.0
+  `GET /{indices}/_search` response. Level: documented-replay. Source: tag
+  `v8.15.0`, `server/src/main/java/org/elasticsearch/action/search/SearchResponse.java`
+  lines 430-443, and `server/src/main/java/org/elasticsearch/search/SearchHits.java`
+  lines 292-296 for the total hits object. 9.6.0 writes the same shapes (tag
+  `v9.6.0`, `SearchHits.java` lines 292-297).
 - `opensearch/root-3.10.1.json`: OpenSearch 3.10.1 `GET /` response. Level:
   documented-replay. Fields follow `MainResponse.java` lines 119 to 129 and
   `Build.java` (`distribution`). Names are synthetic under `example.internal`.

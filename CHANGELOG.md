@@ -10,10 +10,13 @@ This file records project changes. Its format uses
 
 - Add `--init <template> --output <path>` and `--list-templates`. They write a
   validated starting configuration for a container, metrics, or Proxmox stack,
-  with no network request. An existing file stays unchanged without `--force`.
-  See `docs/configuration-templates.md`.
-- Refuse a credential that is a template placeholder: a value in angle brackets,
-  `REPLACE_ME`, or `REPLACE-ME`. The error does not print the value.
+  with no network request. An existing file stays unchanged without `--force`,
+  and an interrupted write leaves no partial file at the output path on a file
+  system with hard links. On Windows, the new file gives access to the current
+  user only. See `docs/configuration-templates.md`.
+- Refuse a credential that is a template placeholder: `REPLACE_ME`,
+  `REPLACE-ME`, or the name of a template credential variable, with or without
+  angle brackets. The error does not print the value.
 - Add an optional `auth` block for each source with the `bearer`, `basic`,
   `header`, `pve_api_token`, and `pbs_api_token` schemes. Each secret comes from
   an environment variable or an owner-only file. The older token fields keep
@@ -57,13 +60,16 @@ This file records project changes. Its format uses
   timeline, with a terminal recording and a troubleshooting section. A test runs
   each command of the page.
 - Add a conformance suite for adapters, an example adapter, and a review checklist
-  to `docs/adding-an-adapter.md`. Each row of the compatibility matrix states its
-  level, upstream version, and evidence.
+  to `docs/adding-an-adapter.md`. The suite also reads each kind through a host
+  scope and a dependency-group scope. Each row of the compatibility matrix states
+  its level, upstream version, and evidence.
 - Add the read-only `prometheus` adapter for named instant and range queries, and
   for the state and the alerts of the rules that the binding names. Annotations
   stay out of the evidence.
 - Add the read-only `alertmanager` adapter for alerts and silences. The API does
-  not return a resolved alert, so a missing alert is not proof of a recovery.
+  not return a resolved alert, so a missing alert is not proof of a recovery. A
+  window includes an alert or a silence that started before it and was still
+  active in it.
 - Add the read-only `metrics` adapter for one Prometheus text 0.0.4 or OpenMetrics
   1.0 endpoint. It gives a snapshot only and reports `unsupported_history` for a
   past window.
@@ -73,12 +79,15 @@ This file records project changes. Its format uses
   of the binary.
 - Add the read-only `kubernetes` adapter for the pod state and the core v1 events
   of the configured namespaces. A label selector selects the pods, and the events
-  of these pods and of their direct owners.
+  of these pods, of their owners, and of the Deployment of a ReplicaSet. The
+  Deployment needs the optional `get` permission on `replicasets`, or the optional
+  binding key `workloads`.
 - Add the read-only `proxmox` adapter for the state of Proxmox VE nodes, and for
-  the state and the tasks of the guests and storages that the binding names.
+  the state and the tasks of the guests and storages that the binding names. A
+  window includes a task that started at most 24 hours before it and ran in it.
 - Add the read-only `proxmox_backup` adapter for the state of one Proxmox Backup
   Server datastore and its bounded task history. `failed_crons` also gives the
-  failed tasks that started in the window.
+  failed tasks that ran in the window, with the same bound of 24 hours before it.
 - Add the evidence kinds `event` and `resource_state`.
 - Add the read-only `opnsense` adapter for the firmware state, and for the state
   of the gateways, interfaces, and services that the binding names.
@@ -86,26 +95,40 @@ This file records project changes. Its format uses
   statistics. The bounded query log is off by default, and its domains and
   clients are keyed identifiers.
 - Add the read-only `home_assistant` adapter for the state of the entities that
-  the binding names. Bounded history and logbook reads are off by default. The
-  binding refuses `person`, `device_tracker`, and `zone` entities.
+  the binding names. Bounded history and logbook reads are off by default. An
+  entity that the user cannot read is an item with `denied: true`, and the other
+  entities stay in the result. The binding refuses `person`, `device_tracker`,
+  and `zone` entities.
 - Add the read-only `tailscale` adapter for the control connection and the key
   expiry of the devices that the binding names. This state is not proof that a
   device is reachable.
 - Add the read-only `unifi` adapter for the state of the UniFi Network devices that
   the binding names. The client count is off by default.
 - Add the read-only `opensearch` adapter for the cluster health, and for one fixed
-  search that the binding defines. It is not part of `search_logs`. It refuses
-  Elasticsearch.
+  search that the binding defines. The optional key `product: elasticsearch`
+  selects Elasticsearch 8.15.0 through 9.6.0 with basic authentication. The
+  optional key `severity_field` names the field that holds the severity.
+- Read an OpenSearch or Elasticsearch binding with an index list in `search_logs`.
+  The `text` and `regex` arguments filter one bounded page locally, after the
+  redaction.
+- Read all log sources of a service in `search_logs`. With two or more log
+  sources, the new `sources` field gives the outcome of each one, and a failed
+  source does not hide the lines of the others.
 - Add the read-only `uptime_kuma` adapter for the monitors of one public status
   page and their recent heartbeats.
 - Add the read-only `scrutiny` adapter for the health of the disks that the binding
-  names. A disk without a recent sample is not healthy.
+  names, in `service_status` and `incident_context`. A disk without a recent
+  sample is not healthy. A window that ends in the past reports
+  `unsupported_history`.
 - Add the read-only `grafana` adapter for annotation events and the history of
   alert state changes. It does not give the current alert state.
 - Add the read-only `gotify` adapter for the stored messages of one application.
   Titles and messages are off by default.
 - Document why this GET-only server cannot read Pi-hole v6 or TrueNAS 26 and
   later. See `docs/transport-blocked-sources.md`.
+- Add Caddy examples in `docs/examples/` that permit only the `GET` routes of the
+  AdGuard Home, UniFi Network, Scrutiny, and OPNsense adapters. A test compares
+  each route list with the requests of the adapter. See `docs/authentication.md`.
 
 ### Changed
 
@@ -132,6 +155,8 @@ This file records project changes. Its format uses
   place that shows the text. `redactions_applied` can thus be higher than before.
 - Trim a large response to the byte budget in few passes. The retained items do
   not change.
+- List one feature word for each source kind in `evidence_capabilities.features`.
+  Each word is the name of the kind.
 - Use MCP Go SDK 1.9.1, `jsonschema-go` 0.4.4, and `golang.org/x/sys` 0.51.0.
 - Run the Dependabot auto-merge workflow on `pull_request`. GitHub blocks
   `pull_request_target` on public repositories, so each earlier run failed at

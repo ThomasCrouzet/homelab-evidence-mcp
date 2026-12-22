@@ -8,12 +8,16 @@ import (
 )
 
 // TestSourceAuth_RejectsTemplatePlaceholder proves that a credential value
-// left as a template placeholder fails clearly. The error gives the
-// configuration path of the credential and never its value. The placeholder
-// rule is limited to a value in angle brackets and to REPLACE_ME or
-// REPLACE-ME in any letter case.
+// left as a placeholder of an embedded template fails clearly. The error gives
+// the configuration path of the credential and never its value. The check
+// covers the literal environment variable name, the name in angle brackets,
+// and a value behind an authentication scheme prefix.
 func TestSourceAuth_RejectsTemplatePlaceholder(t *testing.T) {
-	placeholders := []string{"<AUTH_TOKEN>", "<abc>", "REPLACE_ME", "replace-me", "Replace-Me", "REPLACE-ME"}
+	placeholders := []string{
+		"REPLACE_ME", "replace-me", "Replace-Me", "REPLACE-ME",
+		"LOKI_TOKEN", "<LOKI_TOKEN>", "Bearer LOKI_TOKEN", "Bearer <LOKI_TOKEN>",
+		"basic PROXMOX_TOKEN_SECRET", "Bearer\tLOKI_TOKEN",
+	}
 	tests := []struct {
 		name, block, field string
 	}{
@@ -45,7 +49,7 @@ func TestSourceAuth_RejectsTemplatePlaceholder(t *testing.T) {
 
 func TestSourceAuth_RejectsPlaceholderFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "secret")
-	if err := os.WriteFile(path, []byte("REPLACE_ME\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("Bearer <PBS_TOKEN_SECRET>\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	src := mustParseAuth(t, authSourceYAML("main", "      scheme: bearer\n      token_file: "+path+"\n"))
@@ -56,13 +60,13 @@ func TestSourceAuth_RejectsPlaceholderFile(t *testing.T) {
 	if !strings.Contains(err.Error(), "token_file") || !strings.Contains(err.Error(), "template placeholder") {
 		t.Fatalf("error %q does not name token_file and the placeholder rule", err)
 	}
-	if strings.Contains(err.Error(), "REPLACE_ME") {
+	if strings.Contains(err.Error(), "PBS_TOKEN_SECRET") {
 		t.Fatalf("error disclosed the placeholder: %v", err)
 	}
 }
 
 func TestResolveToken_RejectsTemplatePlaceholder(t *testing.T) {
-	for _, placeholder := range []string{"<HC_TOKEN>", "replace_me"} {
+	for _, placeholder := range []string{"LOKI_TOKEN", "<LOKI_TOKEN>", "Bearer LOKI_TOKEN", "bearer <LOKI_TOKEN>", "replace_me"} {
 		t.Run(placeholder, func(t *testing.T) {
 			t.Setenv("AUTH_TEST_SECRET", placeholder)
 			_, err := ResolveToken(Source{TokenEnv: "AUTH_TEST_SECRET"})
@@ -78,7 +82,7 @@ func TestResolveToken_RejectsTemplatePlaceholder(t *testing.T) {
 		})
 	}
 	path := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(path, []byte("<HC_TOKEN>\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("<LOKI_TOKEN>\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	_, err := ResolveToken(Source{TokenFile: path})
@@ -87,8 +91,30 @@ func TestResolveToken_RejectsTemplatePlaceholder(t *testing.T) {
 	}
 }
 
-func TestSourceAuth_AcceptsWeakNonPlaceholderValues(t *testing.T) {
-	for _, value := range []string{"REPLACE_ME_NOW", "not<wrapped>", "<wrapped", "wrapped>", "ME_REPLACE"} {
+// TestResolveToken_AcceptsRealCredentialBehindScheme proves that another
+// value behind a scheme prefix is a real credential. The prefix is stripped
+// for the placeholder check only. The token itself stays unchanged.
+func TestResolveToken_AcceptsRealCredentialBehindScheme(t *testing.T) {
+	for _, value := range []string{"Bearer <TOKEN>", "Bearer <loki_token>", "basic <abc12345>"} {
+		t.Run(value, func(t *testing.T) {
+			t.Setenv("AUTH_TEST_SECRET", value)
+			got, err := ResolveToken(Source{TokenEnv: "AUTH_TEST_SECRET"})
+			if err != nil || got != value {
+				t.Fatalf("ResolveToken(%q)=%q error=%v", value, got, err)
+			}
+		})
+	}
+}
+
+// TestSourceAuth_AcceptsRealCredentialsInAngleBrackets proves that the check
+// refuses the exact placeholders of the embedded templates only. Another
+// value in angle brackets is a real credential.
+func TestSourceAuth_AcceptsRealCredentialsInAngleBrackets(t *testing.T) {
+	for _, value := range []string{
+		"REPLACE_ME_NOW", "not<wrapped>", "<wrapped", "wrapped>", "ME_REPLACE",
+		"<abc12345>", "<AUTH_TOKEN>", "<p@ssw0rd>", "<loki_token>", "loki_token",
+		"<LOKI_TOKEN_X>",
+	} {
 		t.Run(value, func(t *testing.T) {
 			t.Setenv("AUTH_TEST_SECRET", value)
 			src := mustParseAuth(t, authSourceYAML("main", "      scheme: bearer\n      token_env: AUTH_TEST_SECRET\n"))

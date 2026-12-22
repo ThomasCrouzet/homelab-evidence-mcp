@@ -17,6 +17,8 @@ type KubernetesRef struct {
 	RestartWarning int
 	IncludeMessage bool
 	EventRetention time.Duration
+	// Workloads names the workload objects of the service as "Kind/name".
+	Workloads []string
 }
 
 // Kind gives the source kind of the binding.
@@ -34,6 +36,7 @@ type fileKubernetesRef struct {
 	RestartWarning *int     `yaml:"restart_warning"`
 	IncludeMessage bool     `yaml:"include_message"`
 	EventRetention string   `yaml:"event_retention"`
+	Workloads      []string `yaml:"workloads"`
 }
 
 func init() {
@@ -55,9 +58,24 @@ const (
 	kubernetesRestartMax    = 1000
 	kubernetesRetentionMin  = time.Hour
 	kubernetesRetentionMax  = 168 * time.Hour
+	// kubernetesWorkloadsMax bounds the named workload objects of one binding.
+	kubernetesWorkloadsMax = 16
+	// kubernetesNameMax bounds the name of a workload object. A Deployment
+	// name is a DNS subdomain.
+	kubernetesNameMax = 253
 )
 
 var kubernetesNamespaceRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// kubernetesNameRe matches a DNS subdomain, which is the name of a workload
+// object. A Deployment name can hold dots and up to 253 characters.
+var kubernetesNameRe = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?([.][a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`)
+
+// kubernetesWorkloadKinds are the kinds that can hold a pod of the service.
+var kubernetesWorkloadKinds = map[string]bool{
+	"Deployment": true, "ReplicaSet": true, "StatefulSet": true,
+	"DaemonSet": true, "Job": true, "CronJob": true,
+}
 
 func validateKubernetesBinding(file any, path string, sources map[string]Source) (Binding, ValidationErrors) {
 	ref, ok := file.(*fileKubernetesRef)
@@ -95,6 +113,8 @@ func validateKubernetesBinding(file any, path string, sources map[string]Source)
 	if message := parseBoundedDuration(strings.TrimSpace(ref.EventRetention), &retention, kubernetesRetentionMin, kubernetesRetentionMax); message != "" {
 		errs = append(errs, ValidationError{path + ".event_retention", message})
 	}
+	workloads, workloadErrs := checkKubernetesWorkloads(path+".workloads", ref.Workloads)
+	errs = append(errs, workloadErrs...)
 	if len(errs) > 0 {
 		return nil, errs
 	}
@@ -106,7 +126,41 @@ func validateKubernetesBinding(file any, path string, sources map[string]Source)
 		RestartWarning: restartWarning,
 		IncludeMessage: ref.IncludeMessage,
 		EventRetention: retention,
+		Workloads:      workloads,
 	}, nil
+}
+
+// checkKubernetesWorkloads reads the "Kind/name" entries of the workload list.
+// The list states the workload objects of the service.
+func checkKubernetesWorkloads(path string, entries []string) ([]string, ValidationErrors) {
+	var errs ValidationErrors
+	if len(entries) > kubernetesWorkloadsMax {
+		errs = append(errs, ValidationError{path, "must have <= 16 entries"})
+		return nil, errs
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, entry := range entries {
+		kind, name, found := strings.Cut(entry, "/")
+		switch {
+		case !found || name == "":
+			errs = append(errs, ValidationError{path, "must hold a kind and a name as Kind/name"})
+			continue
+		case !kubernetesWorkloadKinds[kind]:
+			errs = append(errs, ValidationError{path, "must use a workload kind: Deployment, ReplicaSet, StatefulSet, DaemonSet, Job, or CronJob"})
+			continue
+		case len(name) > kubernetesNameMax || !kubernetesNameRe.MatchString(name):
+			errs = append(errs, ValidationError{path, "must hold a DNS subdomain of 1 to 253 characters"})
+			continue
+		}
+		if seen[entry] {
+			errs = append(errs, ValidationError{path, "must be unique"})
+			continue
+		}
+		seen[entry] = true
+		out = append(out, entry)
+	}
+	return out, errs
 }
 
 func checkKubernetesNamespaces(path string, namespaces []string) ([]string, ValidationErrors) {

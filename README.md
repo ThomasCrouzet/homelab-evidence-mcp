@@ -43,7 +43,7 @@ Source requests send credentials and query parameters to configured APIs.
 Redacted results go to the MCP client, which may send them to its model provider.
 The optional audit file persists operation metadata locally.
 
-![GET-only adapters feed a service registry and a redacted evidence timeline.](docs/diagrams/evidence-flow.svg)
+![Eight source categories feed a service registry and one redacted evidence timeline.](docs/diagrams/evidence-flow.svg)
 
 <!-- readme:section capabilities -->
 ## Source adapters
@@ -101,8 +101,10 @@ read and reads the latest statistics of each named device. The connected client
 count is opt-in and holds no client record. The API key has full controller
 authority. A past window answers `unsupported_history`.
 Home Assistant reads one entity state for each allowlisted entity. History and
-logbook reads are opt-in and bounded. The logbook reports only the time, the
-domain and the configured entity.
+logbook reads are opt-in and bounded. One history request carries up to eight
+entities, and a full binding of 64 entities stays under the default request
+limit. A denied entity gets an explicit item, and a revoked token fails the read.
+The logbook reports only the time, the domain and the configured entity.
 See [tested API contracts](docs/api-compatibility.md) for formats and limits.
 
 ### Evidence model
@@ -130,7 +132,7 @@ Every tool uses call budgets and emits audit events.
 | `list_services` | Optional `prefix`, `offset`, `limit` | IDs and coverage |
 | `service_status` | `service_id` | Status snapshot |
 | `incident_context` | `service_id`, optional window, `max_items` | Timeline |
-| `search_logs` | `service_id`, optional filters and window | Loki lines |
+| `search_logs` | `service_id`, optional filters and window | Log lines |
 | `failed_crons` | Optional `service_id`, window | Current failing checks |
 | `get_evidence` | Opaque `id` from a previous result | Temporary cached item |
 
@@ -159,10 +161,12 @@ successful `structuredContent`. Its `reason` comes from this closed set:
   Treat it as a capacity error and retry later.
 - `canceled`: the caller canceled the request. Send a new request.
 
-A failed single-source `search_logs` request reports the source coverage code
-from the evidence model instead. Examples are `upstream_error`,
+A failed `search_logs` source reports the source coverage code from the
+evidence model instead. Examples are `upstream_error`,
 `authentication_failed`, `request_budget_exceeded`,
-`source_concurrency_limited`, and `retry_exhausted`.
+`source_concurrency_limited`, and `retry_exhausted`. When one source fails and
+another answers, the result keeps the records of the other source and
+`isError` stays false. The tool returns `isError: true` only when no source answers.
 
 `service_status` marks Loki, ntfy, Grafana, and Gotify as `skipped`.
 It collects Gatus, Docker, Healthchecks, Beszel, Alertmanager, Kubernetes,
@@ -172,11 +176,25 @@ Gotify gives stored notification history in `incident_context`. Every Gotify
 source reports `retention_limited: true` and `complete: false`.
 Grafana gives annotation events in `incident_context`. An alert annotation is
 the history of a state change, not the current alert state.
-OpenSearch is not part of `search_logs`. Its fixed search gives `log_line` items
-in `incident_context`.
+OpenSearch is a log source of `search_logs` when its binding names an index
+list. The tool sends the fixed search of the binding and keeps the `log_line`
+items only. It filters `text` and `regex` locally, on the redacted message and
+before the line cut, so an argument cannot probe a redacted value. The filter
+reads one page of the binding `size`, and `limit` counts the matching lines.
+When the search has more hits than the page, or an unknown total, the source is
+not `complete`. Loki filters on the server. A binding without an index list has
+no search, so it is not a log source; `incident_context` still reports its
+cluster health.
 The AdGuard Home query log is opt-in in the binding and appears as `log_line`
 items in `incident_context`. The kind is not part of `search_logs`.
+Scrutiny puts the disk summary in `incident_context`, whatever the collection
+date. `observed_at` stays that date. A window that ends in the past holds only
+the samples inside it and reports `unsupported_history`.
 `search_logs` accepts optional `text`, `regex`, and `limit` arguments.
+When a service has two or more log sources, `sources` holds the outcome of
+each one, and `source` repeats the first kind in rank order. A one-source
+service has no `sources` field. `complete` and `source_complete` cover every
+log source: one incomplete source makes them false.
 Every evidence result keeps `complete` equal to `source_complete`.
 `delivery_complete` and the omission fields describe local output loss only.
 A byte-budget trim does not change source coverage.
@@ -275,10 +293,11 @@ cannot verify the binary.
    repository.
    `config.example.yaml` is the complete reference for every section.
 3. On Unix, restrict configuration access with `chmod 600 /path/config.yaml`.
-4. On Windows, set a user-only ACL on the configuration file. The binary does
-   not inspect the ACL of the configuration file. For a `token_file`, it
-   refuses an allow entry for an identity other than the current user, SYSTEM,
-   or Administrators.
+4. On Windows, `--init` sets a user-only access control list on the file that
+   it writes. Set the same list on a file that you create by hand. The binary
+   does not examine the access control list of the configuration file. For a
+   `token_file`, it refuses an allow entry for an identity other than the
+   current user, SYSTEM, or Administrators.
 5. Set source URLs and service bindings for your environment.
 6. Supply tokens through `token_env` or an owner-only `token_file`. For another
    scheme, use an `auth` block. See [authentication](docs/authentication.md).
@@ -406,7 +425,8 @@ Tool calls cannot supply URLs, container names, selectors, or topics.
 TLS verification remains active; `tls.ca_file` adds trusted CA certificates.
 
 Use owner-only configuration and token files, with mode `0600` on Unix.
-Use user-only ACLs on Windows.
+Use user-only access control lists on Windows. `--init` sets this list on the
+file that it writes, and a file that you create by hand needs the same list.
 The server rejects symbolic links for configuration and token files.
 Log lines, notification bodies, and upstream identifiers receive redaction and
 size limits. Built-in redaction remains active with optional `redact` rules.

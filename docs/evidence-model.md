@@ -346,9 +346,10 @@ valid response reports `empty_result`, not an error.
 
 A mixed-source failure keeps the successful evidence and sets
 `complete: false`. An all-source failure also stays a successful MCP call, with
-`complete: false` and no `ok` source. A single-source `search_logs` failure
-uses MCP `isError: true` with a text envelope that contains `reason`. A valid
-empty log search stays successful.
+`complete: false` and no `ok` source. `search_logs` uses MCP `isError: true`
+with a text envelope that contains `reason` only when no log source answers.
+One failed log source keeps the records of the other sources, with its status
+and reason in `sources`. A valid empty log search stays successful.
 
 `absent` and `skipped` sources are outside request coverage. `absent` means the
 service has no binding. The first six kinds always report it. A later kind
