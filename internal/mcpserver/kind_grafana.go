@@ -40,6 +40,17 @@ func grafanaKind() registry.Kind {
 				}
 				return collectGrafanaWindow(ctx, host, serviceID, ref, window)
 			},
+			Diagnostic: func(ctx context.Context, host registry.Host, serviceID string, binding config.Binding, window registry.Window) (evidence.SourceOutcome, []evidence.Item) {
+				ref, ok := binding.(config.GrafanaRef)
+				if !ok {
+					return bindingMismatch(grafana.Kind)
+				}
+				// A diagnostic proves reachability and decoding with one record.
+				window.Limit = 1
+				outcome, items := collectGrafanaWindow(ctx, host, serviceID, ref, window)
+				clearDiagnosticTruncation(&outcome, len(items))
+				return outcome, items
+			},
 		},
 	}
 }

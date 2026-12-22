@@ -158,3 +158,63 @@ func TestWithSourceTimeout_CanceledCallbackIsNotSuccess(t *testing.T) {
 		t.Fatalf("cancellation error=%q", outcome.Error)
 	}
 }
+
+// The queries use the exact window. A rounded effective_start claims a part of
+// a second that the server did not read.
+func TestTools_EffectiveWindowKeepsTheFraction(t *testing.T) {
+	app := fullFixtureApp(t)
+	base := time.Now().UTC().Truncate(time.Second).Add(-10 * time.Minute)
+	start := base.Add(500 * time.Millisecond).Format(time.RFC3339Nano)
+	end := base.Add(5*time.Minute + 250*time.Millisecond).Format(time.RFC3339Nano)
+	for name, call := range map[string]func() (*mcp.CallToolResult, any, error){
+		"search_logs": func() (*mcp.CallToolResult, any, error) {
+			return app.toolSearchLogs(context.Background(), nil, searchLogsIn{ServiceID: "media", Start: start, End: end})
+		},
+		"failed_crons": func() (*mcp.CallToolResult, any, error) {
+			return app.toolFailedCrons(context.Background(), nil, failedCronsIn{Start: start, End: end})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, out, err := call()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var window struct {
+				Start string `json:"effective_start"`
+				End   string `json:"effective_end"`
+			}
+			if err := json.Unmarshal(mustJSON(t, out), &window); err != nil {
+				t.Fatal(err)
+			}
+			if window.Start != start || window.End != end {
+				t.Fatalf("effective window %+v, want %s to %s", window, start, end)
+			}
+		})
+	}
+}
+
+// The response time cannot come before the read time of its items.
+func TestTools_ServiceStatusTimeIsNotBeforeItsItems(t *testing.T) {
+	app := fullFixtureApp(t)
+	_, out, err := app.toolServiceStatus(context.Background(), nil, serviceIDIn{ServiceID: "media"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body struct {
+		RetrievedAt time.Time `json:"retrieved_at"`
+		Items       []struct {
+			RetrievedAt time.Time `json:"retrieved_at"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(mustJSON(t, out), &body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body.Items) == 0 {
+		t.Fatal("the fixture gave no item")
+	}
+	for _, item := range body.Items {
+		if body.RetrievedAt.Before(item.RetrievedAt) {
+			t.Fatalf("response retrieved_at %s is before item retrieved_at %s", body.RetrievedAt, item.RetrievedAt)
+		}
+	}
+}

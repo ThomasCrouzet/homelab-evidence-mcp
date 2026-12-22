@@ -27,6 +27,9 @@ func TestStdioScrutinyEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The executable uses the real clock, so the collection dates must be recent.
+	summary = bytes.ReplaceAll(summary, []byte("2026-12-21T10:00:00Z"),
+		[]byte(time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)))
 	health, err := os.ReadFile(filepath.Join("..", "adapters", "upstream", "testdata", "scrutiny", "health-ok-v0.11.0.json"))
 	if err != nil {
 		t.Fatal(err)

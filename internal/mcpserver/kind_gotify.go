@@ -42,7 +42,21 @@ func gotifyKind() registry.Kind {
 				MaxLineBytes: env.Limits.MaxLogLineBytes,
 			}, nil
 		},
-		Collector: registry.Collector{Window: read},
+		Collector: registry.Collector{
+			Window: read,
+			Diagnostic: func(ctx context.Context, host registry.Host, serviceID string, binding config.Binding, window registry.Window) (evidence.SourceOutcome, []evidence.Item) {
+				outcome, items := read(ctx, host, serviceID, binding, window)
+				// The history coverage is not a diagnostic fault. A discarded
+				// record, a cut, and a pagination fault stay visible.
+				if outcome.Status == "ok" && (outcome.Reason == "retention_limited" || outcome.Reason == "unknown_history_coverage") {
+					outcome.Reason = ""
+					outcome.Complete = true
+					outcome.RetentionLimited = false
+					markEmpty(&outcome)
+				}
+				return outcome, items
+			},
+		},
 	}
 }
 

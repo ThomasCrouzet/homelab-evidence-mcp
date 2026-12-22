@@ -17,14 +17,16 @@ func init() {
 		Kind: proxmox.Kind,
 		Binding: func(source string) config.Binding {
 			return config.ProxmoxRef{
-				Source:        source,
-				Nodes:         []string{"example-a"},
-				Guests:        []int{101, 102},
-				Storages:      []string{"local"},
-				MaxGuests:     500,
-				MaxStorages:   128,
-				TaskLimit:     200,
-				TaskRetention: 8760 * time.Hour,
+				Source:      source,
+				Nodes:       []string{"example-a"},
+				Guests:      []int{101, 102},
+				Storages:    []string{"local"},
+				MaxGuests:   500,
+				MaxStorages: 128,
+				TaskLimit:   200,
+				// The fixture times are fixed. A finite retention would drop
+				// them at a later date.
+				TaskRetention: 0,
 			}
 		},
 		Path: "/cluster/resources",

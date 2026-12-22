@@ -19,7 +19,9 @@ func testClient(t *testing.T, handler http.HandlerFunc) (*Client, *evidence.Item
 	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	httpClient := httpx.NewLockedClient(httpx.Options{Timeout: 2 * time.Second})
+	// The records hold fixed dates, so the clock is also fixed.
+	clock := func() time.Time { return time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC) }
+	httpClient := httpx.NewLockedClient(httpx.Options{Timeout: 2 * time.Second, Now: clock})
 	if err := httpClient.RegisterDestination("upstream", server.URL); err != nil {
 		t.Fatal(err)
 	}
@@ -27,13 +29,12 @@ func testClient(t *testing.T, handler http.HandlerFunc) (*Client, *evidence.Item
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
 	return &Client{
 		HTTP:     httpClient,
 		DestName: "upstream",
 		Headers:  map[string]string{"Authorization": "Bearer " + strings.Repeat("ts", 6)},
 		Redact:   engine,
-		Now:      func() time.Time { return now },
+		Now:      clock,
 		MaxItems: 200,
 	}, nil
 }
@@ -86,7 +87,7 @@ func TestSnapshotReadsDevicesAndDropsIdentity(t *testing.T) {
 			&connected, "", "2027-01-01T00:00:00Z", false, true),
 		// Offline device: disconnected with an old lastSeen. lastSeen is not a state.
 		testDeviceJSON("noffline002CNTRL", "nas.tail.example.ts.net", "nas", "owner@example.com",
-			&disconnected, "2026-12-01T00:00:00Z", "2027-01-01T00:00:00Z", false, true),
+			&disconnected, "2026-12-01T00:00:00.434Z", "2027-01-01T00:00:00.434Z", false, true),
 		// Connected with an old lastSeen, as in the vendor example. The stated
 		// connection stays a fact, and lastSeen stays beside it.
 		testDeviceJSON("nconflict03CNTRL", "stale.tail.example.ts.net", "stale", "owner@example.com",
@@ -148,8 +149,8 @@ func TestSnapshotReadsDevicesAndDropsIdentity(t *testing.T) {
 	if offline.Severity != evidence.SeverityError || offline.Attributes["state"] != "control_disconnected" {
 		t.Fatalf("offline item %+v", offline.Attributes)
 	}
-	if offline.Attributes["last_seen"] != "2026-12-01T00:00:00Z" {
-		t.Fatalf("last_seen attribute %+v", offline.Attributes["last_seen"])
+	if offline.Attributes["last_seen"] != "2026-12-01T00:00:00.434Z" || offline.Attributes["expires_at"] != "2027-01-01T00:00:00.434Z" {
+		t.Fatalf("the times must keep the source precision: %+v", offline.Attributes)
 	}
 	conflict := items["nconflict03CNTRL"]
 	if conflict.Severity != evidence.SeverityWarning || conflict.Attributes["state"] != "control_connected" {

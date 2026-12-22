@@ -40,15 +40,6 @@ func metricsKind() registry.Kind {
 		Collector: registry.Collector{
 			Snapshot: read,
 			Window:   read,
-			Diagnostic: func(ctx context.Context, host registry.Host, serviceID string, binding config.Binding, window registry.Window) (evidence.SourceOutcome, []evidence.Item) {
-				ref, ok := binding.(config.MetricsRef)
-				if !ok {
-					return bindingMismatch(metrics.Kind)
-				}
-				// A diagnostic proves reachability and decoding with one sample.
-				window.Limit = 1
-				return collectMetrics(ctx, host, serviceID, ref, window)
-			},
 		},
 	}
 }

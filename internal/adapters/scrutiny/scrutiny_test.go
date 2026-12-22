@@ -58,11 +58,16 @@ func (s *testServer) handler(t *testing.T) http.HandlerFunc {
 	}
 }
 
+// readTime is the clock of each test client. The fixtures hold fixed dates, so a
+// real clock would make them stale.
+var readTime = time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+
 func newTestClient(t *testing.T, server *testServer) *Client {
 	t.Helper()
 	httpServer := httptest.NewServer(server.handler(t))
 	t.Cleanup(httpServer.Close)
-	locked := httpx.NewLockedClient(httpx.Options{Timeout: 2 * time.Second})
+	clock := func() time.Time { return readTime }
+	locked := httpx.NewLockedClient(httpx.Options{Timeout: 2 * time.Second, Now: clock})
 	if err := locked.RegisterDestination("upstream", httpServer.URL); err != nil {
 		t.Fatal(err)
 	}
@@ -70,12 +75,11 @@ func newTestClient(t *testing.T, server *testServer) *Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now().UTC()
 	return &Client{
 		HTTP:     locked,
 		DestName: "upstream",
 		Redact:   engine,
-		Now:      func() time.Time { return now },
+		Now:      clock,
 		MaxItems: 200,
 	}
 }
@@ -196,7 +200,7 @@ func TestScrutinySnapshotStates(t *testing.T) {
 			t.Fatalf("%s archived %v", label, got)
 		}
 		if expected.observed.IsZero() {
-			if time.Since(item.ObservedAt) > time.Minute || time.Since(item.ObservedAt) < -time.Minute {
+			if !item.ObservedAt.Equal(readTime) {
 				t.Fatalf("%s observed_at %s is not the read time", label, item.ObservedAt)
 			}
 		} else if !item.ObservedAt.Equal(expected.observed) {

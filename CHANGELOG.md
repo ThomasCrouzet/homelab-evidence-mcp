@@ -147,6 +147,12 @@ This file records project changes. Its format uses
 - Keep one order for Healthchecks checks with equal times after a server restart.
 - Give the time of the current read in `retrieved_at` when the source response
   cache supplies the response. `observed_at` keeps the collection time.
+- Report a healthy Loki binding with more than one available line as complete in
+  `--doctor`. The diagnostic read of one line reported `truncated` before.
+- Keep the fractional seconds of `last_ping` and `next_ping` for Healthchecks.
+  `observed_at` does not change.
+- Keep the fractional seconds of `effective_start` and `effective_end` in
+  `search_logs` and `failed_crons`, and of `retrieved_at` in `service_status`.
 
 ### Security
 

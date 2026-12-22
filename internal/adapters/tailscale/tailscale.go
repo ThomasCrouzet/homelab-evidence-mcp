@@ -296,7 +296,7 @@ func (c *Client) deviceItem(serviceID, deviceID string, record deviceRecord, col
 	// a fact beside the state and never changes the state.
 	if record.LastSeen != nil && strings.TrimSpace(*record.LastSeen) != "" {
 		if parsed, ok := parseTime(*record.LastSeen); ok {
-			attrs["last_seen"] = parsed.Format(time.RFC3339)
+			attrs["last_seen"] = parsed.Format(time.RFC3339Nano)
 		} else {
 			attrs["last_seen_invalid"] = true
 		}
@@ -325,7 +325,7 @@ func (c *Client) deviceItem(serviceID, deviceID string, record deviceRecord, col
 		expiry = "disabled"
 	} else if record.Expires != nil && strings.TrimSpace(*record.Expires) != "" {
 		if expiresAt, ok := parseTime(*record.Expires); ok {
-			attrs["expires_at"] = expiresAt.Format(time.RFC3339)
+			attrs["expires_at"] = expiresAt.Format(time.RFC3339Nano)
 			if expiresAt.After(collected) {
 				expiry = "future"
 				remaining := expiresAt.Sub(collected) / time.Second

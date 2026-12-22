@@ -61,7 +61,7 @@ var alertsBody = fmt.Sprintf(`[
   {
     "labels": {"alertname": "BackupStale", "instance": "backup1.example.internal"},
     "startsAt": "2026-12-22T06:00:00Z",
-    "endsAt": "2026-12-22T07:00:00Z",
+    "endsAt": "2026-12-22T07:00:00.434Z",
     "fingerprint": "9999888877776666",
     "status": {"state": "active", "silencedBy": [], "inhibitedBy": [], "mutedBy": []}
   }
@@ -74,7 +74,7 @@ const silencesBody = `[
     "createdBy": "am_operator_login",
     "comment": "nightly maintenance window",
     "startsAt": "2026-12-22T10:00:00Z",
-    "endsAt": "2026-12-22T14:00:00Z",
+    "endsAt": "2026-12-22T14:00:00.434Z",
     "matchers": [
       {"name": "alertname", "value": "DiskFull", "isRegex": false, "isEqual": true},
       {"name": "instance", "value": "nas.example.internal", "isRegex": false, "isEqual": true}
@@ -152,6 +152,9 @@ func TestSnapshotKeepsAlertStateAndDropsFreeText(t *testing.T) {
 			t.Fatalf("evidence shows %q, which the allowlist removes: %s", dropped, raw)
 		}
 	}
+	if !strings.Contains(string(raw), `"ends_at":"2026-12-22T14:00:00.434Z"`) {
+		t.Fatalf("the silence end must keep the source precision: %s", raw)
+	}
 	if !strings.Contains(string(raw), "ServiceDown") {
 		t.Fatalf("the alertname must stay: %s", raw)
 	}
@@ -217,6 +220,9 @@ func TestPastEndsAtIsNeverReportedAsFiring(t *testing.T) {
 		}
 		if item.Attributes["ends_at_passed"] != true {
 			t.Fatalf("the record must state that its endsAt has passed: %v", item.Attributes)
+		}
+		if item.Attributes["ends_at"] != "2026-12-22T07:00:00.434Z" {
+			t.Fatalf("ends_at must keep the source precision: %v", item.Attributes)
 		}
 		if strings.Contains(item.Summary, "active") || strings.Contains(item.Summary, "resolved") {
 			t.Fatalf("a past endsAt is neither active nor resolved: %q", item.Summary)

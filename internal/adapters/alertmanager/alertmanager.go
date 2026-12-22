@@ -327,7 +327,7 @@ func (c *Client) alertItem(serviceID string, record alertRecord, collectedAt, re
 		attrs[alertnameLabel] = name
 	}
 	if endsKnown {
-		attrs["ends_at"] = endsAt.Format(time.RFC3339)
+		attrs["ends_at"] = endsAt.Format(time.RFC3339Nano)
 		attrs["ends_at_passed"] = passed
 	}
 	if dropped := droppedLabels(record.Labels); dropped > 0 {
@@ -399,7 +399,7 @@ func (c *Client) silenceItem(serviceID string, record silenceRecord, collectedAt
 		attrs[alertnameLabel] = name
 	}
 	if endsKnown {
-		attrs["ends_at"] = endsAt.Format(time.RFC3339)
+		attrs["ends_at"] = endsAt.Format(time.RFC3339Nano)
 	}
 	item := evidence.Item{
 		ID:                evidence.NewOpaqueID("ev"),

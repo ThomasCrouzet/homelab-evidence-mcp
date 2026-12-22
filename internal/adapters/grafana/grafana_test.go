@@ -371,3 +371,25 @@ func TestWindowEqualTimesKeepTheStoredOrder(t *testing.T) {
 		t.Fatalf("items %+v", result.Items)
 	}
 }
+
+func TestWindowTimeEndKeepsMilliseconds(t *testing.T) {
+	start := testStart.Add(30*time.Minute + 123*time.Millisecond)
+	end := testStart.Add(35*time.Minute + 987*time.Millisecond)
+	client := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(body(record(map[string]any{
+			"id": 1, "time": ms(start), "timeEnd": ms(end),
+			"tags": []string{"env:prod"}, "text": "region marker",
+		}))))
+	})
+	result, err := client.Window(context.Background(), "app", baseBinding(), testStart, testEnd, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 1 {
+		t.Fatalf("items %d", len(result.Items))
+	}
+	want := end.Format(time.RFC3339Nano)
+	if got := result.Items[0].Attributes["time_end"]; got != want {
+		t.Fatalf("time_end %v, want %s", got, want)
+	}
+}

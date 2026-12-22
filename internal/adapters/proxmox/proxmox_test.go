@@ -352,6 +352,34 @@ func TestTaskWindowFiltersOutsideRange(t *testing.T) {
 	}
 }
 
+// The task retention bounds the start of the window in the request and in the
+// result. The first fixture task starts before the cutoff.
+func TestTaskRetentionBoundsTheWindow(t *testing.T) {
+	cli, rec := setup(t, map[string]string{
+		"/nodes/example-a/tasks": fixture(t, "task-list-9.x.json"),
+	})
+	cutoff := time.Date(2026, 12, 20, 9, 55, 0, 0, time.UTC)
+	opts := baseOptions()
+	opts.TaskRetention = cli.Now().Sub(cutoff)
+	res, err := cli.Tasks(context.Background(), "cluster", opts,
+		time.Date(2026, 12, 20, 9, 45, 0, 0, time.UTC), time.Date(2026, 12, 20, 10, 5, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 2 {
+		t.Fatalf("want the 2 tasks after the cutoff, got %d: %+v", len(res.Items), res.Items)
+	}
+	for _, item := range res.Items {
+		if item.ObservedAt.Before(cutoff) {
+			t.Fatalf("task %s starts at %s, before the cutoff", item.SourceID, item.ObservedAt)
+		}
+	}
+	since := fmt.Sprintf("since=%d", cutoff.Unix())
+	if len(rec.requests) != 1 || !strings.Contains(rec.requests[0], since) {
+		t.Fatalf("the request must have %s: %v", since, rec.requests)
+	}
+}
+
 func TestTaskBudget(t *testing.T) {
 	cli, _ := setup(t, map[string]string{
 		"/nodes/example-a/tasks": fixture(t, "task-list-9.x.json"),

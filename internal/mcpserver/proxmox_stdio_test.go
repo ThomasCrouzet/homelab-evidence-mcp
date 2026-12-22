@@ -3,11 +3,14 @@ package mcpserver
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -31,11 +34,24 @@ func TestStdioProxmoxEvidence(t *testing.T) {
 		}
 		return string(raw)
 	}
+	// The executable uses the real clock, and the task retention has a limit.
+	// Move the fixed task times to a recent window with the same intervals.
+	const fixtureStart = 1797760200
+	taskStart := time.Now().UTC().Truncate(time.Second).Add(-2 * time.Hour)
+	tasks := regexp.MustCompile(`"(starttime|endtime)": (\d+)`).ReplaceAllStringFunc(
+		fixture("task-list-9.x.json"), func(field string) string {
+			name, value, _ := strings.Cut(field, ": ")
+			seconds, err := strconv.ParseInt(value, 10, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return fmt.Sprintf("%s: %d", name, seconds-fixtureStart+taskStart.Unix())
+		})
 	bodies := map[string]string{
 		"/cluster/resources":       fixture("cluster-resources-9.x.json"),
 		"/nodes/example-a/status":  fixture("node-status-9.x.json"),
 		"/nodes/example-a/storage": fixture("node-storage-9.x.json"),
-		"/nodes/example-a/tasks":   fixture("task-list-9.x.json"),
+		"/nodes/example-a/tasks":   tasks,
 	}
 	var mu sync.Mutex
 	var requests []string
@@ -171,26 +187,26 @@ services:
 	incident, err := session.CallTool(ctx, &mcp.CallToolParams{
 		Name: "incident_context", Arguments: map[string]any{
 			"service_id": "cluster",
-			"start":      "2026-12-20T09:00:00Z",
-			"end":        "2026-12-20T10:05:00Z",
+			"start":      taskStart.Add(-50 * time.Minute).Format(time.RFC3339),
+			"end":        taskStart.Add(15 * time.Minute).Format(time.RFC3339),
 		},
 	})
 	if err != nil || incident.IsError {
 		t.Fatalf("incident_context failed: %v\n%s", err, stderr.String())
 	}
-	tasks := 0
+	taskItems := 0
 	failed := false
 	for _, entry := range decode(incident.StructuredContent) {
 		if entry.Source != "proxmox" || entry.Kind != "event" {
 			continue
 		}
-		tasks++
+		taskItems++
 		if entry.Attributes["state"] == "failed" && entry.Severity == "warning" {
 			failed = true
 		}
 	}
-	if tasks != 3 || !failed {
-		t.Fatalf("incident_context gave %d tasks, failed=%t: %s", tasks, failed, mustJSON(t, incident.StructuredContent))
+	if taskItems != 3 || !failed {
+		t.Fatalf("incident_context gave %d tasks, failed=%t: %s", taskItems, failed, mustJSON(t, incident.StructuredContent))
 	}
 	incidentJSON := mustJSON(t, incident.StructuredContent)
 	for _, forbidden := range []string{token, "root@pam", "UPID:", "command failed"} {

@@ -258,7 +258,7 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, opts Options) (
 	}
 	if haveStatus && statusBodyValue.StartTime != nil && *statusBodyValue.StartTime > 0 && *statusBodyValue.StartTime <= maxEpochMillis {
 		started := time.UnixMilli(int64(*statusBodyValue.StartTime)).UTC()
-		attrs["web_started_at"] = started.Format(time.RFC3339)
+		attrs["web_started_at"] = started.Format(time.RFC3339Nano)
 	}
 	if haveStats {
 		attrs["statistics_time_units"] = unitsOf(statsBodyValue.TimeUnits)

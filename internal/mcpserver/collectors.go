@@ -652,6 +652,20 @@ func markTruncated(outcome *evidence.SourceOutcome, upstream, local bool) {
 	}
 }
 
+// clearDiagnosticTruncation drops the truncation that a diagnostic read of one
+// record causes. Do not use it for a read that can return a part of a response
+// body: that cut is a real loss, and the doctor must report it.
+func clearDiagnosticTruncation(outcome *evidence.SourceOutcome, itemCount int) {
+	if outcome.Status != "ok" || outcome.Reason != "truncated" || itemCount == 0 {
+		return
+	}
+	outcome.Reason = ""
+	outcome.Complete = true
+	outcome.Truncated = false
+	outcome.LocalTruncated = false
+	outcome.UpstreamTruncated = false
+}
+
 func markDiscarded(outcome *evidence.SourceOutcome, discarded int) {
 	if discarded <= 0 {
 		return

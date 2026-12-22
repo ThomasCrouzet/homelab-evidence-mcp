@@ -49,7 +49,7 @@ func TestStatus_ByTag(t *testing.T) {
 		"checks": []map[string]any{
 			{
 				"name": "backup", "slug": "backup", "tags": "docker backup", "status": "up",
-				"grace": 3600, "last_ping": "2026-07-25T11:00:00Z",
+				"grace": 3600, "last_ping": "2026-07-25T11:00:00.434Z", "next_ping": "2026-07-25T12:00:00.434Z",
 				"ping_url": "https://hc.example/ping/SECRET-SHOULD-NOT-APPEAR",
 				"uuid":     "11111111-1111-1111-1111-111111111111",
 			},
@@ -65,6 +65,9 @@ func TestStatus_ByTag(t *testing.T) {
 	}
 	if len(items) != 1 {
 		t.Fatalf("%d", len(items))
+	}
+	if attrs := items[0].Attributes; attrs["last_ping"] != "2026-07-25T11:00:00.434Z" || attrs["next_ping"] != "2026-07-25T12:00:00.434Z" {
+		t.Fatalf("the ping times must keep the source precision: %+v", attrs)
 	}
 	raw, _ := json.Marshal(items[0])
 	if strings.Contains(string(raw), "SECRET-SHOULD-NOT-APPEAR") {
