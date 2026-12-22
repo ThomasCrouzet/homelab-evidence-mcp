@@ -315,3 +315,16 @@ func TestSnapshotDiscardsInvalidRecord(t *testing.T) {
 		t.Fatalf("partial result %+v", result)
 	}
 }
+
+func TestSnapshotErrorHidesTheResponseBody(t *testing.T) {
+	for _, status := range []int{http.StatusForbidden, http.StatusNotFound, http.StatusInternalServerError} {
+		client, _ := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(`{"message":"owner@example.com cannot read the tailnet"}`))
+		})
+		_, err := client.Snapshot(context.Background(), "media", Binding{Tailnet: "-", Devices: []string{"ndevice001CNTRL"}}, 200)
+		if err == nil || strings.Contains(err.Error(), "owner@example.com") {
+			t.Fatalf("HTTP %d gives the error %v", status, err)
+		}
+	}
+}
