@@ -1052,3 +1052,27 @@ sources:
 		})
 	}
 }
+
+// TestParse_ReportsUnknownAuthKeyWithNonScalarValue detects a value type error
+// that hides an unknown key.
+func TestParse_ReportsUnknownAuthKeyWithNonScalarValue(t *testing.T) {
+	for name, block := range map[string]string{
+		"list": "      scheme: bearer\n      hijack: [EXAMPLEVALUE]\n",
+		"map":  "      scheme: bearer\n      hijack: { a: EXAMPLEVALUE }\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Parse(authSourceYAML("main", block))
+			if err == nil || !strings.Contains(err.Error(), "unknown key") {
+				t.Fatalf("got %v", err)
+			}
+			if strings.Contains(err.Error(), "EXAMPLEVALUE") {
+				t.Fatalf("the error repeats a value: %v", err)
+			}
+		})
+	}
+	// A known key with a list value keeps its own message.
+	_, err := Parse(authSourceYAML("main", "      scheme: bearer\n      token_env: [EXAMPLEVALUE]\n"))
+	if err == nil || !strings.Contains(err.Error(), "must be a string") {
+		t.Fatalf("known key with a list value: %v", err)
+	}
+}
