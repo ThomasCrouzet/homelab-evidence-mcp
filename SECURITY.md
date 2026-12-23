@@ -111,13 +111,16 @@ The server and the operator use these controls for secrets:
   An authorization header redacts the scheme word and its credential for these
   schemes: `Basic`, `Bearer`, `Token`, `Key`, `ApiKey`, `Api-Key`, `ApiToken`,
   `Negotiate`, `NTLM`, `PVEAPIToken`, `PBSAPIToken`, `Splunk`, `OAuth`,
-  `SharedKey`, `SharedKeyLite`, `SSWS`, `Bot`, and `GoogleLogin`. A `Digest` or
-  `AWS4-*` header redacts to the end of its line, and so does an `OAuth`, `Hawk`,
-  `MAC`, or `Signature` header with a parameter list. For another scheme word,
-  only that word is redacted, and the credential stays readable. Add a
-  configured rule for such a scheme. An unquoted value ends at the first space,
-  so the text after that space stays readable.
-  When the source cuts a quoted value, the redaction can stop at the line end.
+  `SharedKey`, `SharedKeyLite`, `SSWS`, `Bot`, `GoogleLogin`, and `Hawk`. A
+  `Digest` or `AWS4-*` header redacts to the end of its line, and so does an
+  `OAuth`, `Hawk`, `MAC`, or `Signature` header with a parameter list. A line
+  that starts with a space or a tab can continue a header. For another
+  scheme word, only that word is redacted, and the credential stays readable.
+  Add a configured rule for such a scheme. An unquoted value ends at the first
+  space, so the text after that space stays readable.
+  When the source cuts a quoted value or an array, the redaction can stop at the
+  line end. After many cut arrays in one text, the redaction continues to the
+  end of the text.
 - Configured authentication tokens are exact redaction rules, including values
   echoed without a label in source responses and cached evidence.
 - MCP error responses use the configured redaction rules.

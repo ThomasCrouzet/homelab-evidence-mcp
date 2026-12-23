@@ -923,6 +923,14 @@ func TestApplyKeepsEvidenceNextToASecret(t *testing.T) {
 		{"cut array on lines", "{\"token\": [\n  \"MARKER\",\n  \"MARKER\"\nnext line", "{[REDACTED]\nnext line"},
 		{"array after a cut array", "{\"token\": [\nnext\n{\"token\": [\"MARKER\"], \"id\": 1}", "{[REDACTED]\nnext\n{[REDACTED], \"id\": 1}"},
 		{"array on lines", "{\"token\": [\n  {\"v\": \"MARKER\"}\n], \"id\": 1}", `{[REDACTED], "id": 1}`},
+		{"complete array after a cut array", "{\"token\": [\nnext\n{\"token\": [\n  {\"v\": \"MARKER\"}\n], \"id\": 1}", "{[REDACTED]\nnext\n{[REDACTED], \"id\": 1}"},
+		{"cut array of objects", "{\"token\": [\n  {\n    \"v\": \"MARKER\"\n  },\n  {\"v\": \"MARKER\nnext line", "{[REDACTED]\nnext line"},
+		{"cut array and a bracket line", "{\"token\": [\"MARKER\"\n[2026-01-01] level=info", "{[REDACTED]\n[2026-01-01] level=info"},
+		{"escaped value on lines", `msg="{\"password\": \"MARKER` + "\n" + `MARKER\", \"id\": 1}"` + next, `msg="{[REDACTED], \"id\": 1}"` + next},
+		{"escaped value after a closed text", `msg="{\"password\": \"MARKER" id=1` + next, `msg="{[REDACTED]` + next},
+		{"folded header", "Authorization: Token\r\n MARKER\r\nstatus=200", "[REDACTED]\r\nstatus=200"},
+		{"folded header quote", "Authorization: Bearer \"MARKER\n MARKER\"\nstatus=200", "[REDACTED]\nstatus=200"},
+		{"folded header list", "Authorization: Digest username=\"MARKER\",\r\n\tresponse=\"MARKER\"\r\nstatus=200", "[REDACTED]\r\nstatus=200"},
 		{"cut header quote", `Authorization: Bearer "MARKER` + next, "[REDACTED]" + next},
 		{"cut header with an escaped quote", `Authorization: Bearer "MARKER\"MARKER` + next, "[REDACTED]" + next},
 		{"cut bearer quote", `bearer 'MARKER` + next, "[REDACTED]" + next},
@@ -947,6 +955,8 @@ func TestApplyRedactsMoreAuthorizationSchemes(t *testing.T) {
 	for _, value := range []string{
 		"SharedKey account:MARKER", "SharedKeyLite account:MARKER", "SSWS MARKER", "Bot MARKER",
 		"ApiToken MARKER", "OAuth MARKER", "GoogleLogin auth=MARKER",
+		"Hawk account:MARKER", `Hawk id = "MARKER", ts = "1"`, `MAC id ="MARKER", mac="MARKER"`,
+		`OAuth oauth_token = "MARKER", oauth_nonce="MARKER"`, `Signature keyId = "MARKER",signature="MARKER"`,
 		`OAuth oauth_consumer_key="MARKER", oauth_nonce="MARKER"`,
 		`Hawk id="MARKER", ts="1", mac="MARKER"`, `MAC id="MARKER", mac="MARKER"`,
 		`Signature keyId="MARKER",algorithm="hs2019",signature="MARKER"`,
@@ -966,7 +976,7 @@ func TestApplyRedactsMoreAuthorizationSchemes(t *testing.T) {
 // TestScannersReadHostileTextInLinearTime detects a scan that reads the rest of
 // the text again for each field.
 func TestScannersReadHostileTextInLinearTime(t *testing.T) {
-	units := []string{`tokens=5,`, `"token":[`, `\"token\":[\"a`, `"token":[1]` + "\n"}
+	units := []string{"\"token\":[\nx\n", "\"token\":[\n{\n", "\\\"token\\\":\\\"a\n", `tokens=5,`, `"token":[`, `\"token\":[\"a`, `"token":[1]` + "\n"}
 	for _, unit := range units {
 		for _, prefix := range []string{"", "\"token\":[\nx\n"} {
 			text := prefix + strings.Repeat(unit, (1<<20)/len(unit))

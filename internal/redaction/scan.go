@@ -127,23 +127,30 @@ func countBackslashesBefore(s string, pos int) int {
 }
 
 // findClosingQuote finds the next quote delimiter at the given escape level.
-// A quote at another level is an escaped character inside the string. An escaped
-// JSON string holds no line break, so a line break ends that search.
+// A quote at another level is an escaped character inside the string. A quote at
+// a lower level ends the enclosing text. The source cut the string when the
+// search finds such a quote and a line break before the delimiter.
 func findClosingQuote(s string, start, level int) int {
 	run := 0
+	lineBreak, enclosingEnd := false, false
 	for j := start; j < len(s); j++ {
 		c := s[j]
-		if level > 0 && (c == '\n' || c == '\r') {
-			return -1
-		}
 		if c == '\\' {
 			run++
 			continue
 		}
-		if c == '"' {
-			if trailingZeroBits(run+1) == level {
+		switch c {
+		case '"':
+			quote := trailingZeroBits(run + 1)
+			if quote == level {
 				return j
 			}
+			enclosingEnd = enclosingEnd || quote < level
+		case '\n', '\r':
+			lineBreak = true
+		}
+		if lineBreak && enclosingEnd {
+			return -1
 		}
 		run = 0
 	}
@@ -153,7 +160,10 @@ func findClosingQuote(s string, start, level int) int {
 // scanJSONFields reads a closing quote again as an opening quote when the field
 // is not a secret. An unbalanced quote then hides no later field.
 func scanJSONFields(s string, mark func(start, end int)) bool {
-	matched, cutArray := false, false
+	matched := false
+	// Each search for the end of a cut array reads the rest of the text. This
+	// limit keeps the scan time linear.
+	searchLimit := 8*len(s) + 1<<16
 	for i := 0; i < len(s); {
 		if s[i] != '"' {
 			i++
@@ -197,7 +207,7 @@ func scanJSONFields(s string, mark func(start, end int)) bool {
 			i = closeQ
 			continue
 		}
-		end, ok := parseJSONValue(s, j, level, key, &cutArray)
+		end, ok := parseJSONValue(s, j, level, key, &searchLimit)
 		if !ok {
 			i = closeQ
 			continue
@@ -223,52 +233,53 @@ func lineEnd(s string, pos int) int {
 	return len(s)
 }
 
-// cutArrayEnd gives the end of an array when the text contains a cut array. The
-// array continues on the next line only when that line starts as an element or
-// an array end. The scan reads only the text that it redacts.
+// cutArrayEnd gives the end of the text that belongs to an array without an
+// end. The array continues on the next line only when the text before the line
+// break is open or when that line starts with an array or object delimiter.
 func cutArrayEnd(s string, start, level int) int {
-	depth, run := 0, 0
+	run := 0
+	last := byte('[')
 	stop := lineEnd(s, start)
 	for j := start; j < len(s); j++ {
 		c := s[j]
-		switch c {
-		case '\\':
+		switch {
+		case c == '\\':
 			run++
 			continue
-		case '"':
-			if trailingZeroBits(run+1) == level {
-				closeQ := findClosingQuote(s[:stop], j+1, level)
-				if closeQ < 0 {
-					return stop
-				}
-				j = closeQ
+		case c == '"' && trailingZeroBits(run+1) == level:
+			closeQ := findClosingQuote(s[:stop], j+1, level)
+			if closeQ < 0 {
+				return stop
 			}
-		case '[':
-			depth++
-		case ']':
-			depth--
-			if depth == 0 {
-				return j + 1
-			}
-		case '\n', '\r':
+			j = closeQ
+		case c == '\n' || c == '\r':
 			next := j
 			for next < len(s) && isSpaceByte(s[next]) {
 				next++
 			}
-			if next >= len(s) || strings.IndexByte("\"\\[],", s[next]) < 0 {
+			if next == len(s) {
+				return j
+			}
+			open := strings.IndexByte("[{,:", last) >= 0 && strings.IndexByte("\"\\[{", s[next]) >= 0
+			if !open && strings.IndexByte("]},", s[next]) < 0 {
 				return j
 			}
 			stop = lineEnd(s, next)
 			j = next - 1
+			run = 0
+			continue
 		}
 		run = 0
+		if !isSpaceByte(c) {
+			last = c
+		}
 	}
 	return len(s)
 }
 
-// parseJSONValue gives the end of a secret value. cutArray stays true after the
-// first array without an end, so the scan time stays linear.
-func parseJSONValue(s string, pos, level int, key string, cutArray *bool) (int, bool) {
+// parseJSONValue gives the end of a secret value. searchLimit is the number of
+// bytes that the searches for the end of a cut array can still read.
+func parseJSONValue(s string, pos, level int, key string, searchLimit *int) (int, bool) {
 	bsl := 0
 	for pos+bsl < len(s) && s[pos+bsl] == '\\' {
 		bsl++
@@ -282,12 +293,15 @@ func parseJSONValue(s string, pos, level int, key string, cutArray *bool) (int, 
 		return closeQ + 1, true
 	}
 	if s[pos] == '[' {
-		if !*cutArray {
-			if end := findArrayEnd(s, pos, level); end > 0 {
-				return end, true
-			}
-			*cutArray = true
+		if *searchLimit <= 0 {
+			// Too many cut arrays. Redact the rest, because a later array can
+			// contain a secret.
+			return len(s), true
 		}
+		if end := findArrayEnd(s, pos, level); end > 0 {
+			return end, true
+		}
+		*searchLimit -= len(s) - pos
 		return cutArrayEnd(s, pos, level), true
 	}
 	if valueWordAt(s, pos, "true") || valueWordAt(s, pos, "false") || valueWordAt(s, pos, "null") {

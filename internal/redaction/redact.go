@@ -111,11 +111,12 @@ func New(rules []Rule) (*Engine, error) {
 		{2, `(?i)(?:password|passwd|pwd|secret|token|api[_-]?key|authorization|bearer)\s*[=:]\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\S+)`},
 		{1, `(?i)b(?:earer|asic)\s+[a-z0-9\-._~+/]+=*`},
 		// An authorization header carries a scheme word and its credential. A
-		// scheme with a comma list redacts to the end of the line, and so does a
-		// cut quoted credential. A bare bearer or basic credential keeps the
+		// scheme with a parameter list redacts to the end of the line, and so
+		// does a cut quoted credential. A line that starts with a space or a tab
+		// continues the header. A bare bearer or basic credential keeps the
 		// older form.
-		{1, `(?i)(?:proxy-)?authorization\s*[:=]\s*(?:(?:digest|aws4-[a-z0-9-]+)\b|(?:oauth|hawk|mac|signature)[ \t]+[a-z0-9_-]+=)[^\r\n]*`},
-		{1, `(?i)(?:(?:proxy-)?authorization\s*[:=]\s*(?:token|bearer|basic|apikey|api-key|apitoken|negotiate|ntlm|pveapitoken|pbsapitoken|splunk|key|oauth|sharedkey|sharedkeylite|ssws|bot|googlelogin)[ \t]+|b(?:earer|asic)\s+)(?:"(?:\\[^\r\n]|[^"\\\r\n])*"|'(?:\\[^\r\n]|[^'\\\r\n])*'|["'][^\r\n]*|[^\s,;"']+)`},
+		{1, `(?i)(?:proxy-)?authorization\s*[:=]\s*(?:(?:digest|aws4-[a-z0-9-]+)\b|(?:oauth|hawk|mac|signature)(?:[ \t]+|[ \t]*\r?\n[ \t]+)[a-z0-9_-]+[ \t]*=)(?:[^\r\n]*,[ \t]*\r?\n[ \t]+)*[^\r\n]*`},
+		{1, `(?i)(?:(?:proxy-)?authorization\s*[:=]\s*(?:token|bearer|basic|apikey|api-key|apitoken|negotiate|ntlm|pveapitoken|pbsapitoken|splunk|key|oauth|sharedkey|sharedkeylite|ssws|bot|googlelogin|hawk)(?:[ \t]+|[ \t]*\r?\n[ \t]+)|b(?:earer|asic)\s+)(?:"(?:\\[^\r\n]|[^"\\\r\n]|\r?\n[ \t])*"|'(?:\\[^\r\n]|[^'\\\r\n]|\r?\n[ \t])*'|["'][^\r\n]*|[^\s,;"']+)`},
 		{3, `(?i)(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}`},
 		{4, `(?i)sk-[A-Za-z0-9]{20,}`},
 		{5, `(?i)AKIA[0-9A-Z]{16}`},
