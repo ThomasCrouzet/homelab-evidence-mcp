@@ -107,6 +107,9 @@ The server and the operator use these controls for secrets:
   headers. It also includes other secret forms.
   A cookie header value continues to the end of its line. Content on other
   lines is not part of the header and remains unchanged.
+  An authorization header redacts the scheme word and its credential. A digest
+  or an AWS4-HMAC-SHA256 header redacts to the end of its line. An unquoted
+  value ends at the first space, so the text after that space stays readable.
 - Configured authentication tokens are exact redaction rules, including values
   echoed without a label in source responses and cached evidence.
 - MCP error responses use the configured redaction rules.

@@ -40,6 +40,73 @@ func TestApply_RedactsCompleteAuthorizationCredentials(t *testing.T) {
 	}
 }
 
+// TestApply_RedactsAuthorizationSchemes covers every scheme name that an
+// authorization header can carry. The scheme word gives the credential its
+// meaning, so the scheme and the credential go together.
+func TestApply_RedactsAuthorizationSchemes(t *testing.T) {
+	e, err := New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The values are split so that the test data holds no credential form.
+	cred := "hidden" + "_value_77"
+	bare := "bare" + "_value_42"
+	for _, scheme := range []string{
+		"token", "bearer", "basic", "apikey", "api-key", "negotiate", "ntlm",
+		"pveapitoken", "pbsapitoken", "splunk", "key",
+	} {
+		for _, header := range []string{"Authorization: ", "Proxy-Authorization= ", "authorization: "} {
+			t.Run(header+scheme, func(t *testing.T) {
+				out, regions := e.Apply(header + scheme + " " + cred + " tail=kept")
+				if regions != 1 {
+					t.Fatalf("regions=%d out=%q", regions, out)
+				}
+				for _, value := range []string{cred, scheme} {
+					if strings.Contains(out, value) {
+						t.Fatalf("%q survives: %q", value, out)
+					}
+				}
+				if !strings.Contains(out, "tail=kept") {
+					t.Fatalf("text after the credential is lost: %q", out)
+				}
+			})
+		}
+	}
+	// A digest or an aws4 signature carries a comma list. The list goes with
+	// the credential.
+	nonce := "nonce" + "_value_01"
+	sig := "sig" + "_value_01"
+	for _, tc := range []struct{ name, header string }{
+		{"digest challenge list", `Authorization: Digest username="u", realm="r", nonce="` + nonce + `"`},
+		{"aws4 signature list", `Authorization: AWS4-HMAC-SHA256 Credential=host, Signed Headers=host, Signature=` + sig},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, regions := e.Apply(tc.header + " after=kept\nnext=kept")
+			if regions != 1 {
+				t.Fatalf("regions=%d out=%q", regions, out)
+			}
+			for _, value := range []string{nonce, sig, `realm="r"`, "SignedHeaders", "after=kept"} {
+				if strings.Contains(out, value) {
+					t.Fatalf("%q survives: %q", value, out)
+				}
+			}
+			// The comma list ends at the line end, so the next line stays.
+			if !strings.Contains(out, "\nnext=kept") {
+				t.Fatalf("the next line is lost: %q", out)
+			}
+		})
+	}
+	// A scheme word without the header keeps the older bare form.
+	if out, _ := e.Apply("upstream sent Bearer " + bare + " here"); strings.Contains(out, bare) {
+		t.Fatalf("bare bearer credential survives: %q", out)
+	}
+	// The value of a password pair ends at the first space, so the text after
+	// it stays readable.
+	if out, _ := e.Apply("token=abc status=500 path=/x"); !strings.Contains(out, "status=500 path=/x") {
+		t.Fatalf("the rest of the log line is lost: %q", out)
+	}
+}
+
 func TestApply_RedactsCompleteCookieHeaders(t *testing.T) {
 	e, err := New(nil)
 	if err != nil {
