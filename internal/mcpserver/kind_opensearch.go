@@ -73,6 +73,7 @@ func opensearchKind() registry.Kind {
 				if healthErr != nil {
 					result.Partial = true
 				} else {
+					result.Partial = result.Partial || health.Partial
 					items = append(items, health.Items...)
 				}
 			}
