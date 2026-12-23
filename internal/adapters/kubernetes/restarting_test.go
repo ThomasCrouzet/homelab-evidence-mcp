@@ -65,3 +65,30 @@ func TestSnapshotRestartingNeedsACurrentRestart(t *testing.T) {
 		})
 	}
 }
+
+// TestSnapshotFinishedPodIsNotRestarting detects a restarting flag on a pod
+// that reached its last phase. Kubernetes does not start its containers again,
+// even when a container finished a minute ago.
+func TestSnapshotFinishedPodIsNotRestarting(t *testing.T) {
+	for _, phase := range []string{"Succeeded", "Failed"} {
+		t.Run(phase, func(t *testing.T) {
+			body := pod("media", "media-job-1", phase,
+				`"conditions":[{"type":"Ready","status":"False"}],`+
+					`"containerStatuses":[{"name":"job","ready":false,"restartCount":2,`+
+					`"state":{"terminated":{"exitCode":1,"reason":"Error","finishedAt":"2026-12-22T11:59:00Z"}}}]`)
+			f := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(podList("", body)))
+			})
+			res, err := f.client.Snapshot(context.Background(), "svc", Binding{Namespaces: []string{"media"}}, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(res.Items) != 1 || res.Items[0].Attributes["restart_count"] != 2 {
+				t.Fatalf("items = %+v, want one pod with two restarts", res.Items)
+			}
+			if got := res.Items[0].Attributes["restarting"]; got != false {
+				t.Fatalf("restarting = %v, want false for a finished pod", got)
+			}
+		})
+	}
+}

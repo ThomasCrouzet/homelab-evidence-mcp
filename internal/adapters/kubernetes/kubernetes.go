@@ -463,7 +463,8 @@ func (c *Client) podItem(raw json.RawMessage, serviceID, namespace string, colle
 	for _, status := range pod.Status.ContainerStatuses {
 		restarts += status.RestartCount
 	}
-	restarting := restarts > 0 && restartingNow(pod.Status.ContainerStatuses, ready, collected)
+	finished := pod.Status.Phase == "Succeeded" || pod.Status.Phase == "Failed"
+	restarting := !finished && restartingNow(pod.Status.ContainerStatuses, ready, collected)
 	failure := failureOf(pod.Status.InitContainerStatuses, pod.Status.ContainerStatuses)
 	terminating := pod.Metadata.DeletionTimestamp != nil && *pod.Metadata.DeletionTimestamp != ""
 	containerCount := len(pod.Status.ContainerStatuses)

@@ -740,7 +740,8 @@ Kubernetes v1.36.8. It has this behavior:
   `httpx.WithoutStore`.
 - `attributes.restarting` is true only for a pod that restarted and is not at
   rest: the pod is not ready, and either a container waits to start again or a
-  container finished within the last ten minutes. The lifetime count stays in
+  container finished within the last ten minutes. A `succeeded` or `failed` pod
+  is never restarting. The lifetime count stays in
   `attributes.restart_count`, so a restart of last month keeps the count and
   does not read as a restart in progress.
 - The attributes `exit_code`, `termination_reason`, `restart_reason`, and
