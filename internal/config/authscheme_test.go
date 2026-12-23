@@ -564,3 +564,42 @@ func TestAuthScheme_SchemaRuntimeParity(t *testing.T) {
 		})
 	}
 }
+
+// TestSourceAuth_LegacyTokenRegistersEscapedForms detects a legacy token whose
+// encoded copy survives redaction.
+func TestSourceAuth_LegacyTokenRegistersEscapedForms(t *testing.T) {
+	token := "a/b+c" + "=def"
+	t.Setenv("AUTH_TEST_TOKEN", token)
+	_, secrets, err := SourceAuth(Source{Kind: "gatus", TokenEnv: "AUTH_TEST_TOKEN"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, form := range []string{token, url.QueryEscape(token), url.PathEscape(token)} {
+		if !slices.Contains(secrets, form) {
+			t.Fatalf("the form %q is not registered: %v", form, secrets)
+		}
+	}
+	rules := make([]redaction.Rule, 0, len(secrets))
+	for _, form := range secrets {
+		rules = append(rules, redaction.Rule{Exact: form})
+	}
+	eng, err := redaction.New(rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := "GET /api/v1/" + url.QueryEscape(token) + "/x 200"
+	if out, _ := eng.Apply(line); strings.Contains(out, url.QueryEscape(token)) {
+		t.Fatalf("the encoded form survives redaction: %q", out)
+	}
+	// A short token must not make an empty form.
+	t.Setenv("AUTH_TEST_TOKEN", "abc")
+	_, secrets, err = SourceAuth(Source{Kind: "gatus", TokenEnv: "AUTH_TEST_TOKEN"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, form := range secrets {
+		if form == "" {
+			t.Fatalf("a short token made an empty form: %v", secrets)
+		}
+	}
+}

@@ -223,7 +223,7 @@ func SourceAuth(src Source) (map[string]string, []string, error) {
 		if token == "" {
 			return headers, nil, nil
 		}
-		return headers, legacyTokenForms(token), nil
+		return headers, withEscapedForms(legacyTokenForms(token)), nil
 	}
 	name, value, secrets, err := src.Auth.material()
 	if err != nil {
@@ -280,9 +280,11 @@ func withEscapedForms(values []string) []string {
 			forms = append(forms, string(escaped[1:len(escaped)-1]))
 		}
 		for _, form := range forms {
-			if !slices.Contains(out, form) {
-				out = append(out, form)
+			// An empty rule would match unrelated evidence text.
+			if form == "" || slices.Contains(out, form) {
+				continue
 			}
+			out = append(out, form)
 		}
 	}
 	return out
