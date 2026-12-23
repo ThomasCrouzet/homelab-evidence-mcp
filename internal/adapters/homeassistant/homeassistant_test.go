@@ -1207,6 +1207,26 @@ func TestWindowFailureNextToOneGoodItemIsPartial(t *testing.T) {
 		}
 	})
 
+	t.Run("logbook byte limit counts the unread entity", func(t *testing.T) {
+		srv := newBodyLimitedServer(t, 512, func(w http.ResponseWriter, r *http.Request) {
+			entity := r.URL.Query().Get("entity")
+			domain := "sensor"
+			if entity == "sensor.big" {
+				domain = strings.Repeat("x", 2048)
+			}
+			_, _ = w.Write([]byte(`[{"when":"` + anchor.Format(time.RFC3339Nano) + `","domain":"` + domain + `","entity_id":"` + entity + `"}]`))
+		})
+		result, err := srv.client.Window(context.Background(), "boiler", Binding{
+			Entities: []string{"sensor.big", "sensor.small"}, Logbook: true,
+		}, start, testNow, 100)
+		if err != nil || len(result.Items) != 1 || !result.Partial {
+			t.Fatalf("items=%d partial=%t err=%v", len(result.Items), result.Partial, err)
+		}
+		if !result.UnknownCoverage || result.Omitted != 1 {
+			t.Fatalf("unknown coverage=%t omitted=%d", result.UnknownCoverage, result.Omitted)
+		}
+	})
+
 	t.Run("split keeps the error of the first half", func(t *testing.T) {
 		srv := newBodyLimitedServer(t, 512, func(w http.ResponseWriter, r *http.Request) {
 			chunk := strings.Split(r.URL.Query().Get("filter_entity_id"), ",")

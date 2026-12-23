@@ -6,6 +6,17 @@ This file records project changes. Its format uses
 
 ## [Unreleased]
 
+### Changed
+
+- Correct the README, the security policy, and the guides against the code of
+  version 0.4.0.
+
+### Fixed
+
+- Count a Home Assistant entity in `omitted` when its logbook response is above
+  the byte limit. The read was already partial, but the count did not show the
+  entity.
+
 ## [0.4.0] - 2026-12-23
 
 This release adds sixteen read-only source kinds, host and dependency-group
