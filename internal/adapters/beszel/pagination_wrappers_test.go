@@ -216,3 +216,27 @@ func TestPaginationWrappersUnpaginatedEnvelopes(t *testing.T) {
 		})
 	}
 }
+
+func TestPaginationWrappersRejectsChangedTotalItems(t *testing.T) {
+	cli := paginationWrapperClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/systems" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.URL.Query().Get("page") == "2" {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"systems": []map[string]any{{"id": "two", "name": "two"}},
+				"page":    2, "perPage": 1, "totalItems": 3, "totalPages": 2,
+			})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"systems": []map[string]any{{"id": "one", "name": "one"}},
+			"page":    1, "perPage": 1, "totalItems": 2, "totalPages": 2,
+		})
+	})
+	_, err := cli.Status(context.Background(), "svc", "two")
+	if err == nil || !strings.Contains(err.Error(), "pagination changed") {
+		t.Fatalf("err=%v, want a pagination change error", err)
+	}
+}
