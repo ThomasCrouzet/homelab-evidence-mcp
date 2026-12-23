@@ -959,6 +959,8 @@ func TestApplyRedactsMoreAuthorizationSchemes(t *testing.T) {
 		"Digest\n username=\"MARKER\", realm=\"x\"", "Digest\r\n\tusername=\"MARKER\",\r\n\tresponse=\"MARKER\"",
 		"AWS4-HMAC-SHA256\n Credential=MARKER, Signature=MARKER", "Digest username\n = \"MARKER\", realm=\"x\"",
 		"Digest username=\n \"MARKER\"", "Hawk id\n = \"MARKER\", ts=\"1\"", "Hawk\n id\r\n =\n \"MARKER\"\n , mac=\"MARKER\"",
+		"Digest username=\"\n MARKER\", realm=\"x\"", "Digest realm=\"x\", response=\"MARKER\r\n\tMARKER\",\r\n nc=1",
+		"Hawk id=\"\r\n MARKER\", mac=\"MARKER\n MARKER\"", "OAuth oauth_token=\"MARKER\\\"\n MARKER\"",
 		"Hawk account:MARKER", `Hawk id = "MARKER", ts = "1"`, `MAC id ="MARKER", mac="MARKER"`,
 		`OAuth oauth_token = "MARKER", oauth_nonce="MARKER"`, `Signature keyId = "MARKER",signature="MARKER"`,
 		`OAuth oauth_consumer_key="MARKER", oauth_nonce="MARKER"`,
