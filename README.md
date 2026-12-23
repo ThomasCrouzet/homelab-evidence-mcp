@@ -248,7 +248,7 @@ incident timeline, and lists common configuration errors.
 Install the latest published release with Go:
 
 ```bash
-go install github.com/ThomasCrouzet/homelab-evidence-mcp/cmd/homelab-evidence-mcp@v0.3.0
+go install github.com/ThomasCrouzet/homelab-evidence-mcp/cmd/homelab-evidence-mcp@v0.4.0
 ```
 
 `@latest` resolves to the newest published tag. It does not install `main`.
@@ -552,7 +552,7 @@ See [Contributing](CONTRIBUTING.md) for the development and test rules.
 <!-- readme:section status -->
 ## Status
 
-**v0.3.0, active development.** Released on 2026-11-30.
+**v0.4.0, active development.** Released on 2026-12-23.
 The implemented scope includes the source adapters above and seven stdio MCP tools.
 API compatibility claims cover local fixture structures, not every deployed
 upstream version.

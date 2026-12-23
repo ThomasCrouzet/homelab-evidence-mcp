@@ -2,9 +2,9 @@
 
 Project version: 0.4.0
 
-Metadata release: v0.3.0
+Metadata release: v0.4.0
 
-Release run: 46358967375
+Release run: 51321349531
 
 The release workflow builds five targets and runs the native smoke suite on
 each advertised target. The matrix separates build verification from fixture
@@ -25,11 +25,11 @@ maintainer confirms the run with the [release checklist](release-checklist.md).
 
 | Target | Runner | Build verified | Fixture verified | Live verified |
 | --- | --- | --- | --- | --- |
-| `linux_amd64` | `ubuntu-latest` | v0.3.0 | v0.3.0 | none |
-| `linux_arm64` | `ubuntu-24.04-arm` | v0.3.0 | v0.3.0 | none |
-| `darwin_amd64` | `macos-15-intel` | v0.3.0 | v0.3.0 | none |
-| `darwin_arm64` | `macos-15` | v0.3.0 | v0.3.0 | none |
-| `windows_amd64` | `windows-latest` | v0.3.0 | v0.3.0 | none |
+| `linux_amd64` | `ubuntu-latest` | v0.4.0 | v0.4.0 | none |
+| `linux_arm64` | `ubuntu-24.04-arm` | v0.4.0 | v0.4.0 | none |
+| `darwin_amd64` | `macos-15-intel` | v0.4.0 | v0.4.0 | none |
+| `darwin_arm64` | `macos-15` | v0.4.0 | v0.4.0 | none |
+| `windows_amd64` | `windows-latest` | v0.4.0 | v0.4.0 | none |
 
 These definitions apply:
 
@@ -40,7 +40,7 @@ These definitions apply:
 - **Live verification** means a read ran against a real service and a sanitized
   record exists. No target and no adapter holds that level today.
 
-Release run 46358967375 proves the build and fixture cells. Its `native smoke`
+Release run 51321349531 proves the build and fixture cells. Its `native smoke`
 jobs passed for the three unsigned targets, and its `native smoke (signed ...)`
 jobs passed for the two signed macOS targets. The `verify and build` job of the
 same run passed the executable E2E suite on `linux_amd64`.

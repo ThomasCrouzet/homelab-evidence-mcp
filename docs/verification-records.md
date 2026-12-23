@@ -36,10 +36,10 @@ these lines:
 ```text
 ## VR-0001
 
-Release: v0.3.0
+Release: v0.4.0
 Source: gatus
 Upstream version: 5.38.0
-Date: 2026-11-30
+Date: 2026-12-23
 Method: GET /api/v1/endpoints/statuses
 Endpoints: /api/v1/endpoints/statuses
 Credential scope: read-only status token, no configuration access
