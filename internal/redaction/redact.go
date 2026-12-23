@@ -95,12 +95,12 @@ func New(rules []Rule) (*Engine, error) {
 	}
 	// Built-in patterns remain active. They do not replace a DLP system.
 	builtins := []string{
-		`(?i)(?:\\+"(?:[A-Za-z0-9_-]*(?:password|passwd|pwd|secret|api[_-]?key|authorization|cookie|set-cookie|passphrase|private[_-]?key)[A-Za-z0-9_-]*|[A-Za-z0-9_-]*token)\\+"\s*:\s*\\+".*?\\+"[,}]|"(?:[A-Za-z0-9_-]*(?:password|passwd|pwd|secret|api[_-]?key|authorization|cookie|set-cookie|passphrase|private[_-]?key)[A-Za-z0-9_-]*|[A-Za-z0-9_-]*token)"\s*:\s*"(?:\\.|[^"\\])*")`,
+		`(?i)(?:\\+"(?:[A-Za-z0-9_-]*(?:password|passwd|pwd|secret|api[_-]?key|authorization|cookie|set-cookie|passphrase|private[_-]?key|signature)[A-Za-z0-9_-]*|[A-Za-z0-9_-]*token)\\+"\s*:\s*\\+".*?\\+"[,}]|"(?:[A-Za-z0-9_-]*(?:password|passwd|pwd|secret|api[_-]?key|authorization|cookie|set-cookie|passphrase|private[_-]?key|signature)[A-Za-z0-9_-]*|[A-Za-z0-9_-]*token)"\s*:\s*"(?:\\.|[^"\\])*")`,
 		// An authorization header carries a scheme word and its credential. A
 		// scheme with a comma list keeps the list on the same line. A bare
 		// bearer or basic credential keeps the older form.
 		`(?i)(?:(?:proxy-)?authorization\s*[:=]\s*(?:digest|aws4-hmac-sha256)\b[^\r\n]*|(?:proxy-)?authorization\s*[:=]\s*(?:token|bearer|basic|apikey|api-key|negotiate|ntlm|pveapitoken|pbsapitoken|splunk|key)\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;"']+)|(?:bearer|basic)\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;"']+))`,
-		`(?i)(?:[A-Za-z0-9_-]*(?:password|passwd|pwd|secret|api[_-]?key|authorization|bearer|passphrase|private[_-]?key)[A-Za-z0-9_-]*|[A-Za-z0-9_-]*token)\s*[=:]\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\S+)`,
+		`(?i)(?:[A-Za-z0-9_-]*(?:password|passwd|pwd|secret|api[_-]?key|authorization|bearer|passphrase|private[_-]?key)[A-Za-z0-9_-]*\s*[=:]\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\S+)|[A-Za-z0-9_-]*token\s*[=:]\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\S+)|[A-Za-z0-9_-]*signature\s*=\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;&]+)|[?&]sig=\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;&]+))`,
 		`(?i)(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}`,
 		`(?i)sk-[A-Za-z0-9]{20,}`,
 		`(?i)AKIA[0-9A-Z]{16}`,

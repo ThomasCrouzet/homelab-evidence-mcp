@@ -333,6 +333,93 @@ func TestApply_RedactsEscapedJSON(t *testing.T) {
 	}
 }
 
+// TestApply_RedactsSignaturesAndPassphrases covers a signed URL and a
+// passphrase. A word that names a signature in prose stays readable.
+func TestApply_RedactsSignaturesAndPassphrases(t *testing.T) {
+	e, err := New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The values are split so that the test data holds no credential form.
+	sig := "sig" + "_value_01"
+	token := "token" + "_value_02"
+	google := "sig" + "_value_03"
+	query := "sig" + "_value_04"
+	phrase := "pass" + "_value_05"
+	tests := []struct {
+		name     string
+		in       string
+		removed  []string
+		preserve []string
+	}{
+		{
+			name:     "amazon signature in a URL",
+			in:       "GET /b/o?X-Amz-Signature=" + sig + "&X-Amz-Credential=abc",
+			removed:  []string{sig},
+			preserve: []string{"GET /b/o?", "X-Amz-Credential=abc"},
+		},
+		{
+			name:     "amazon security token",
+			in:       "X-Amz-Security-Token=" + token + " after=kept",
+			removed:  []string{token},
+			preserve: []string{"after=kept"},
+		},
+		{
+			name:     "google signature",
+			in:       "upload ?X-Goog-Signature=" + google + "&x=1",
+			removed:  []string{google},
+			preserve: []string{"upload ?", "x=1"},
+		},
+		{
+			name:     "short signature parameter",
+			in:       "GET /p?a=1&sig=" + query + "&b=2",
+			removed:  []string{query},
+			preserve: []string{"a=1", "b=2"},
+		},
+		{
+			name:     "passphrase pair",
+			in:       "passphrase=" + phrase + " after=kept",
+			removed:  []string{phrase},
+			preserve: []string{"after=kept"},
+		},
+		{
+			name:     "passphrase field",
+			in:       "bridge passphrase: " + phrase + " after=kept",
+			removed:  []string{phrase},
+			preserve: []string{"after=kept"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			out, regions := e.Apply(tc.in)
+			if regions == 0 {
+				t.Fatalf("no redaction: %q", out)
+			}
+			for _, value := range tc.removed {
+				if strings.Contains(out, value) {
+					t.Fatalf("%q survives: %q", value, out)
+				}
+			}
+			for _, value := range tc.preserve {
+				if !strings.Contains(out, value) {
+					t.Fatalf("%q is lost: %q", value, out)
+				}
+			}
+		})
+	}
+	// A word that names a signature or a passphrase in prose stays readable.
+	for _, prose := range []string{
+		"the signature: invalid",
+		"signature verification failed",
+		"the passphrase is not set",
+	} {
+		out, regions := e.Apply(prose)
+		if regions != 0 || out != prose {
+			t.Fatalf("prose changed: in=%q out=%q regions=%d", prose, out, regions)
+		}
+	}
+}
+
 func TestApply_Exact(t *testing.T) {
 	e, err := New([]Rule{{Exact: "SUPERSECRET"}})
 	if err != nil {
