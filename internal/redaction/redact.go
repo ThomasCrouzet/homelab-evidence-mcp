@@ -104,6 +104,10 @@ func New(rules []Rule) (*Engine, error) {
 		offset  int
 		pattern string
 	}{
+		// These two field rules are a floor for the scanners with the same
+		// numbers: text with unbalanced quotes or chained keys stays redacted.
+		{0, `(?i)"(?:password|passwd|pwd|secret|token|api[_-]?key|authorization|cookie|set-cookie)"\s*:\s*"(?:\\.|[^"\\])*"`},
+		{2, `(?i)(?:password|passwd|pwd|secret|token|api[_-]?key|authorization|bearer)\s*[=:]\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\S+)`},
 		// An authorization header carries a scheme word and its credential. A
 		// scheme with a comma list keeps the list on the same line. A bare
 		// bearer or basic credential keeps the older form.

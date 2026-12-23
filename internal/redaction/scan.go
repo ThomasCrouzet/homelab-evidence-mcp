@@ -130,6 +130,8 @@ func findClosingQuote(s string, start, level int) int {
 	return -1
 }
 
+// scanJSONFields reads a closing quote again as an opening quote when the field
+// is not a secret. An unbalanced quote then hides no later field.
 func scanJSONFields(s string, mark func(start, end int)) bool {
 	matched := false
 	for i := 0; i < len(s); {
@@ -156,7 +158,7 @@ func scanJSONFields(s string, mark func(start, end int)) bool {
 			continue
 		}
 		if !secretKeyWord(key) {
-			i = closeQ + 1
+			i = closeQ
 			continue
 		}
 		j := closeQ + 1
@@ -164,7 +166,7 @@ func scanJSONFields(s string, mark func(start, end int)) bool {
 			j++
 		}
 		if j >= len(s) || s[j] != ':' {
-			i = closeQ + 1
+			i = closeQ
 			continue
 		}
 		j++
@@ -172,12 +174,12 @@ func scanJSONFields(s string, mark func(start, end int)) bool {
 			j++
 		}
 		if j >= len(s) {
-			i = closeQ + 1
+			i = closeQ
 			continue
 		}
 		end, ok := parseJSONValue(s, j, level, key)
 		if !ok {
-			i = closeQ + 1
+			i = closeQ
 			continue
 		}
 		start := i - bsl

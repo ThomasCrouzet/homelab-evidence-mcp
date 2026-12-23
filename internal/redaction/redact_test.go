@@ -878,3 +878,24 @@ func FuzzApply(f *testing.F) {
 		}
 	})
 }
+
+// TestApplyKeepsTheReleasedFieldRules detects a value that v0.3.0 redacts and
+// that a field scanner misses after an unbalanced quote or a chained key.
+func TestApplyKeepsTheReleasedFieldRules(t *testing.T) {
+	e, err := New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{
+		`12"level"token":"MARKER_VALUE"`,
+		`\"password":"MARKER_VALUE"`,
+		`12"level"db_password":"MARKER_VALUE"`,
+		`token2=token: MARKER_VALUE`,
+		`tokens=token="first MARKER_VALUE"`,
+	} {
+		out, count := e.Apply(text)
+		if strings.Contains(out, "MARKER_VALUE") || count == 0 {
+			t.Errorf("Apply(%q) = %q, %d, want no marker", text, out, count)
+		}
+	}
+}
