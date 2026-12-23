@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/evidence"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/httpx"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/redaction"
 )
@@ -240,6 +241,37 @@ func TestUnifiMissingSiteAndDeviceAreExplicit(t *testing.T) {
 	}
 	if !deviceResult.MissingExpected || len(deviceResult.Items) != 1 || deviceResult.Items[0].Attributes["found"] != false {
 		t.Fatalf("missing device result %+v", deviceResult)
+	}
+}
+
+// A bound that cuts the selection keeps an offline device and drops an online one.
+func TestUnifiBoundKeepsAnOfflineDevice(t *testing.T) {
+	page := `{"offset":0,"limit":2,"count":2,"totalCount":2,"data":[
+		{"id":"` + testDev1 + `","name":"ap1","model":"U7","macAddress":"00:11:22:33:44:01","ipAddress":"192.0.2.10",
+		 "state":"ONLINE","firmwareVersion":"7.0.1","firmwareUpdatable":false,"supported":true,"features":[],"interfaces":[]},
+		{"id":"` + testDev2 + `","name":"ap2","model":"U7","macAddress":"00:11:22:33:44:02","ipAddress":"192.0.2.11",
+		 "state":"OFFLINE","firmwareVersion":"7.0.1","firmwareUpdatable":false,"supported":true,"features":[],"interfaces":[]}]}`
+	client, _, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == DevicesPath(testSiteID) {
+			_, _ = w.Write([]byte(page))
+			return
+		}
+		if !writeFixtureRoutes(w, r, t) {
+			http.NotFound(w, r)
+		}
+	})
+	result, err := client.Snapshot(context.Background(), "edge", Binding{
+		Site: "example.internal", Devices: []string{"ap1", "ap2"},
+	}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 1 || !result.Truncated {
+		t.Fatalf("items=%d truncated=%t omitted=%d", len(result.Items), result.Truncated, result.Omitted)
+	}
+	item := result.Items[0]
+	if item.Attributes["state"] != "offline" || item.Severity != evidence.SeverityError {
+		t.Fatalf("the bound cut the offline device: %+v", item)
 	}
 }
 
@@ -592,5 +624,65 @@ func TestUnifiOneMatchOnAnIncompleteDeviceList(t *testing.T) {
 	}
 	if len(result.Items) != 1 || result.Items[0].Attributes["state"] != "offline" || !result.Partial || result.MissingExpected {
 		t.Fatalf("result %+v", result)
+	}
+}
+
+// TestUnifiRequiredFieldsAndZonelessTimes covers the required page and device
+// members and the time parser default branches.
+func TestUnifiRequiredFieldsAndZonelessTimes(t *testing.T) {
+	validPage := `{"count":0,"data":[],"limit":200,"offset":0,"totalCount":0}`
+	if rows, meta, err := decodePage([]byte(validPage)); err != nil || len(rows) != 0 || !meta.consistent {
+		t.Fatalf("valid page rows=%d meta=%+v err=%v", len(rows), meta, err)
+	}
+	for _, body := range []string{
+		`{}`,
+		`{"count":0,"data":[],"limit":200,"offset":0}`,
+		`{"count":0,"data":[],"limit":200,"totalCount":0}`,
+		`{"data":[],"limit":200,"offset":0,"totalCount":0}`,
+		`{"count":0,"data":[],"offset":0,"totalCount":0}`,
+		`{"count":0,"limit":200,"offset":0,"totalCount":0}`,
+		`{"count":null,"data":[],"limit":200,"offset":0,"totalCount":0}`,
+		`{"count":0,"data":null,"limit":200,"offset":0,"totalCount":0}`,
+		`{"count":0,"data":{},"limit":200,"offset":0,"totalCount":0}`,
+		`{"count":0,"data":[],"limit":-1,"offset":0,"totalCount":0}`,
+	} {
+		if _, _, err := decodePage([]byte(body)); err == nil {
+			t.Fatalf("page %s gives no error", body)
+		}
+	}
+	base := map[string]any{
+		"id": "d1", "name": "ap", "model": "U6-LR", "macAddress": "02:00:00:00:00:03",
+		"ipAddress": "192.0.2.40", "state": "ONLINE", "firmwareUpdatable": false,
+		"supported": true, "features": []string{"accessPoint"}, "interfaces": []string{"radios"},
+	}
+	for _, field := range []string{"id", "name", "model", "macAddress", "ipAddress", "state", "firmwareUpdatable", "supported", "features", "interfaces"} {
+		body := make(map[string]any, len(base))
+		for key, value := range base {
+			body[key] = value
+		}
+		delete(body, field)
+		raw, _ := json.Marshal(body)
+		now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+		if _, ok := parseDevice(raw, now, now); ok {
+			t.Fatalf("a device without %s parsed", field)
+		}
+	}
+	if _, ok := parseStats([]byte(`{}`)); ok {
+		t.Fatal("statistics without interfaces parsed")
+	}
+	if _, ok := parseStats([]byte(`{"interfaces":null}`)); ok {
+		t.Fatal("statistics with null interfaces parsed")
+	}
+	if _, ok := parseStats([]byte(`{"interfaces":"x"}`)); ok {
+		t.Fatal("statistics with a text interfaces parsed")
+	}
+	if _, ok := parseTime("2026-12-22T12:00:00"); ok {
+		t.Fatal("a zoneless time parsed as a date")
+	}
+	if _, ok := parseTime("1970-01-01T00:00:00Z"); ok {
+		t.Fatal("the Unix epoch parsed as a read time")
+	}
+	if _, ok := parseTime("2026-12-22T12:00:00Z"); !ok {
+		t.Fatal("a valid time was rejected")
 	}
 }

@@ -367,11 +367,13 @@ type alertRecord struct {
 	} `json:"status"`
 }
 
-// matcher holds one silence matcher. The adapter keeps only the name and the
+// matcher holds one silence matcher. The adapter keeps only the flags and the
 // value, and it shows the value only for the alertname label.
 type matcher struct {
-	Name  string `json:"name"`
-	Value string `json:"value"`
+	Name    string `json:"name"`
+	Value   string `json:"value"`
+	IsRegex bool   `json:"isRegex"`
+	IsEqual *bool  `json:"isEqual"`
 }
 
 // silenceRecord holds the silence fields that the evidence keeps. The comment
@@ -481,10 +483,13 @@ func (c *Client) silenceItem(serviceID string, record silenceRecord, collectedAt
 		observed = collectedAt
 	}
 	endsAt, endsKnown := sourceTime(record.EndsAt)
-	name, nameRedactions, nameCut := c.silenceAlertname(record.Matchers)
+	name, kind, nameRedactions, nameCut := c.silenceAlert(record.Matchers)
 	parts := []string{fmt.Sprintf("alertmanager silence %s matchers=%d", state, len(record.Matchers))}
 	if name != "" {
 		parts = append(parts, alertnameLabel+"="+name)
+	}
+	if kind != "" {
+		parts = append(parts, "matcher_"+alertnameLabel+"_kind="+kind)
 	}
 	summary, summaryRedactions, summaryCut := redaction.ApplyAndTruncate(c.Redact, strings.Join(parts, " "), summaryMax)
 	attrs := map[string]any{
@@ -497,6 +502,9 @@ func (c *Client) silenceItem(serviceID string, record silenceRecord, collectedAt
 	}
 	if name != "" {
 		attrs[alertnameLabel] = name
+	}
+	if kind != "" {
+		attrs["matcher_"+alertnameLabel+"_kind"] = kind
 	}
 	if endsKnown {
 		attrs["ends_at"] = endsAt.Format(time.RFC3339Nano)
@@ -541,16 +549,49 @@ func droppedLabels(labels map[string]string) int {
 	return len(labels)
 }
 
-// silenceAlertname gives the alertname that a silence matches, when the
-// silence carries that matcher. Other matcher values stay out.
-func (c *Client) silenceAlertname(matchers []matcher) (string, int, bool) {
+// silenceAlert returns the alert name that a silence matches, or the kind of
+// its alert label matcher when no single equality matches one name. The isEqual
+// and isRegex flags give the four matcher types. Other matcher values stay out.
+func (c *Client) silenceAlert(matchers []matcher) (string, string, int, bool) {
+	count := 0
+	var match matcher
 	for _, matcher := range matchers {
 		if strings.TrimSpace(matcher.Name) != alertnameLabel {
 			continue
 		}
-		return redaction.ApplyAndTruncate(c.Redact, strings.TrimSpace(matcher.Value), labelValueMax)
+		count++
+		if count == 1 {
+			match = matcher
+		}
 	}
-	return "", 0, false
+	if count == 0 {
+		return "", "", 0, false
+	}
+	if count > 1 {
+		// A matcher set needs every matcher to hold, so two alertname
+		// matchers do not describe one alert.
+		return "", "multiple", 0, false
+	}
+	if kind := matcherKind(match); kind != "" {
+		return "", kind, 0, false
+	}
+	name, redactions, cut := redaction.ApplyAndTruncate(c.Redact, strings.TrimSpace(match.Value), labelValueMax)
+	return name, "", redactions, cut
+}
+
+// matcherKind states the type of an alertname matcher that does not name one
+// alert. An absent isEqual flag is an equality, as in the upstream conversion.
+func matcherKind(matcher matcher) string {
+	equal := matcher.IsEqual == nil || *matcher.IsEqual
+	switch {
+	case !equal && matcher.IsRegex:
+		return "negative_regex"
+	case !equal:
+		return "negative"
+	case matcher.IsRegex:
+		return "regex"
+	}
+	return ""
 }
 
 // silenceRefs gives the keyed ids of the silences that mute an alert. It also

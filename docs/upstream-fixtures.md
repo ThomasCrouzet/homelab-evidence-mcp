@@ -124,7 +124,7 @@ release that the live check used.
 - **ProxmoxBackup**:
   Compatibility: unverified
   Upstream version: Proxmox Backup Server 4.2.15-1
-  Evidence: documented replay of the six route and task fixture files under
+  Evidence: documented replay of the eight route and task fixture files under
   `internal/adapters/upstream/testdata/proxmox-backup/`, with synthetic coverage
   of an empty task list and a stale backup task
   Access path: `GET /status/datastore-usage`, `GET /admin/datastore`, and

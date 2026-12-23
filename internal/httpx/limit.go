@@ -165,6 +165,8 @@ func (l *sourceLimiter) retryPolicy() RetryPolicy { return l.limits.Retry }
 func (l *sourceLimiter) usage() (inFlight, admitted int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	// Count only the admissions inside the sliding minute.
+	l.pruneLocked(l.now())
 	return l.inFlight, len(l.recent)
 }
 

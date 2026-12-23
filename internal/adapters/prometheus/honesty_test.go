@@ -229,6 +229,16 @@ func TestWindowKeepsAFractionalStep(t *testing.T) {
 	}
 }
 
+// TestSnapshotUnsupportedResultTypeIsAnError covers the default branch of the
+// result decoder. An unknown result type must not look like an empty read.
+func TestSnapshotUnsupportedResultTypeIsAnError(t *testing.T) {
+	body := `{"status":"success","data":{"resultType":"histogram","result":[]}}`
+	_, err := snapshotClient(t, body, emptyRules(), emptyAlerts()).Snapshot(context.Background(), testServiceID, testRef())
+	if err == nil || !strings.Contains(err.Error(), "unsupported result type") {
+		t.Fatalf("err %v, want an unsupported result type error", err)
+	}
+}
+
 // TestErrorEnvelopeWithDataIsAnError detects an error response that counts as a
 // read. The API permits data next to an error.
 func TestErrorEnvelopeWithDataIsAnError(t *testing.T) {

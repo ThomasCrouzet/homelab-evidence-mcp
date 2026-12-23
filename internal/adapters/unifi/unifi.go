@@ -73,6 +73,14 @@ type Binding struct {
 	ClientCount bool
 }
 
+// deviceSelection is one configured device and what the list says about it.
+type deviceSelection struct {
+	selector  string
+	missing   bool
+	ambiguous bool
+	record    deviceRow
+}
+
 // Result states what one read gave and what it left out.
 type Result struct {
 	Items     []evidence.Item
@@ -530,13 +538,7 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 	}
 
 	// Match every configured device against all records before the item bound.
-	type selection struct {
-		selector  string
-		missing   bool
-		ambiguous bool
-		record    deviceRow
-	}
-	var selections []selection
+	var selections []deviceSelection
 	used := map[string]bool{}
 	for _, selector := range binding.Devices {
 		matched := -1
@@ -560,7 +562,7 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 		}
 		if matches > 1 {
 			result.Partial = true
-			selections = append(selections, selection{selector: selector, ambiguous: true})
+			selections = append(selections, deviceSelection{selector: selector, ambiguous: true})
 			continue
 		}
 		if matched >= 0 {
@@ -571,17 +573,18 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 				continue
 			}
 			used[id] = true
-			selections = append(selections, selection{selector: selector, record: records[matched]})
+			selections = append(selections, deviceSelection{selector: selector, record: records[matched]})
 			continue
 		}
 		if matches == 0 && devicesComplete && !devicesUnreadable {
-			selections = append(selections, selection{selector: selector, missing: true})
+			selections = append(selections, deviceSelection{selector: selector, missing: true})
 		}
 	}
 	if len(selections) > limit {
-		result.Omitted = len(selections) - limit
+		kept, omitted := evidence.KeepWorstRows(selections, limit, deviceSelectionSeverity)
+		selections = kept
+		result.Omitted = omitted
 		result.Truncated = true
-		selections = selections[:limit]
 	}
 
 	// Enrich each named device with statistics/latest only. A failed statistics
@@ -960,4 +963,18 @@ func (c *Client) now() time.Time {
 		return c.Now().UTC()
 	}
 	return time.Now().UTC()
+}
+
+// deviceSelectionSeverity gives the severity that the item of one selected
+// device will carry. A device that the list does not prove and a shared name
+// are unknown, because the adapter has no state for them.
+func deviceSelectionSeverity(chosen deviceSelection) evidence.Severity {
+	switch {
+	case chosen.missing, chosen.ambiguous:
+		return evidence.SeverityUnknown
+	case chosen.record.State == nil:
+		return evidence.SeverityUnknown
+	default:
+		return stateSeverity(mapState(*chosen.record.State))
+	}
 }

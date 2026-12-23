@@ -200,10 +200,12 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 		latest := beats[len(beats)-1]
 		result.Items = append(result.Items, c.beatItem(serviceID, entry.label, entry.id, latest, data.heartbeatRetrieved, false, false))
 	}
-	if len(result.Items) > limit {
-		result.Items = result.Items[:limit]
-		result.Truncated = true
+	for index := range result.Items {
+		result.Items[index].Order = index
 	}
+	var truncated bool
+	result.Items, truncated = evidence.KeepWorst(result.Items, limit)
+	result.Truncated = truncated
 	for index := range result.Items {
 		result.Items[index].Order = index
 	}
@@ -736,8 +738,10 @@ func (c *Client) emptyItem(serviceID string, entry match, state string, collecte
 		identity = "missing:" + entry.label
 	}
 	attrs := map[string]any{
-		"monitor":           cleanLabel,
-		"found":             true,
+		"monitor": cleanLabel,
+		// Only a matched monitor is found. A name that two monitors carry
+		// identifies no monitor, so the item reports an absent identity.
+		"found":             entry.found,
 		"state":             state,
 		"source_time_known": false,
 	}

@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/evidence"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/httpx"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/redaction"
 )
@@ -367,5 +369,47 @@ func TestStatus_MetricUnitsAndBounds(t *testing.T) {
 	}
 	if _, ok := legacy.Attributes["cpu_percent"]; ok {
 		t.Fatalf("legacy metric became a percentage: %+v", legacy.Attributes)
+	}
+}
+
+// The systems route gives every row, so a failing system at the end of a long
+// list is not cut. The adapter has no system bound.
+func TestStatusKeepsAFailingSystemAtTheEndOfALongList(t *testing.T) {
+	rows := make([]map[string]any, 0, 101)
+	for index := 1; index <= 100; index++ {
+		rows = append(rows, map[string]any{
+			"name":   fmt.Sprintf("system-%03d", index),
+			"status": "up",
+			"cpu":    3.0,
+		})
+	}
+	rows = append(rows, map[string]any{"name": "system-101", "status": "down"})
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("method %s", r.Method)
+		}
+		if r.URL.Path == "/api/collections/systems/records" {
+			// The cursor API is not the route under test.
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(rows)
+	}))
+	defer ts.Close()
+	hc := httpx.NewLockedClient(httpx.Options{Timeout: time.Second})
+	if err := hc.RegisterDestination("bz", ts.URL); err != nil {
+		t.Fatal(err)
+	}
+	eng, err := redaction.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cli := &Client{HTTP: hc, DestName: "bz", Redact: eng}
+	item, err := cli.Status(context.Background(), "media", "system-101")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if item.Attributes["found"] != true || item.Severity != evidence.SeverityError {
+		t.Fatalf("failing system was cut: %+v", item)
 	}
 }

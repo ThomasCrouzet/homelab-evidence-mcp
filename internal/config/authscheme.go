@@ -92,9 +92,25 @@ func parseAuthSource(name string, fs fileSource) (*AuthConfig, ValidationErrors)
 			"auth and token_env, token_file, or token_header are mutually exclusive",
 		})
 	}
-	fields, message := authFields(&fs.Auth)
+	fields, nonScalar, message := authFields(&fs.Auth)
 	if message != "" {
 		fail("", message)
+		return nil, errs
+	}
+	// A list or a mapping hides an unknown key behind the value type error.
+	for _, key := range slices.Sorted(maps.Keys(nonScalar)) {
+		switch key {
+		case "token", "password", "secret":
+			fail("", "literal secrets are not allowed. Use "+key+"_env or "+key+"_file")
+			return nil, errs
+		}
+		if _, knownKey := authBlockKeys()[key]; !knownKey {
+			fail("", "contains an unknown key")
+			return nil, errs
+		}
+	}
+	if len(nonScalar) > 0 {
+		fail("", "each value must be a string")
 		return nil, errs
 	}
 	scheme := AuthScheme(fields["scheme"])
@@ -160,22 +176,41 @@ func parseAuthSource(name string, fs fileSource) (*AuthConfig, ValidationErrors)
 // an absent key and an empty key. A null block is an error: without it, a block
 // with no content gives a source that sends no credential. The message never
 // repeats a value, because the value can be a misplaced secret.
-func authFields(node *yaml.Node) (map[string]string, string) {
+func authFields(node *yaml.Node) (map[string]string, map[string]struct{}, string) {
 	var raw map[string]yaml.Node
 	if err := node.Decode(&raw); err != nil || raw == nil {
-		return nil, "must be a mapping with unique keys"
+		return nil, nil, "must be a mapping with unique keys"
 	}
 	fields := make(map[string]string, len(raw))
+	var nonScalar map[string]struct{}
 	for key, value := range raw {
 		if value.Kind == yaml.AliasNode {
 			value = *value.Alias
 		}
 		if value.Kind != yaml.ScalarNode || value.ShortTag() != "!!str" {
-			return nil, "each value must be a string"
+			if nonScalar == nil {
+				nonScalar = make(map[string]struct{})
+			}
+			nonScalar[key] = struct{}{}
+			continue
 		}
 		fields[key] = value.Value
 	}
-	return fields, ""
+	return fields, nonScalar, ""
+}
+
+// authBlockKeys gives every key that the auth block reads. The list comes from
+// the scheme table, so a new scheme needs no second list.
+func authBlockKeys() map[string]struct{} {
+	keys := map[string]struct{}{"scheme": {}, "header": {}, "username": {}, "token_id": {}}
+	for _, scheme := range authSchemeKeys {
+		if scheme.identity != "" {
+			keys[scheme.identity] = struct{}{}
+		}
+		keys[scheme.secret+"_env"] = struct{}{}
+		keys[scheme.secret+"_file"] = struct{}{}
+	}
+	return keys
 }
 
 // checkAuthIdentity gives an empty string for a usable identity value.
@@ -223,7 +258,7 @@ func SourceAuth(src Source) (map[string]string, []string, error) {
 		if token == "" {
 			return headers, nil, nil
 		}
-		return headers, legacyTokenForms(token), nil
+		return headers, withEscapedForms(legacyTokenForms(token)), nil
 	}
 	name, value, secrets, err := src.Auth.material()
 	if err != nil {
@@ -280,9 +315,11 @@ func withEscapedForms(values []string) []string {
 			forms = append(forms, string(escaped[1:len(escaped)-1]))
 		}
 		for _, form := range forms {
-			if !slices.Contains(out, form) {
-				out = append(out, form)
+			// An empty rule would match unrelated evidence text.
+			if form == "" || slices.Contains(out, form) {
+				continue
 			}
+			out = append(out, form)
 		}
 	}
 	return out

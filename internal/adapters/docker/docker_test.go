@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -37,6 +38,36 @@ func setup(t *testing.T, body any, status int) *Client {
 	return &Client{HTTP: hc, DestName: "docker", Redact: eng, Now: func() time.Time {
 		return time.Date(2026, 7, 25, 12, 0, 0, 0, time.UTC)
 	}}
+}
+
+// The list route gives every container, so a failing container at the end of a
+// long list is not cut. The adapter has no item bound.
+func TestStatusKeepsAFailingContainerAtTheEndOfALongList(t *testing.T) {
+	body := make([]map[string]any, 0, 101)
+	for index := 1; index <= 100; index++ {
+		body = append(body, map[string]any{
+			"Id":     fmt.Sprintf("id-%03d", index),
+			"Names":  []string{fmt.Sprintf("/container-%03d", index)},
+			"State":  "running",
+			"Status": "Up 2 hours",
+			"Image":  "example/app:1",
+		})
+	}
+	body = append(body, map[string]any{
+		"Id":     "id-101",
+		"Names":  []string{"/container-101"},
+		"State":  "exited",
+		"Status": "Exited (1) 3 minutes ago",
+		"Image":  "example/app:1",
+	})
+	client := setup(t, body, http.StatusOK)
+	item, err := client.Status(context.Background(), "app", "container-101")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if item.Attributes["found"] != true || item.Severity != evidence.SeverityError {
+		t.Fatalf("failing container was cut: %+v", item)
+	}
 }
 
 func TestStatus_RetrievedAfterCollection(t *testing.T) {

@@ -169,9 +169,10 @@ another answers, the result keeps the records of the other source and
 `isError` stays false. The tool returns `isError: true` only when no source answers.
 
 `service_status` marks Loki, ntfy, Grafana, and Gotify as `skipped`.
-It collects Gatus, Docker, Healthchecks, Beszel, Alertmanager, Kubernetes,
-Proxmox VE, Proxmox Backup Server, OPNsense, AdGuard Home, Home Assistant,
-Tailscale, UniFi Network, OpenSearch, Uptime Kuma, and Scrutiny snapshots.
+It collects Gatus, Docker, Healthchecks, Beszel, Prometheus, Alertmanager,
+metrics endpoints, Kubernetes, Proxmox VE, Proxmox Backup Server, OPNsense,
+AdGuard Home, Home Assistant, Tailscale, UniFi Network, OpenSearch, Uptime Kuma,
+and Scrutiny snapshots.
 Gotify gives stored notification history in `incident_context`. Every Gotify
 source reports `retention_limited: true` and `complete: false`.
 Grafana gives annotation events in `incident_context`. An alert annotation is
@@ -251,9 +252,9 @@ go install github.com/ThomasCrouzet/homelab-evidence-mcp/cmd/homelab-evidence-mc
 ```
 
 `@latest` resolves to the newest published tag. It does not install `main`.
-This README describes the latest release. See
-[release status](docs/release-status.md) for the release contents and the
-development build path.
+This README describes the default branch. See
+[release status](docs/release-status.md) for the contents of the newest release
+and the development build path.
 
 Add the Go binary directory to `PATH`, or use the installed binary's absolute
 path. Alternatively, build from the cloned repository:

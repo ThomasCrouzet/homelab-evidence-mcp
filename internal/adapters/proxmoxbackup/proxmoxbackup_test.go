@@ -568,6 +568,34 @@ func TestTaskStatesFollowTheUpstreamText(t *testing.T) {
 			t.Errorf("%s: items %+v, want state %s", tc.fields, result.Items, tc.want)
 			continue
 		}
+		item := result.Items[0]
+		wantSeverity := evidence.SeverityInfo
+		switch tc.want {
+		case "error":
+			wantSeverity = evidence.SeverityError
+		case "warning":
+			wantSeverity = evidence.SeverityWarning
+		case "unknown":
+			wantSeverity = evidence.SeverityUnknown
+		}
+		if item.Severity != wantSeverity {
+			t.Errorf("%s: severity = %s, want %s", tc.fields, item.Severity, wantSeverity)
+		}
+		current, hasCurrent := item.Attributes["current"]
+		switch tc.want {
+		case "running":
+			if !hasCurrent || current != true {
+				t.Errorf("%s: current = %v, present = %t, want true", tc.fields, current, hasCurrent)
+			}
+		case "ok":
+			if !hasCurrent || current != false {
+				t.Errorf("%s: current = %v, present = %t, want false", tc.fields, current, hasCurrent)
+			}
+		case "unknown":
+			if hasCurrent {
+				t.Errorf("%s: an unknown task states current=%v", tc.fields, current)
+			}
+		}
 		if raw := decodeItem(t, result.Items[0]); strings.Contains(raw, "reset by peer") || strings.Contains(raw, "error message") {
 			t.Errorf("the item shows the upstream message: %s", raw)
 		}
@@ -846,5 +874,39 @@ func TestTaskEndBeforeStartKeepsTheFinalState(t *testing.T) {
 	}
 	if states["ok"] != 1 || states["unknown"] != 1 {
 		t.Fatalf("states = %v, want one final status and one unknown", states)
+	}
+}
+
+// TestTaskUnknownStateOmitsCurrent checks that an unknown task state does not
+// state current=false as a fact. A known state keeps the attribute.
+func TestTaskUnknownStateOmitsCurrent(t *testing.T) {
+	usage := fixture(t, "datastore-usage-4.2.15-1.json")
+	admin := fixture(t, "datastore-admin-4.2.15-1.json")
+	end := time.Unix(fixtureT0, 0).UTC()
+	start := end.Add(-time.Hour)
+	body := `{"data":[` +
+		pbsTask("UPID:node-a:0000C31:00000021:00000000:backup:store-a:root@pam:", start.Add(10*time.Minute).Unix(), start.Add(20*time.Minute).Unix(), "unknown") + `,` +
+		pbsTask("UPID:node-a:0000C32:00000022:00000000:backup:store-a:root@pam:", start.Add(10*time.Minute).Unix(), start.Add(20*time.Minute).Unix(), "OK") +
+		`]}`
+	srv := newTestServer(t, fixtureHandler(t, usage, admin, []byte(body)))
+	result, err := srv.client.Window(context.Background(), "backups", "store-a", "node-a", start, end, 100, 100, 720*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 2 {
+		t.Fatalf("items = %d, want 2", len(result.Items))
+	}
+	for _, item := range result.Items {
+		state, _ := item.Attributes["state"].(string)
+		value, ok := item.Attributes["current"]
+		if state == "unknown" {
+			if ok {
+				t.Fatalf("an unknown task states current=%v", value)
+			}
+			continue
+		}
+		if !ok || value != false {
+			t.Fatalf("known ok task current = %v, present = %t", value, ok)
+		}
 	}
 }

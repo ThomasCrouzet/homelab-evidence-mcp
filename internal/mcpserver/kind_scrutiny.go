@@ -80,7 +80,8 @@ func collectScrutinySnapshot(ctx context.Context, host registry.Host, serviceID 
 // collector date before the window start stays in the result: the attributes
 // give that date and its age. A window that ends in the past holds only the
 // samples that the collector dated inside it, because the summary has the last
-// sample only. A window that has not started holds no item.
+// sample only. A window that has not started answers unsupported_history,
+// because a summary of the current state cannot serve it.
 func collectScrutinyWindow(ctx context.Context, host registry.Host, serviceID string, ref config.ScrutinyRef, window registry.Window) (evidence.SourceOutcome, []evidence.Item) {
 	if window.Start.After(time.Now().UTC()) {
 		return unsupportedHistory(ref.Source, scrutiny.Kind), nil

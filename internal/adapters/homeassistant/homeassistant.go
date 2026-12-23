@@ -521,8 +521,9 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 	setOrder(result.Items)
 	max := c.limit(limit)
 	if len(result.Items) > max {
-		result.Items = result.Items[:max]
-		result.Truncated = true
+		var cut bool
+		result.Items, cut = evidence.KeepWorst(result.Items, max)
+		result.Truncated = cut
 	}
 	return result, nil
 }

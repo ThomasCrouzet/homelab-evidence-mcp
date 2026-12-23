@@ -987,3 +987,164 @@ services: []
 		t.Fatal("token_header override was accepted")
 	}
 }
+
+// TestResolveToken_RejectsControlCharacter detects a legacy token that can
+// never go into a request header. The error must not repeat the value.
+func TestResolveToken_RejectsControlCharacter(t *testing.T) {
+	value := "abc" + "\n" + "defghijk"
+	t.Setenv("HC_TEST_TOKEN", value)
+	_, err := ResolveToken(Source{TokenEnv: "HC_TEST_TOKEN"})
+	if err == nil || !strings.Contains(err.Error(), "control characters") {
+		t.Fatalf("env token with a newline: %v", err)
+	}
+	if strings.Contains(err.Error(), "defghijk") {
+		t.Fatalf("the error repeats the value: %v", err)
+	}
+	p := filepath.Join(t.TempDir(), "tok")
+	if err := os.WriteFile(p, []byte(value+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = ResolveToken(Source{TokenFile: p})
+	if err == nil || !strings.Contains(err.Error(), "control characters") {
+		t.Fatalf("file token with a newline: %v", err)
+	}
+	if strings.Contains(err.Error(), "defghijk") {
+		t.Fatalf("the error repeats the value: %v", err)
+	}
+	// A short token keeps working. Existing configurations stay valid.
+	t.Setenv("HC_TEST_TOKEN", "abc")
+	if tok, err := ResolveToken(Source{TokenEnv: "HC_TEST_TOKEN"}); err != nil || tok != "abc" {
+		t.Fatalf("short token: %q %v", tok, err)
+	}
+}
+
+// TestParse_AcceptsTenantHeaderValue detects a routing header that looks like
+// a credential to the length rule only.
+func TestParse_AcceptsTenantHeaderValue(t *testing.T) {
+	headerConfig := func(value string) []byte {
+		return []byte(`
+version: 1
+sources:
+  loki:
+    kind: loki
+    base_url: https://loki.example.internal
+    headers:
+      X-Scope-OrgID: ` + value + `
+`)
+	}
+	if _, err := Parse(headerConfig("homelab-monitoring-prod")); err != nil {
+		t.Fatalf("tenant header refused: %v", err)
+	}
+	for name, value := range map[string]string{
+		"hex":                "9f8e7d6c5b4a39281706f5e4d3c2b1a0",
+		"base64":             "c2VjcmV0dmFsdWUxMjM0NTY3ODkw",
+		"uuid":               "11111111-2222-3333-4444-555555555555",
+		"mixed case":         "Homelab-Monitoring-Prod",
+		"one long segment":   "homelabmonitoringproduction",
+		"digit in a segment": "homelab-monitor1ng-prod",
+		"long digit group":   "homelab-service-12345-prod",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Parse(headerConfig(value))
+			if err == nil || !strings.Contains(err.Error(), "looks like a literal secret") {
+				t.Fatalf("value %q: %v", value, err)
+			}
+		})
+	}
+}
+
+// TestParse_ReportsUnknownAuthKeyWithNonScalarValue detects a value type error
+// that hides an unknown key.
+func TestParse_ReportsUnknownAuthKeyWithNonScalarValue(t *testing.T) {
+	for name, block := range map[string]string{
+		"list": "      scheme: bearer\n      hijack: [EXAMPLEVALUE]\n",
+		"map":  "      scheme: bearer\n      hijack: { a: EXAMPLEVALUE }\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Parse(authSourceYAML("main", block))
+			if err == nil || !strings.Contains(err.Error(), "unknown key") {
+				t.Fatalf("got %v", err)
+			}
+			if strings.Contains(err.Error(), "EXAMPLEVALUE") {
+				t.Fatalf("the error repeats a value: %v", err)
+			}
+		})
+	}
+	// A known key with a list value keeps its own message.
+	_, err := Parse(authSourceYAML("main", "      scheme: bearer\n      token_env: [EXAMPLEVALUE]\n"))
+	if err == nil || !strings.Contains(err.Error(), "must be a string") {
+		t.Fatalf("known key with a list value: %v", err)
+	}
+}
+
+// TestParse_TenantExceptionOnlyForScopeOrgID detects a routing-header
+// exception that accepts a secret-like value under another header name.
+func TestParse_TenantExceptionOnlyForScopeOrgID(t *testing.T) {
+	cfg := func(header, value string) []byte {
+		return []byte(`
+version: 1
+sources:
+  loki:
+    kind: loki
+    base_url: https://loki.example.internal
+    headers:
+      ` + header + `: ` + value + `
+`)
+	}
+	for _, header := range []string{"X-Scope-OrgID", "x-scope-orgid"} {
+		if _, err := Parse(cfg(header, "homelab-monitoring-prod")); err != nil {
+			t.Fatalf("%s tenant refused: %v", header, err)
+		}
+	}
+	for _, value := range []string{
+		"homelab-monitoring-prod",
+		"correct-horse-battery-staple",
+		"deadbeef-cafebabe-deadbeef",
+	} {
+		for _, header := range []string{"X-Custom-Header", "X-Tenant-ID"} {
+			_, err := Parse(cfg(header, value))
+			if err == nil || !strings.Contains(err.Error(), "looks like a literal secret") {
+				t.Fatalf("%s with %q: %v", header, value, err)
+			}
+		}
+	}
+}
+
+// TestResolveToken_AcceptsHTABInLegacyToken detects a tab that v0.3.0
+// accepted. Every other control character stays refused.
+func TestResolveToken_AcceptsHTABInLegacyToken(t *testing.T) {
+	const value = "abc	defghijk"
+	t.Setenv("HC_TEST_TOKEN", value)
+	if tok, err := ResolveToken(Source{TokenEnv: "HC_TEST_TOKEN"}); err != nil || tok != value {
+		t.Fatalf("env token with a tab: %q %v", tok, err)
+	}
+	p := filepath.Join(t.TempDir(), "tok")
+	if err := os.WriteFile(p, []byte(value), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if tok, err := ResolveToken(Source{TokenFile: p}); err != nil || tok != value {
+		t.Fatalf("file token with a tab: %q %v", tok, err)
+	}
+	t.Setenv("HC_TEST_TOKEN", value+"\n")
+	if tok, err := ResolveToken(Source{TokenEnv: "HC_TEST_TOKEN"}); err != nil || tok != value {
+		t.Fatalf("env token with a trailing newline: %q %v", tok, err)
+	}
+	for name, bad := range map[string]string{
+		"internal newline": "abc\ndefghijk",
+		"internal return":  "abc\rdefghijk",
+		"internal bell":    "abc\adefghijk",
+		"internal esc":     "abc\x1bdefghijk",
+		"internal del":     "abc\x7fdefghijk",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("HC_TEST_TOKEN", bad)
+			_, err := ResolveToken(Source{TokenEnv: "HC_TEST_TOKEN"})
+			if err == nil || !strings.Contains(err.Error(), "control characters") {
+				t.Fatalf("%s: %v", name, err)
+			}
+			if strings.Contains(err.Error(), "defghijk") {
+				t.Fatalf("the error repeats the value: %v", err)
+			}
+		})
+	}
+}

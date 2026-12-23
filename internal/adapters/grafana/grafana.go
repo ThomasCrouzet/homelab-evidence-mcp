@@ -36,7 +36,6 @@ const AnnotationsPath = "/api/annotations"
 const (
 	defaultMaxItems    = 200
 	defaultMaxWindow   = 168 * time.Hour
-	defaultLimit       = 100
 	textMax            = 512
 	summaryMax         = 256
 	stateMax           = 128

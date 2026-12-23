@@ -269,6 +269,27 @@ func TestWindowRedactionAndDroppedFields(t *testing.T) {
 	}
 }
 
+// Each request has a limit, so AdGuard Home v1.0.3 scans the full log until it
+// has that number of records. A page with fewer records is the end of the log.
+func TestWindowShortPageEndsTheLog(t *testing.T) {
+	body := `{"oldest":"2026-12-21T09:40:00Z","data":[{"time":"2026-12-21T09:40:00Z","question":{"name":"a.example.invalid"},"status":"NOERROR","client":"192.0.2.10","reason":"NotFilteredNotFound"}]}`
+	server := newTestServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(body))
+	})
+	start := time.Date(2026, 12, 21, 8, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	result, err := server.client.Window(context.Background(), "dns", start, end, 100, Options{QueryLog: true, QueryLogLimit: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(server.uris) != 1 || !strings.Contains(server.uris[0], "limit=5") {
+		t.Fatalf("a short page must end the read after one request with a limit: %v", server.uris)
+	}
+	if len(result.Items) != 1 || result.Truncated || result.Partial || !result.RetentionLimited {
+		t.Fatalf("unexpected short page result: %+v", result)
+	}
+}
+
 func TestWindowReadsAtMostTwoPages(t *testing.T) {
 	body := `{"oldest":"2026-12-21T09:00:00Z","data":[{"time":"2026-12-21T10:00:00+00:00","question":{"name":"a.example.invalid"},"status":"NOERROR","client":"192.0.2.10","reason":"NotFilteredNotFound"}]}`
 	server := newTestServer(t, func(w http.ResponseWriter, _ *http.Request) {
@@ -391,6 +412,60 @@ func TestWindowInfiniteElapsedStaysEncodable(t *testing.T) {
 	}
 	if raw := encode(t, result.Items); !strings.Contains(raw, `"elapsed_ms_unknown":true`) {
 		t.Fatalf("an infinite duration must be unknown: %s", raw)
+	}
+}
+
+// A failed read must not state a status value that it does not know. The
+// known flags stay explicit, and the unknown value has no attribute.
+func TestSnapshotOmitsAnUnknownStatusField(t *testing.T) {
+	noStatus := func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == statusPath {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write([]byte(`{"time_units":"hours","dns_queries":[1],"blocked_filtering":[0]}`))
+	}
+	noStats := func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == statsPath {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write([]byte(`{"protection_enabled":true,"running":true}`))
+	}
+	for name, tc := range map[string]struct {
+		handler http.HandlerFunc
+		absent  []string
+		known   []string
+	}{
+		"status route fails": {
+			handler: noStatus,
+			absent:  []string{"running", "protection_enabled"},
+			known:   []string{"status_present"},
+		},
+		"statistics route fails": {
+			handler: noStats,
+			absent:  []string{"statistics_empty"},
+			known:   []string{"statistics_present"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := newTestServer(t, tc.handler)
+			result, err := server.client.Snapshot(context.Background(), "dns", Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			attrs := result.Items[0].Attributes
+			for _, key := range tc.absent {
+				if value, ok := attrs[key]; ok {
+					t.Fatalf("attribute %s=%v states a value that the read does not know", key, value)
+				}
+			}
+			for _, key := range tc.known {
+				if _, ok := attrs[key]; !ok {
+					t.Fatalf("the absence marker %s is missing from %v", key, attrs)
+				}
+			}
+		})
 	}
 }
 

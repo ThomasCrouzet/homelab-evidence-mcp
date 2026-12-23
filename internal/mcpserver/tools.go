@@ -256,9 +256,8 @@ func (a *App) toolServiceStatus(ctx context.Context, _ *mcp.CallToolRequest, in 
 
 		var (
 			mu      sync.Mutex
-			items   []evidence.Item
 			sources []evidence.SourceOutcome
-			wg      sync.WaitGroup
+			items   []evidence.Item
 		)
 		add := func(o evidence.SourceOutcome, its ...evidence.Item) {
 			mu.Lock()
@@ -268,6 +267,7 @@ func (a *App) toolServiceStatus(ctx context.Context, _ *mcp.CallToolRequest, in 
 			items = append(items, its...)
 		}
 
+		var reads []func()
 		for _, kind := range a.reported.Kinds() {
 			if !kind.Supports(registry.ToolServiceStatus) {
 				add(evidence.SourceOutcome{Kind: kind.Name, Status: "skipped",
@@ -279,15 +279,13 @@ func (a *App) toolServiceStatus(ctx context.Context, _ *mcp.CallToolRequest, in 
 				add(evidence.SourceOutcome{Kind: kind.Name, Status: "absent"})
 				continue
 			}
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			reads = append(reads, func() {
 				o, its := kind.Collector.Snapshot(ctx, a, svc.ID, binding, registry.Window{})
 				add(o, its...)
-			}()
+			})
 		}
+		runCollectorSet(ctx, reads)
 
-		wg.Wait()
 		evidence.SortItems(items)
 		evidence.SortOutcomes(sources)
 		normalizeOutcomes(sources)
@@ -297,7 +295,8 @@ func (a *App) toolServiceStatus(ctx context.Context, _ *mcp.CallToolRequest, in 
 		}
 		evidence.AnnotateItemTimes(items)
 		evidence.AnnotateOutcomeTimes(sources, items)
-		items, selectionTruncated := evidence.KeepNewest(items, a.Cfg.Limits.MaxEvidenceItems)
+		retrieved := len(items)
+		items, selectionTruncated := evidence.KeepWorstNewest(items, a.Cfg.Limits.MaxEvidenceItems)
 		if items == nil {
 			items = []evidence.Item{}
 		}
@@ -315,14 +314,15 @@ func (a *App) toolServiceStatus(ctx context.Context, _ *mcp.CallToolRequest, in 
 			Complete:              complete,
 			SourceComplete:        complete,
 			DeliveryComplete:      !selectionTruncated,
+			OmittedItems:          retrieved - len(items),
 			Truncated:             selectionTruncated || anySourceTruncated(sources),
 			Reason:                coverageReason(configured),
 			RetrievedAt:           time.Now().UTC().Format(time.RFC3339Nano),
-			Note:                  "This response is a snapshot. The tool does not get data from Loki or ntfy. The response can contain zero checks in a failure state. This condition does not prove health for sources without configuration.",
+			Note:                  serviceStatusNote,
 		}
 		out.ByteBudget = a.Cfg.Limits.MaxIncidentBytes
 		for finalizeServiceStatusSize(&out) > out.ByteBudget && len(out.Items) > 0 {
-			kept, dropped := dropOldest(out.Items, out.ByteSize-out.ByteBudget)
+			kept, dropped := dropMildest(out.Items, out.ByteSize-out.ByteBudget)
 			out.Items = kept
 			out.OmittedItems += dropped
 			out.ByteBudgetTruncated = true
@@ -372,7 +372,6 @@ func (a *App) toolIncidentContext(ctx context.Context, _ *mcp.CallToolRequest, i
 			mu      sync.Mutex
 			items   []evidence.Item
 			sources []evidence.SourceOutcome
-			wg      sync.WaitGroup
 		)
 		add := func(o evidence.SourceOutcome, its ...evidence.Item) {
 			mu.Lock()
@@ -382,6 +381,7 @@ func (a *App) toolIncidentContext(ctx context.Context, _ *mcp.CallToolRequest, i
 			items = append(items, its...)
 		}
 
+		var reads []func()
 		for _, kind := range a.reported.Kinds() {
 			if !kind.Supports(registry.ToolIncidentContext) {
 				add(evidence.SourceOutcome{Kind: kind.Name, Status: "skipped",
@@ -393,19 +393,17 @@ func (a *App) toolIncidentContext(ctx context.Context, _ *mcp.CallToolRequest, i
 				add(evidence.SourceOutcome{Kind: kind.Name, Status: "absent"})
 				continue
 			}
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				window := registry.Window{
-					Start: winStart, End: winEnd,
-					Limit: maxItems, LogLimit: a.Cfg.Limits.MaxLogLines,
-				}
+			window := registry.Window{
+				Start: winStart, End: winEnd,
+				Limit: maxItems, LogLimit: a.Cfg.Limits.MaxLogLines,
+			}
+			reads = append(reads, func() {
 				o, its := kind.Collector.Window(ctx, a, svc.ID, binding, window)
 				add(o, its...)
-			}()
+			})
 		}
+		runCollectorSet(ctx, reads)
 
-		wg.Wait()
 		evidence.SortOutcomes(sources)
 		normalizeOutcomes(sources)
 		complete, anyOK, configured := outcomeCoverage(sources)
@@ -601,6 +599,10 @@ func (a *App) toolSearchLogs(ctx context.Context, _ *mcp.CallToolRequest, in sea
 				out.Sources[index].ItemCount = retained[out.Sources[index].Kind]
 			}
 			out.Source = out.Sources[0]
+		} else {
+			// The byte budget removed items, so the single source reports the
+			// items that remain.
+			out.Source.ItemCount = len(out.Items)
 		}
 		if finalizeSearchLogsSize(&out) > out.ByteBudget {
 			return a.toolErrorWithReason("search_logs", svc.ID, "response_budget_exceeded", fmt.Errorf("response budget %d bytes cannot hold the source metadata", out.ByteBudget))
@@ -676,7 +678,8 @@ func (a *App) toolFailedCrons(ctx context.Context, _ *mcp.CallToolRequest, in fa
 		}
 		evidence.AnnotateItemTimes(items)
 		evidence.AnnotateOutcomeTimes(sources, items)
-		items, selectionTruncated := evidence.KeepNewest(items, a.Cfg.Limits.MaxEvidenceItems)
+		retrieved := len(items)
+		items, selectionTruncated := evidence.KeepWorstNewest(items, a.Cfg.Limits.MaxEvidenceItems)
 		if items == nil {
 			items = []evidence.Item{}
 		}
@@ -693,6 +696,7 @@ func (a *App) toolFailedCrons(ctx context.Context, _ *mcp.CallToolRequest, in fa
 			Complete:         complete,
 			SourceComplete:   complete,
 			DeliveryComplete: !selectionTruncated,
+			OmittedItems:     retrieved - len(items),
 			Truncated:        selectionTruncated || anySourceTruncated(sources),
 			Reason:           coverageReason(configured),
 			Note:             "The checks list API gives only the current down, grace, and paused states. It cannot prove past failures or recoveries. The response does not include ping URLs or API keys.",
@@ -711,7 +715,7 @@ func (a *App) toolFailedCrons(ctx context.Context, _ *mcp.CallToolRequest, in fa
 			if finalizeFailedCronsSize(&out) <= out.ByteBudget || len(out.Items) == 0 {
 				break
 			}
-			kept, dropped := dropOldest(out.Items, out.ByteSize-out.ByteBudget)
+			kept, dropped := dropMildest(out.Items, out.ByteSize-out.ByteBudget)
 			out.Items = kept
 			out.OmittedItems += dropped
 			out.ByteBudgetTruncated = true

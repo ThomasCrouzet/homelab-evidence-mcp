@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -554,6 +555,83 @@ func TestTransitions_BoundsChecksAndFlips(t *testing.T) {
 	}
 }
 
+// The check bound of a history read keeps the checks that need attention. A
+// healthy check with an earlier identity must not take the place of a failing
+// check.
+func TestTransitionsBoundKeepsTheFailingCheck(t *testing.T) {
+	checks := make([]map[string]any, 0, maxTransitionChecks+1)
+	for index := 0; index < maxTransitionChecks; index++ {
+		checks = append(checks, map[string]any{
+			"name":       fmt.Sprintf("check-%02d", index),
+			"slug":       fmt.Sprintf("check-%02d", index),
+			"status":     "up",
+			"tags":       "ops",
+			"unique_key": fmt.Sprintf("%032d", index),
+		})
+	}
+	const downKey = "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+	checks = append(checks, map[string]any{
+		"name": "zz-down", "slug": "zz-down", "status": "down", "tags": "ops", "unique_key": downKey,
+	})
+	var mu sync.Mutex
+	requested := map[string]bool{}
+	cli := transitionsClient(t, checks, func(key string) (int, string) {
+		mu.Lock()
+		requested[key] = true
+		mu.Unlock()
+		if key == downKey {
+			return http.StatusOK, `{"flips":[{"timestamp":"2026-07-25T10:00:00Z","up":0}]}`
+		}
+		return http.StatusOK, `{"flips":[]}`
+	})
+	start := time.Date(2026, 7, 25, 9, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 7, 25, 11, 0, 0, 0, time.UTC)
+	result, err := cli.Transitions(context.Background(), "service", Filter{Tags: []string{"ops"}}, start, end)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Omitted != 1 || result.Requests != maxTransitionChecks || !result.Truncated {
+		t.Fatalf("result %+v", result)
+	}
+	if !requested[downKey] {
+		t.Error("the failing check was cut from the history read")
+	}
+	if len(result.Items) != 1 || result.Items[0].Attributes["name"] != "zz-down" {
+		t.Errorf("the failing transition is missing: %+v", result.Items)
+	}
+}
+
+// TestTransitionsBoundIgnoresAStateWithoutAFailure detects a new or paused check
+// that takes the history slot of a check that failed and then recovered.
+func TestTransitionsBoundIgnoresAStateWithoutAFailure(t *testing.T) {
+	const recoveredKey = "ffffffffffffffffffffffffffffffff"
+	checks := []map[string]any{{
+		"name": "aa-recovered", "slug": "aa-recovered", "status": "up", "tags": "ops", "unique_key": recoveredKey,
+	}}
+	for index := range maxTransitionChecks {
+		name := fmt.Sprintf("idle-%03d", index)
+		checks = append(checks, map[string]any{
+			"name": name, "slug": name, "status": []string{"new", "paused"}[index%2], "tags": "ops",
+			"unique_key": fmt.Sprintf("%032x", index),
+		})
+	}
+	cli := transitionsClient(t, checks, func(key string) (int, string) {
+		if key == recoveredKey {
+			return http.StatusOK, `{"flips":[{"timestamp":"2026-07-25T10:00:00Z","up":0},{"timestamp":"2026-07-25T10:05:00Z","up":1}]}`
+		}
+		return http.StatusOK, `{"flips":[]}`
+	})
+	start := time.Date(2026, 7, 25, 9, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 7, 25, 11, 0, 0, 0, time.UTC)
+	result, err := cli.Transitions(context.Background(), "service", Filter{Tags: []string{"ops"}}, start, end)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Omitted != 1 || !result.Truncated || len(result.Items) != 2 {
+		t.Fatalf("omitted=%d truncated=%v items=%d, want the two transitions of the recovered check", result.Omitted, result.Truncated, len(result.Items))
+	}
+}
+
 func TestStatus_StatusFilterNoMatchIsNotUnmatchedBinding(t *testing.T) {
 	cli := transitionsClient(t, []map[string]any{{
 		"name": "backup", "slug": "backup", "status": "up", "unique_key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -726,5 +804,62 @@ func TestReadsKeepTheSharedSnapshotOrder(t *testing.T) {
 	}
 	if first := snapshot.checks[0].Name; first != "bravo" {
 		t.Fatalf("first snapshot check=%q, want bravo", first)
+	}
+}
+
+// A refusal by the request budget must reach the caller with its reason. The
+// caller maps this error to request_budget_exceeded.
+func TestTransitions_BudgetRefusalKeepsItsReason(t *testing.T) {
+	cli := transitionsClient(t, []map[string]any{{
+		"name": "backup", "slug": "backup", "status": "up",
+		"unique_key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	}}, func(string) (int, string) { return http.StatusOK, `{"flips":[]}` })
+	if err := cli.HTTP.SetSourceLimits(cli.DestName, httpx.SourceLimits{MaxRequestsPerMinute: 1}); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 7, 25, 9, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 7, 25, 11, 0, 0, 0, time.UTC)
+	result, err := cli.Transitions(context.Background(), "svc", Filter{Name: "backup"}, start, end)
+	if !errors.Is(err, httpx.ErrRateLimitExceeded) {
+		t.Fatalf("err=%v, want ErrRateLimitExceeded; result=%+v", err, result)
+	}
+	if result.Budget != 1 || result.Requests != 1 || len(result.Items) != 0 {
+		t.Fatalf("result=%+v", result)
+	}
+}
+
+// A history read that every check refuses with 401 must keep the
+// authentication reason.
+func TestTransitions_AllUnauthorizedKeepsItsReason(t *testing.T) {
+	cli := transitionsClient(t, []map[string]any{{
+		"name": "backup", "slug": "backup", "status": "up",
+		"unique_key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	}}, func(string) (int, string) { return http.StatusUnauthorized, `{}` })
+	start := time.Date(2026, 7, 25, 9, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 7, 25, 11, 0, 0, 0, time.UTC)
+	_, err := cli.Transitions(context.Background(), "svc", Filter{Name: "backup"}, start, end)
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "authentication") {
+		t.Fatalf("err=%v, want an authentication reason", err)
+	}
+}
+
+// A check with only unique_key has a verified identity.
+func TestStatus_UniqueKeyIsVerifiedIdentity(t *testing.T) {
+	const key = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	cli := setup(t, 200, map[string]any{
+		"checks": []map[string]any{{
+			"name": "backup", "slug": "backup", "status": "down",
+			"unique_key": key,
+		}},
+	})
+	items, err := cli.Status(context.Background(), "backup", Filter{UniqueKey: key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("items=%d", len(items))
+	}
+	if items[0].IdentityUnverified {
+		t.Fatal("a unique_key check has a verified identity")
 	}
 }

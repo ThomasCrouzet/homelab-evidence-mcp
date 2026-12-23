@@ -170,6 +170,32 @@ func TestSnapshotReadsOnlyTheEntityStateRoute(t *testing.T) {
 	}
 }
 
+// A bound that cuts a snapshot keeps the unavailable entity and drops a healthy one.
+func TestSnapshotBoundKeepsAFailedEntity(t *testing.T) {
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/states/" + fixtureEntity:
+			_, _ = w.Write([]byte(stateBody(fixtureEntity, "21.5")))
+		case "/api/states/binary_sensor.gate":
+			_, _ = w.Write([]byte(stateBody("binary_sensor.gate", "unavailable")))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	binding := Binding{Entities: []string{fixtureEntity, "binary_sensor.gate"}}
+	result, err := srv.client.Snapshot(context.Background(), "boiler", binding, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 1 || !result.Truncated {
+		t.Fatalf("items=%d truncated=%t", len(result.Items), result.Truncated)
+	}
+	item := result.Items[0]
+	if item.Attributes["entity"] != "binary_sensor.gate" || item.Severity != evidence.SeverityError {
+		t.Fatalf("the bound cut the unavailable entity: %+v", item)
+	}
+}
+
 func TestSnapshotAllMissingIsAnExplicitError(t *testing.T) {
 	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -446,6 +472,53 @@ func TestWindowBoundsLogbookLimitAndTotal(t *testing.T) {
 	}
 	if len(srv.snapshot(t)) != 1 {
 		t.Fatal("logbook disabled still made a request")
+	}
+}
+
+// TestWindowLogbookLimitKeepsNewest checks the exact logbook limit without a
+// total bound that hides the count.
+func TestWindowLogbookLimitKeepsNewest(t *testing.T) {
+	anchor := testNow.Add(-5 * time.Minute)
+	srv := newTestServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		entries := make([]string, 0, 10)
+		for index := 0; index < 10; index++ {
+			entries = append(entries, `{"when":`+jsonString(anchor.Add(-time.Duration(10-index)*time.Minute).Format(time.RFC3339Nano))+`,"state":"on","entity_id":"`+fixtureEntity+`","name":"n"}`)
+		}
+		_, _ = w.Write([]byte(`[` + strings.Join(entries, ",") + `]`))
+	})
+	binding := Binding{Entities: []string{fixtureEntity}, Logbook: true, HistoryRetention: 24 * time.Hour, MaxWindow: 24 * time.Hour, LogbookLimit: 3}
+	result, err := srv.client.Window(context.Background(), "boiler", binding, anchor.Add(-time.Hour), anchor.Add(time.Hour), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 3 || !result.Truncated {
+		t.Fatalf("items=%d truncated=%v, want 3 and truncated", len(result.Items), result.Truncated)
+	}
+}
+
+// TestWindowRejectsZonelessAndYearZeroTimes checks the time parser default
+// branches for history and logbook rows.
+func TestWindowRejectsZonelessAndYearZeroTimes(t *testing.T) {
+	anchor := testNow.Add(-5 * time.Minute)
+	history := `[[` +
+		`{"entity_id":"` + fixtureEntity + `","state":"on","last_changed":"` + anchor.Format("2006-01-02T15:04:05") + `"},` +
+		`{"entity_id":"` + fixtureEntity + `","state":"off","last_changed":"0000-01-01T00:00:00Z"}` +
+		`]]`
+	logbook := `[{"when":"` + anchor.Format("2006-01-02T15:04:05") + `"},{"when":"0000-01-01T00:00:00Z"}]`
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/history/period/") {
+			_, _ = w.Write([]byte(history))
+			return
+		}
+		_, _ = w.Write([]byte(logbook))
+	})
+	binding := Binding{Entities: []string{fixtureEntity}, History: true, Logbook: true, HistoryRetention: 24 * time.Hour, MaxWindow: 24 * time.Hour, LogbookLimit: 100}
+	result, err := srv.client.Window(context.Background(), "boiler", binding, anchor.Add(-time.Hour), anchor.Add(time.Hour), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 0 || result.Discarded != 4 || !result.UnknownCoverage {
+		t.Fatalf("items=%d discarded=%d unknown=%v, want 0, 4, true", len(result.Items), result.Discarded, result.UnknownCoverage)
 	}
 }
 

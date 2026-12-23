@@ -2,7 +2,8 @@
 
 The optional `auth` block gives one source a declarative authentication
 scheme. Every secret comes from an environment variable or an owner-only file.
-A literal secret in the YAML is refused. The block replaces the older
+A literal secret in the YAML is refused. Only the `X-Scope-OrgID` header
+accepts a long word-segment tenant name. The block replaces the older
 `token_env`, `token_file`, and `token_header` keys for that source.
 
 ## Schemes
@@ -278,7 +279,8 @@ second test skips when the binary is absent, so it is not proof in that run.
 ## Compatibility
 
 An existing source with `token_env`, `token_file`, or `token_header` keeps its
-behaviour. `config.example.yaml` still validates, and
+behaviour. A legacy token with an internal horizontal tab stays valid. Each
+other control character is refused. `config.example.yaml` still validates, and
 `TestSourceAuth_LegacyTokenBehaviourUnchanged` covers the legacy path.
 
 ## Verification limits

@@ -210,6 +210,41 @@ func TestSnapshotExpiryAndMissingDevice(t *testing.T) {
 	}
 }
 
+// A bound that cuts a snapshot keeps the failed device and drops a healthy one.
+func TestSnapshotBoundKeepsAFailedDevice(t *testing.T) {
+	connected := true
+	disconnected := false
+	body := devicesBody(
+		testDeviceJSON("nhealthy01CNTRL", "n", "h", "u@example.com", &connected, "", "2027-01-01T00:00:00Z", false, true),
+		testDeviceJSON("nhealthy02CNTRL", "n", "h", "u@example.com", &connected, "", "2027-01-01T00:00:00Z", false, true),
+		testDeviceJSON("noffline03CNTRL", "n", "h", "u@example.com", &disconnected, "", "2027-01-01T00:00:00Z", false, true),
+	)
+	client, _ := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(body))
+	})
+	client.MaxItems = 2
+	result, err := client.Snapshot(context.Background(), "tailnet", Binding{
+		Tailnet: "example.ts.net",
+		Devices: []string{"nhealthy01CNTRL", "nhealthy02CNTRL", "noffline03CNTRL"},
+	}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := byNodeID(result.Items, "device")
+	if offline, ok := items["noffline03CNTRL"]; !ok || offline.Severity != evidence.SeverityError {
+		t.Fatalf("the bound cut the failed device: %+v", result.Items)
+	}
+	if healthy, ok := items["nhealthy01CNTRL"]; !ok || healthy.Severity != evidence.SeverityInfo {
+		t.Fatalf("the bound cut the first healthy device: %+v", result.Items)
+	}
+	if len(result.Items) != 2 || !result.Truncated {
+		t.Fatalf("items=%d truncated=%t", len(result.Items), result.Truncated)
+	}
+	if result.Items[0].Attributes["device"] != "nhealthy01CNTRL" {
+		t.Fatalf("the kept items lost the published order: %+v", result.Items)
+	}
+}
+
 func TestSnapshotBoundsRecordsAndReportsTruncation(t *testing.T) {
 	connected := true
 	body := devicesBody(
@@ -327,5 +362,55 @@ func TestSnapshotErrorHidesTheResponseBody(t *testing.T) {
 		if err == nil || strings.Contains(err.Error(), "owner@example.com") {
 			t.Fatalf("HTTP %d gives the error %v", status, err)
 		}
+	}
+}
+
+// TestSnapshotRejectsMissingOrWrongDeviceList checks that a missing member, a
+// null member, and a wrong type are errors and not an empty tailnet.
+func TestSnapshotRejectsMissingOrWrongDeviceList(t *testing.T) {
+	for _, body := range []string{
+		`{}`,
+		`{"devices":null}`,
+		`{"devices":{}}`,
+		`{"devices":"ndevice001CNTRL"}`,
+		`{"devices":42}`,
+	} {
+		client, _ := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(body))
+		})
+		if _, err := client.Snapshot(context.Background(), "media", Binding{Tailnet: "-", Devices: []string{"ndevice001CNTRL"}}, 200); err == nil {
+			t.Fatalf("body %s gives no error", body)
+		}
+	}
+}
+
+// TestSnapshotZonelessTimesAreInvalid checks that a timestamp without a zone is
+// not read as a date, and that the invalid flag stays explicit.
+func TestSnapshotZonelessTimesAreInvalid(t *testing.T) {
+	connected := true
+	body := devicesBody(testDeviceJSON("nzoneless1CNTRL", "n", "h", "u@example.com", &connected,
+		"2026-12-01T00:00:00", "2027-01-01T00:00:00", false, true))
+	client, _ := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(body))
+	})
+	result, err := client.Snapshot(context.Background(), "media", Binding{Tailnet: "-", Devices: []string{"nzoneless1CNTRL"}}, 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 1 {
+		t.Fatalf("items = %d, want 1", len(result.Items))
+	}
+	item := result.Items[0]
+	if _, ok := item.Attributes["last_seen"]; ok {
+		t.Fatalf("a zoneless lastSeen reached the item: %+v", item.Attributes)
+	}
+	if item.Attributes["last_seen_invalid"] != true || item.Attributes["expires_invalid"] != true {
+		t.Fatalf("zoneless times are not flagged invalid: %+v", item.Attributes)
+	}
+	if _, ok := item.Attributes["expires_at"]; ok {
+		t.Fatalf("a zoneless expiry reached the item: %+v", item.Attributes)
+	}
+	if item.Attributes["key_expiry"] != "unknown" {
+		t.Fatalf("key_expiry = %v, want unknown", item.Attributes["key_expiry"])
 	}
 }

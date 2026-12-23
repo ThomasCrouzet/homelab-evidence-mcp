@@ -2,10 +2,12 @@ package uptimekuma
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -278,6 +280,76 @@ func TestMonitorIdentityStaysCorrect(t *testing.T) {
 	}
 	if result.MissingExpected || !result.Partial || len(result.Items) != 1 || result.Items[0].Attributes["state"] != "ambiguous" {
 		t.Errorf("ambiguous name: %+v", result)
+	}
+}
+
+func TestAmbiguousMonitorNameIsNotReportedFound(t *testing.T) {
+	// Two monitors share the configured name, so the name identifies no
+	// monitor. The item must not report that the monitor was found.
+	page := `{"publicGroupList":[{"monitorList":[{"id":1,"name":"api"},{"id":2,"name":"api"},{"id":3,"name":"web"}]}]}`
+	client, _ := fixtureServer(t, page, `{"heartbeatList":{"1":[],"2":[],"3":[]},"uptimeList":{}}`)
+	result, err := client.Snapshot(context.Background(), "app", Binding{Slug: "public-status", Monitors: []string{"api", "web"}}, 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 2 || !result.Partial || result.MissingExpected {
+		t.Fatalf("result %+v", result)
+	}
+	if result.Items[0].Attributes["state"] != "ambiguous" {
+		t.Fatalf("ambiguous item %+v", result.Items[0])
+	}
+	if found, ok := result.Items[0].Attributes["found"].(bool); !ok || found {
+		t.Errorf("ambiguous monitor reports found=%v, want false", result.Items[0].Attributes["found"])
+	}
+	if result.Items[1].Attributes["found"] != true {
+		t.Errorf("matched monitor reports found=%v, want true", result.Items[1].Attributes["found"])
+	}
+}
+
+func TestSnapshotBoundKeepsTheWorstMonitor(t *testing.T) {
+	// A snapshot cut must not drop a failing monitor while a healthy monitor
+	// stays. The kept monitors then return to the published order.
+	var page, heart strings.Builder
+	page.WriteString(`{"publicGroupList":[{"monitorList":[`)
+	heart.WriteString(`{"heartbeatList":{`)
+	monitors := make([]string, 0, 101)
+	for i := 1; i <= 101; i++ {
+		if i > 1 {
+			page.WriteString(",")
+			heart.WriteString(",")
+		}
+		name := fmt.Sprintf("monitor-%03d", i)
+		status := 1
+		if i == 101 {
+			status = 0
+		}
+		fmt.Fprintf(&page, `{"id":%d,"name":%q}`, i, name)
+		fmt.Fprintf(&heart, `%q:[{"status":%d,"time":"2026-10-20 08:00:00.000","msg":"","ping":10}]`, strconv.Itoa(i), status)
+		monitors = append(monitors, name)
+	}
+	page.WriteString(`]}]}`)
+	heart.WriteString(`},"uptimeList":{}}`)
+	client, _ := fixtureServer(t, page.String(), heart.String())
+	result, err := client.Snapshot(context.Background(), "app", Binding{Slug: "public-status", Monitors: monitors}, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 10 || !result.Truncated {
+		t.Fatalf("result %+v", result)
+	}
+	want := []string{"monitor-001", "monitor-002", "monitor-003", "monitor-004", "monitor-005",
+		"monitor-006", "monitor-007", "monitor-008", "monitor-009", "monitor-101"}
+	for index, item := range result.Items {
+		if item.Attributes["monitor"] != want[index] {
+			t.Errorf("item %d is %v, want %s", index, item.Attributes["monitor"], want[index])
+		}
+		if item.Order != index {
+			t.Errorf("item %d has order %d", index, item.Order)
+		}
+	}
+	failed := result.Items[len(result.Items)-1]
+	if failed.Severity != evidence.SeverityError || failed.Attributes["state"] != "down" {
+		t.Errorf("failing monitor was not kept: %+v", failed)
 	}
 }
 

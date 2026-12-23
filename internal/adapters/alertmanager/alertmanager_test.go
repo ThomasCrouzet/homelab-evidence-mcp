@@ -464,6 +464,32 @@ func TestMuteTimeIntervalIsNotASilence(t *testing.T) {
 	}
 }
 
+// TestUnknownStatesAreStated covers the default branch of the state maps. A
+// value outside the documented set must read unknown and must not look
+// healthy.
+func TestUnknownStatesAreStated(t *testing.T) {
+	alerts := `[{"labels":{"alertname":"Future"},"startsAt":"2026-12-22T09:00:00Z","fingerprint":"ff","status":{"state":"mystery"}}]`
+	silences := `[{"id":"99999999-9999-4999-8999-999999999999","startsAt":"2026-12-22T07:00:00Z",` +
+		`"endsAt":"2026-12-22T14:00:00Z","status":{"state":"mystery"},` +
+		`"matchers":[{"name":"alertname","value":"Future","isRegex":false,"isEqual":true}]}]`
+	cli := setup(t, routes(statusBody, alerts, silences))
+	res, err := cli.Snapshot(context.Background(), "svc", Filters{}, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 2 {
+		t.Fatalf("items = %d, want the alert and the silence", len(res.Items))
+	}
+	for _, item := range res.Items {
+		if item.Attributes["state"] != "unknown" {
+			t.Fatalf("state = %v, want unknown", item.Attributes["state"])
+		}
+		if item.Severity != evidence.SeverityUnknown {
+			t.Fatalf("severity = %s, want unknown", item.Severity)
+		}
+	}
+}
+
 // TestStatusNeedsAClusterState detects a JSON body of another service that
 // passes the API v2 check. An empty alert list would then look healthy.
 func TestStatusNeedsAClusterState(t *testing.T) {
@@ -719,6 +745,24 @@ func TestSelectionKeepsTheFiringAlertOverALaterPastEndsAtAlert(t *testing.T) {
 	}
 	if got := res.Items[0].Attributes["alertname"]; got != "Firing" {
 		t.Fatalf("kept %v, want the alert that still fires", got)
+	}
+}
+
+// TestRequestedBoundClampsToClientMaxItems detects a requested bound above the
+// client budget that raises the record bound. The configured budget wins.
+func TestRequestedBoundClampsToClientMaxItems(t *testing.T) {
+	alerts := `[` +
+		`{"labels":{"alertname":"One"},"startsAt":"2026-12-22T06:00:00Z","fingerprint":"f1"},` +
+		`{"labels":{"alertname":"Two"},"startsAt":"2026-12-22T07:00:00Z","fingerprint":"f2"},` +
+		`{"labels":{"alertname":"Three"},"startsAt":"2026-12-22T08:00:00Z","fingerprint":"f3"}]`
+	cli := setup(t, routes(statusBody, alerts, `[]`))
+	cli.MaxItems = 2
+	res, err := cli.Snapshot(context.Background(), "svc", Filters{}, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 2 || !res.Truncated {
+		t.Fatalf("items = %d truncated = %t, want the client bound of 2", len(res.Items), res.Truncated)
 	}
 }
 

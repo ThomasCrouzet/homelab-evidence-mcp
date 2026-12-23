@@ -146,6 +146,60 @@ func TestSnapshotStates(t *testing.T) {
 	}
 }
 
+// A bound that cuts the item list keeps a guest in error and drops a running one.
+func TestItemBoundKeepsAFailedGuest(t *testing.T) {
+	cluster := `{"data":[
+		{"type":"node","node":"node-a","status":"online"},
+		{"type":"qemu","node":"node-a","vmid":101,"status":"running"},
+		{"type":"qemu","node":"node-a","vmid":102,"status":"running"},
+		{"type":"qemu","node":"node-a","vmid":103,"status":"io-error"}]}`
+	client, _ := setup(t, map[string]string{"/cluster/resources": cluster})
+	client.MaxItems = 2
+	result, err := client.Snapshot(context.Background(), "cluster", Options{Nodes: []string{"node-a"}, Guests: []int{101, 102, 103}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 2 || !result.Truncated {
+		t.Fatalf("items=%d truncated=%t", len(result.Items), result.Truncated)
+	}
+	byID := map[string]evidence.Item{}
+	for _, item := range result.Items {
+		byID[item.SourceID] = item
+	}
+	if failed, ok := byID["guest/103"]; !ok || failed.Severity != evidence.SeverityWarning {
+		t.Fatalf("the bound cut the failed guest: %+v", result.Items)
+	}
+	if result.Items[0].SourceID != "node/node-a" {
+		t.Fatalf("the kept items lost the published order: %+v", result.Items)
+	}
+}
+
+// A bound that cuts the node rows keeps an offline node and drops an online one.
+func TestRowBoundKeepsAnOfflineNode(t *testing.T) {
+	cluster := `{"data":[
+		{"type":"node","node":"node-a","status":"online"},
+		{"type":"node","node":"node-b","status":"online"},
+		{"type":"node","node":"node-c","status":"offline"}]}`
+	client, _ := setup(t, map[string]string{"/cluster/resources": cluster})
+	client.MaxItems = 2
+	result, err := client.Snapshot(context.Background(), "cluster", Options{Nodes: []string{"node-a", "node-b", "node-c"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Truncated {
+		t.Fatal("the row bound did not report the cut")
+	}
+	var offline bool
+	for _, item := range result.Items {
+		if item.SourceID == "node/node-c" && item.Severity == evidence.SeverityWarning {
+			offline = true
+		}
+	}
+	if !offline {
+		t.Fatalf("the row bound cut the offline node: %+v", result.Items)
+	}
+}
+
 func TestSnapshotStatesAcrossCluster(t *testing.T) {
 	cli, _ := setup(t, map[string]string{
 		"/cluster/resources": fixture(t, "cluster-resources-9.x.json"),
@@ -580,8 +634,8 @@ func TestTaskEndBeforeStartKeepsTheFinalState(t *testing.T) {
 	if state, _ := item.Attributes["state"].(string); state != "ok" {
 		t.Fatalf("state = %v, want the final status text", state)
 	}
-	if current, ok := item.Attributes["current"].(bool); ok && current {
-		t.Fatal("an ended task is marked current")
+	if current, ok := item.Attributes["current"].(bool); !ok || current {
+		t.Fatalf("an ended task current = %v, present = %t, want false", current, ok)
 	}
 }
 
@@ -608,6 +662,41 @@ func TestTaskRetentionDoesNotMoveTheWindowStart(t *testing.T) {
 	for index, want := range []bool{true, false} {
 		if _, got := res.Items[index].Attributes["started_before_window"]; got != want {
 			t.Fatalf("item %d: started_before_window present = %t, want %t", index, got, want)
+		}
+	}
+}
+
+// TestTaskUnknownStateOmitsCurrent checks that a task with an unknown state
+// does not state current=false as a fact. A known state keeps the attribute.
+func TestTaskUnknownStateOmitsCurrent(t *testing.T) {
+	start := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	end := start.Add(time.Hour)
+	body := `{"data":[` +
+		taskRowAt("UPID:example-a:31:31:31:vzdump:101:root@pam:", start.Add(10*time.Minute), start.Add(20*time.Minute), "") + `,` +
+		taskRowAt("UPID:example-a:32:32:32:vzdump:101:root@pam:", start.Add(10*time.Minute), start.Add(20*time.Minute), "unexpected status") + `,` +
+		taskRowAt("UPID:example-a:33:33:33:vzdump:101:root@pam:", start.Add(10*time.Minute), start.Add(20*time.Minute), "OK") +
+		`]}`
+	cli, _ := setup(t, map[string]string{"/nodes/example-a/tasks": body})
+	res, err := cli.Tasks(context.Background(), "cluster", baseOptions(), start, end)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 3 {
+		t.Fatalf("items = %d, want 3", len(res.Items))
+	}
+	for index, item := range res.Items {
+		state, _ := item.Attributes["state"].(string)
+		if index < 2 {
+			if state != "unknown" {
+				t.Fatalf("item %d state = %q, want unknown", index, state)
+			}
+			if value, ok := item.Attributes["current"]; ok {
+				t.Fatalf("item %d states current=%v for an unknown state", index, value)
+			}
+			continue
+		}
+		if value, ok := item.Attributes["current"]; !ok || value != false {
+			t.Fatalf("known ok task current = %v, present = %t", value, ok)
 		}
 	}
 }

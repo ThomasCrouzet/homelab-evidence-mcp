@@ -354,7 +354,7 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, opts Options) (
 	if c.MaxItems > 0 && c.MaxItems < nodesBound {
 		nodesBound = c.MaxItems
 	}
-	result.Omitted += applyBound(&nodes, nodesBound, &result)
+	result.Omitted += applyBound(&nodes, nodesBound, &result, nodeRowSeverity)
 	guessBound := opts.MaxGuests
 	if guessBound <= 0 {
 		guessBound = defaultGuests
@@ -362,15 +362,7 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, opts Options) (
 	if c.MaxItems > 0 && c.MaxItems < guessBound {
 		guessBound = c.MaxItems
 	}
-	result.Omitted += applyBound(&guests, guessBound, &result)
-	storageBound := opts.MaxStorages
-	if storageBound <= 0 {
-		storageBound = defaultStorages
-	}
-	if c.MaxItems > 0 && c.MaxItems < storageBound {
-		storageBound = c.MaxItems
-	}
-	result.Omitted += applyBound(&storages, storageBound, &result)
+	result.Omitted += applyBound(&guests, guessBound, &result, guestRowSeverity)
 
 	// Optional node status for each configured online node.
 	nodeLoad := map[string]float64{}
@@ -452,6 +444,19 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, opts Options) (
 		}
 		storageDetail[node] = detail
 	}
+
+	// The detail read proves an inactive storage, so the storage bound follows it.
+	storageBound := opts.MaxStorages
+	if storageBound <= 0 {
+		storageBound = defaultStorages
+	}
+	if c.MaxItems > 0 && c.MaxItems < storageBound {
+		storageBound = c.MaxItems
+	}
+	result.Omitted += applyBound(&storages, storageBound, &result, func(row resourceRow) evidence.Severity {
+		_, severity, _, _ := storageState(row, storageDetail[row.Node][row.Storage])
+		return severity
+	})
 
 	// A node name that only the source gives becomes an opaque identifier.
 	nodeID := func(node string) string {
@@ -569,23 +574,37 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, opts Options) (
 		items[i].Order = i + 1
 	}
 	if c.MaxItems > 0 && len(items) > c.MaxItems {
-		result.Omitted += len(items) - c.MaxItems
-		result.Truncated = true
-		items = items[:c.MaxItems]
+		kept, cut := evidence.KeepWorst(items, c.MaxItems)
+		result.Omitted += len(items) - len(kept)
+		items = kept
+		result.Truncated = result.Truncated || cut
 	}
 	result.Items = items
 	return result, nil
 }
 
-// applyBound truncates a selected slice to max and records the loss.
-func applyBound[T any](rows *[]T, max int, result *Result) int {
-	if max <= 0 || len(*rows) <= max {
+// applyBound truncates a selected slice to max and records the loss. It keeps
+// the rows whose state is worst first, so a bound never hides a failed row.
+func applyBound[T any](rows *[]T, max int, result *Result, severity func(T) evidence.Severity) int {
+	kept, omitted := evidence.KeepWorstRows(*rows, max, severity)
+	if omitted == 0 {
 		return 0
 	}
-	omitted := len(*rows) - max
-	*rows = (*rows)[:max]
+	*rows = kept
 	result.Truncated = true
 	return omitted
+}
+
+// nodeRowSeverity gives the severity of one node row before the item exists.
+func nodeRowSeverity(row resourceRow) evidence.Severity {
+	_, severity := nodeState(row.Status)
+	return severity
+}
+
+// guestRowSeverity gives the severity of one guest row before the item exists.
+func guestRowSeverity(row resourceRow) evidence.Severity {
+	_, severity := guestState(row.Status)
+	return severity
 }
 
 // missingItem gives the explicit outcome of one expected object that the
@@ -842,7 +861,9 @@ func (c *Client) Tasks(ctx context.Context, serviceID string, opts Options, star
 			"state":             state,
 			"source_time_known": true,
 			"source_zone_known": true,
-			"current":           state == "running",
+		}
+		if state != "unknown" {
+			attrs["current"] = state == "running"
 		}
 		if entry.beforeStart {
 			attrs["started_before_window"] = true

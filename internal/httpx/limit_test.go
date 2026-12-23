@@ -75,6 +75,28 @@ func waitForLimitState(t *testing.T, what string, condition func() bool) {
 	}
 }
 
+// TestUsagePrunesTheWindow detects admissions that are outside the sliding
+// minute and still counted.
+func TestUsagePrunesTheWindow(t *testing.T) {
+	clock := newRetryClock()
+	l := newSourceLimiter(SourceLimits{MaxRequestsPerMinute: 5, MaxInFlight: 2}, clock.Now)
+	for range 3 {
+		release, err := l.acquire(context.Background())
+		if err != nil {
+			t.Fatalf("acquire: %v", err)
+		}
+		release()
+	}
+	if _, admitted := l.usage(); admitted != 3 {
+		t.Fatalf("admitted = %d, want 3 in the window", admitted)
+	}
+	clock.Advance(2 * time.Minute)
+	inFlight, admitted := l.usage()
+	if inFlight != 0 || admitted != 0 {
+		t.Fatalf("usage after two minutes = (%d, %d), want (0, 0)", inFlight, admitted)
+	}
+}
+
 // TestRateCeilingPerSource proves the sliding-minute ceiling of one source and
 // the independence of another source on the same client.
 func TestRateCeilingPerSource(t *testing.T) {
@@ -147,8 +169,8 @@ func TestConcurrencyCeilingPerSource(t *testing.T) {
 			errs <- err
 		}(path)
 	}
-	waitForLimitState(t, "both callers to enter the request path", func() bool {
-		return client.Stats().Misses >= 2
+	waitForLimitState(t, "both callers and the first upstream request", func() bool {
+		return client.Stats().Misses >= 2 && server.calls.Load() >= 1
 	})
 	if got := server.calls.Load(); got != 1 {
 		t.Fatalf("upstream requests=%d, want 1 while the only slot is busy", got)

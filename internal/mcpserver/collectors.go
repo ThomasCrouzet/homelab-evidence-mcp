@@ -212,7 +212,7 @@ func collectHCWindow(ctx context.Context, host registry.Host, serviceID string, 
 				return nil, err
 			}
 			f := healthchecks.FilterFromRef(&ref)
-			// Historical selection must not depend on the current state.
+			// A status filter must not hide a check that recovered.
 			f.Status = ""
 			transition, err = cli.Transitions(ctx, serviceID, f, start, end)
 			return transition.Items, err
@@ -470,6 +470,27 @@ func collectBeszelWindow(ctx context.Context, host registry.Host, serviceID stri
 	markBeszelCollection(&outcome, items)
 	markEmpty(&outcome)
 	return outcome, items
+}
+
+// runCollectorSet runs each collector function with at most
+// maxCollectionWorkers reads in flight. A canceled call stops the wait for a
+// free slot, and the collector then reports the ended context as its outcome,
+// so every bound source has one outcome.
+func runCollectorSet(ctx context.Context, reads []func()) {
+	slots := make(chan struct{}, maxCollectionWorkers)
+	var wg sync.WaitGroup
+	for _, read := range reads {
+		wg.Go(func() {
+			select {
+			case slots <- struct{}{}:
+				defer func() { <-slots }()
+			case <-ctx.Done():
+				// The collector reports the ended context as the outcome.
+			}
+			read()
+		})
+	}
+	wg.Wait()
 }
 
 // markBeszelCollection reports page-age or pagination uncertainty.

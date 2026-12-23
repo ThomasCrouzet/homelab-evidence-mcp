@@ -164,8 +164,9 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 		result.Items = append(result.Items, c.deviceItem(serviceID, id, record, collected, retrieved))
 	}
 	if len(result.Items) > limit {
-		result.Items = result.Items[:limit]
-		result.Truncated = true
+		var cut bool
+		result.Items, cut = evidence.KeepWorst(result.Items, limit)
+		result.Truncated = cut
 	}
 	for index := range result.Items {
 		result.Items[index].Order = index
@@ -220,11 +221,10 @@ func (c *Client) get(ctx context.Context, path string) ([]byte, time.Time, time.
 		headers[name] = value
 	}
 	headers["Accept"] = "application/json"
-	resp, body, err := c.HTTP.Get(httpx.WithoutStore(ctx), c.DestName, path, headers)
+	resp, body, err := c.HTTP.Get(httpx.WithoutStore(ctx), c.DestName, path, headers) //nolint:bodyclose // the client closes the body
 	if err != nil {
 		return nil, time.Time{}, time.Time{}, err
 	}
-	defer func() { _ = resp.Body.Close() }()
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusUnauthorized, http.StatusForbidden:

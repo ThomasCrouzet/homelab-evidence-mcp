@@ -339,15 +339,24 @@ func (c *Client) TransitionsFrom(ctx context.Context, snapshot Snapshot, service
 	}
 	matched = orderChecks(matched)
 	if len(matched) > maxTransitionChecks {
-		result.Omitted = len(matched) - maxTransitionChecks
 		result.Truncated = true
-		matched = matched[:maxTransitionChecks]
+		// The checks list does not tell which check changed in the window. A
+		// check that fails now goes first. Any other state, such as new or
+		// paused, proves no failure and gets no priority over a recovered check.
+		matched, result.Omitted = evidence.KeepWorstRows(matched, maxTransitionChecks, func(ch check) evidence.Severity {
+			switch st := strings.ToLower(strings.TrimSpace(ch.Status)); st {
+			case "down", "grace":
+				return statusSeverity(st)
+			default:
+				return evidence.SeverityInfo
+			}
+		})
 	}
 
-	// The flips endpoint takes Unix seconds. The upstream bounds are exclusive:
-	// start is newer than the value and end is older than the value. Widen each
-	// bound by one second so the local inclusive filter sees every candidate,
-	// including a flip exactly on a boundary or inside a sub-second bound.
+	// The flips endpoint takes Unix seconds. The upstream start bound is
+	// inclusive and the upstream end bound is exclusive. Widen each bound by one
+	// second so the local inclusive filter sees every candidate, including a
+	// flip exactly on a boundary or inside a sub-second bound.
 	query := url.Values{}
 	query.Set("start", strconv.FormatInt(start.UTC().Unix()-1, 10))
 	query.Set("end", strconv.FormatInt(end.UTC().Unix()+1, 10))
@@ -475,6 +484,11 @@ func (c *Client) TransitionsFrom(ctx context.Context, snapshot Snapshot, service
 		if result.Unauthorized > 0 {
 			return result, fmt.Errorf("healthchecks authentication failed")
 		}
+		// A refusal by the request budget is a local limit, not an upstream
+		// fault. Keep the reason so the caller can report the budget.
+		if result.Budget > 0 {
+			return result, fmt.Errorf("healthchecks history requests refused by the request budget: %w", httpx.ErrRateLimitExceeded)
+		}
 		if result.Exhausted > 0 {
 			return result, fmt.Errorf("healthchecks history requests failed: %w", httpx.ErrRetryPolicyExhausted)
 		}
@@ -535,21 +549,13 @@ func (c *Client) transitionItem(serviceID string, ch check, at time.Time, up int
 
 func (c *Client) itemFrom(serviceID string, ch check, observedAt, retrievedAt time.Time) evidence.Item {
 	st, statusRedactions := c.Redact.ApplyLower(strings.TrimSpace(ch.Status))
-	var sev evidence.Severity
+	sev := statusSeverity(st)
 	rawSummary := fmt.Sprintf("healthchecks %q status=%s", ch.Name, st)
 	switch st {
-	case "up":
-		sev = evidence.SeverityInfo
 	case "grace":
-		sev = evidence.SeverityWarning
 		rawSummary = fmt.Sprintf("healthchecks %q is in grace", ch.Name)
 	case "down":
-		sev = evidence.SeverityError
 		rawSummary = fmt.Sprintf("healthchecks %q is down", ch.Name)
-	case "paused", "new":
-		sev = evidence.SeverityWarning
-	default:
-		sev = evidence.SeverityUnknown
 	}
 
 	name, nameRedactions, nameCut := redaction.ApplyAndTruncate(c.Redact, ch.Name, 256)
@@ -654,6 +660,20 @@ func orderChecks(checks []check) []check {
 		)
 	})
 	return ordered
+}
+
+// statusSeverity gives the severity of a lower case check status.
+func statusSeverity(status string) evidence.Severity {
+	switch status {
+	case "up":
+		return evidence.SeverityInfo
+	case "grace", "paused", "new":
+		return evidence.SeverityWarning
+	case "down":
+		return evidence.SeverityError
+	default:
+		return evidence.SeverityUnknown
+	}
 }
 
 func safeSourceID(ch check) string {

@@ -524,3 +524,30 @@ func TestDecodeMessages_ArrayTermination(t *testing.T) {
 		})
 	}
 }
+
+// The server keeps a message whose time equals the "since" value (its SQL
+// filter is time >= since). A message exactly at the window start is evidence,
+// and a message one second earlier is not.
+func TestHistory_MessageAtWindowStartIsEvidence(t *testing.T) {
+	start := time.Date(2026, 7, 25, 2, 0, 0, 0, time.UTC)
+	var since string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		since = r.URL.Query().Get("since")
+		_, _ = fmt.Fprintf(w, `{"id":"at-start","time":%d,"event":"message","topic":"alerts","message":"first"}`+"\n", start.Unix())
+		_, _ = fmt.Fprintf(w, `{"id":"before","time":%d,"event":"message","topic":"alerts","message":"earlier"}`+"\n", start.Unix()-1)
+	}))
+	defer ts.Close()
+	hc := httpx.NewLockedClient(httpx.Options{Timeout: time.Second})
+	_ = hc.RegisterDestination("ntfy", ts.URL)
+	cli := &Client{HTTP: hc, DestName: "ntfy"}
+	result, err := cli.HistoryDetail(context.Background(), "media", "alerts", start, start.Add(time.Hour), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if since != fmt.Sprint(start.Unix()) {
+		t.Errorf("since=%q, want %d", since, start.Unix())
+	}
+	if len(result.Items) != 1 || result.Items[0].Attributes["message"] != "first" {
+		t.Fatalf("a message at the window start is missing: %+v", result.Items)
+	}
+}

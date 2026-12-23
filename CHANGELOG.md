@@ -166,6 +166,20 @@ This file records project changes. Its format uses
 
 ### Fixed
 
+- Accept a long tenant name with word segments in the `X-Scope-OrgID` header. The
+  configuration check refused it as a literal secret.
+- Keep a failure when a limit cuts `service_status` or `failed_crons`. The item
+  limit and the byte budget kept the newest items, so a response could omit the
+  only failed check and keep healthy checks. The worst severity now goes first,
+  then the newest item.
+- Count the items that the item limit cuts in `omitted_items` of `service_status`
+  and `failed_crons`. The field counted only the byte budget.
+- Read the history of a failed Healthchecks check before the history of a healthy
+  one when a binding selects more checks than the history limit.
+- Report `request_budget_exceeded`, not `upstream_error`, when the request limit
+  refuses each Healthchecks history request.
+- Count the lines that `search_logs` gives, not the lines before the byte budget,
+  in `source.item_count`.
 - Keep one order for concurrent snapshot items. Snapshot reads less than one
   second apart sort by source and service, so two runs give the same order.
   `order_confidence` does not change.
@@ -181,6 +195,15 @@ This file records project changes. Its format uses
 
 ### Security
 
+- Redact a secret JSON field inside an escaped JSON string, at one to three
+  escape levels, and an array or a number under a secret key.
+- Redact a key that ends with a secret word, such as `db_password`,
+  `clientSecret`, or `X-Api-Key`, and a passphrase.
+- Redact the credential of the `Authorization` schemes that `SECURITY.md` lists,
+  such as `Digest`, `AWS4-HMAC-SHA256`, `Token`, `ApiKey`, `OAuth`, `SharedKey`,
+  and `Hawk`, and the signature of a signed URL.
+- Refuse a token from `token_env` or `token_file` that contains a control
+  character other than a horizontal tab. The error does not show the value.
 - Redact each `auth` secret, its joined and base64 forms, and their URL-escaped
   and JSON-escaped forms.
 - Remove scalar values and anchor names from YAML parse errors, because a

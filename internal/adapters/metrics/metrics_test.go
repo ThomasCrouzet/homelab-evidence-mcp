@@ -303,6 +303,42 @@ func TestReadEmptyBodyIsEmptyResult(t *testing.T) {
 	}
 }
 
+// TestReadSampleBoundUsesClientMax detects a read that ignores the client
+// sample budget when the request asks for more samples.
+func TestReadSampleBoundUsesClientMax(t *testing.T) {
+	var body strings.Builder
+	body.WriteString("# TYPE api_up gauge\n")
+	for index := range 10 {
+		body.WriteString("api_up{job=\"n" + string(rune('0'+index)) + "\"} 1\n")
+	}
+	http, engine := serve(t, "text/plain; version=0.0.4", body.String())
+	cli := newClient(http, engine)
+	cli.MaxSamples = 2
+	result, err := cli.Read(context.Background(), Request{
+		ServiceID: "app", Families: []string{"api_up"}, Labels: []string{"job"}, Limit: 10,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 2 || !result.Truncated || result.Complete() {
+		t.Fatalf("items=%d truncated=%v complete=%v, want the client bound of 2", len(result.Items), result.Truncated, result.Complete())
+	}
+}
+
+// TestReadNeedsDestination detects a client without a destination name that
+// reaches the HTTP client.
+func TestReadNeedsDestination(t *testing.T) {
+	http, engine := serve(t, "text/plain; version=0.0.4", "# TYPE api_up gauge\napi_up 1\n")
+	cli := newClient(http, engine)
+	cli.DestName = ""
+	_, err := cli.Read(context.Background(), Request{
+		ServiceID: "app", Families: []string{"api_up"}, Labels: []string{},
+	})
+	if err == nil || !strings.Contains(err.Error(), "no destination") {
+		t.Fatalf("error %v does not name the missing destination", err)
+	}
+}
+
 func TestReadDiscardsMalformedSample(t *testing.T) {
 	body := "# TYPE api_up gauge\napi_up 1\napi_up broken\napi_up{job=\"api\"} 2\n"
 	http, engine := serve(t, "text/plain; version=0.0.4", body)

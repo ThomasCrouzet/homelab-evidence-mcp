@@ -71,12 +71,28 @@ Sources:
 ### Exporter alternative
 
 Run an exporter next to Pi-hole. The exporter owns the Pi-hole credential and
-publishes Prometheus text at one fixed destination. An adapter for that text
-could read it with `GET`:
+publishes Prometheus text at one fixed destination. The `metrics` adapter reads
+that text with one `GET`, so the destination is a valid `base_url` of a
+`metrics` source:
 
-```text
-http://pihole-exporter.example.internal:9617/metrics
+```yaml
+sources:
+  pihole-exporter:
+    kind: metrics
+    base_url: http://pihole-exporter.example.internal:9617
+services:
+  - id: dns
+    display_name: DNS
+    sources:
+      metrics:
+        source: pihole-exporter
+        families: [pihole_queries_total]
+        labels: [status]
 ```
+
+The adapter adds the fixed path `/metrics` and states `Accept` for Prometheus
+text 0.0.4 and OpenMetrics 1.0. Both allowlists are mandatory. See
+[API compatibility](api-compatibility.md#metrics).
 
 Use these rules for the exporter:
 
@@ -87,8 +103,6 @@ Use these rules for the exporter:
 - Keep the exporter outside this repository. This project does not audit it.
 - Read the exposition format in the
   [Prometheus exposition formats](https://prometheus.io/docs/instrumenting/exposition_formats/).
-- The server has no Prometheus text adapter today, so it cannot read this
-  endpoint. Do not configure the endpoint as a `base_url`.
 
 ## TrueNAS 26 and 27
 
@@ -170,6 +184,7 @@ WebSocket, session login, or a query credential to an adapter.
 
 ## Limits of this page
 
-No adapter reads an exporter endpoint today, so no fixture covers these
-examples. An adapter that adds Prometheus text must add a fixture for each
-example that it supports, and must update this page.
+The `metrics` adapter reads these examples when the exporter serves the fixed
+path `/metrics` without a query. Its fixtures are in
+`internal/adapters/upstream/testdata/metrics`. An exposition shape that differs
+from those fixtures needs a fixture and an entry on this page.

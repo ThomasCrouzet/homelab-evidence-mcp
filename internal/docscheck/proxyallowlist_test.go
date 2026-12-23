@@ -11,8 +11,9 @@ package docscheck
 //
 // TestProxyExamplesDenyWritesAndUnlistedPaths runs the Caddy binary on the
 // example. It proves that a permitted request passes and that a write method, an
-// unlisted path, and an incomplete query string are denied. It skips when the
-// caddy binary is absent from PATH.
+// unlisted path, and an incomplete query string are denied. It fails when
+// HEM_CADDY_REQUIRED is set and the binary is absent. Otherwise it skips when
+// the caddy binary is absent from PATH.
 
 import (
 	"context"
@@ -751,11 +752,17 @@ func certificateFile(t *testing.T, server *httptest.Server) string {
 	return path
 }
 
-// TestProxyExamplesDenyWritesAndUnlistedPaths runs the Caddy binary on each
-// example against a local upstream. It skips when the binary is absent.
+// TestProxyExamplesDenyWritesAndUnlistedPaths runs the Caddy binary on the
+// example. It proves that a permitted request passes and that a write method, an
+// unlisted path, and an incomplete query string are denied. It fails when
+// HEM_CADDY_REQUIRED is set and the binary is absent. Otherwise it skips when
+// the caddy binary is absent from PATH.
 func TestProxyExamplesDenyWritesAndUnlistedPaths(t *testing.T) {
 	binary, err := exec.LookPath("caddy")
 	if err != nil {
+		if os.Getenv("HEM_CADDY_REQUIRED") == "1" {
+			t.Fatalf("HEM_CADDY_REQUIRED is set, but the caddy binary is not in PATH")
+		}
 		t.Skip("the caddy binary is absent, so the live route check is skipped")
 	}
 	for _, example := range proxyExamples {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -26,6 +27,43 @@ func setup(t *testing.T, handler http.HandlerFunc) *Client {
 	}
 	eng, _ := redaction.New(nil)
 	return &Client{HTTP: hc, DestName: "gatus", Redact: eng, Now: func() time.Time { return fixed }}
+}
+
+// The status route gives every endpoint, so a failing endpoint at the end of a
+// long list is not cut. The adapter has no endpoint bound.
+func TestStatusKeepsAFailingEndpointAtTheEndOfALongList(t *testing.T) {
+	payload := make([]map[string]any, 0, 101)
+	for index := 1; index <= 100; index++ {
+		payload = append(payload, map[string]any{
+			"name": fmt.Sprintf("endpoint-%03d", index),
+			"key":  fmt.Sprintf("endpoint-%03d", index),
+			"results": []map[string]any{
+				{"success": true, "status": 200, "timestamp": "2026-07-25T11:00:00Z"},
+			},
+		})
+	}
+	payload = append(payload, map[string]any{
+		"name": "endpoint-101",
+		"key":  "endpoint-101",
+		"results": []map[string]any{
+			{"success": false, "status": 503, "timestamp": "2026-07-25T11:00:00Z"},
+		},
+	})
+	b, _ := json.Marshal(payload)
+	cli := setup(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/endpoints/statuses" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(b)
+	})
+	item, err := cli.Status(context.Background(), "app", "endpoint-101")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if item.Attributes["found"] != true || item.Severity != evidence.SeverityError {
+		t.Fatalf("failing endpoint was cut: %+v", item)
+	}
 }
 
 func TestStatus_LatestByTimestampNotOrder(t *testing.T) {
@@ -575,5 +613,98 @@ func TestStatus_RedactsAllTextAttributes(t *testing.T) {
 	}
 	if item.RedactionsApplied == 0 {
 		t.Fatal("redaction data is missing")
+	}
+}
+
+// An upstream error text is redacted, bounded and marked as untrusted data.
+func TestStatusErrorTextIsRedactedAndBounded(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		long := strings.Repeat("x", 400)
+		payload := []map[string]any{{
+			"name": "api",
+			"key":  "api",
+			"results": []map[string]any{{
+				"success":   false,
+				"status":    500,
+				"timestamp": "2026-07-25T11:00:00Z",
+				"errors": []string{
+					"token=abc123 " + long,
+					"second", "third", "fourth", "fifth", "sixth",
+					"seventh", "eighth", "ninth", "tenth", "eleventh",
+				},
+			}},
+		}}
+		_ = json.NewEncoder(w).Encode(payload)
+	}))
+	t.Cleanup(ts.Close)
+	hc := httpx.NewLockedClient(httpx.Options{Timeout: 2 * time.Second})
+	if err := hc.RegisterDestination("gatus", ts.URL); err != nil {
+		t.Fatal(err)
+	}
+	eng, err := redaction.New([]redaction.Rule{{Exact: "abc123"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cli := &Client{HTTP: hc, DestName: "gatus", Redact: eng, Now: func() time.Time {
+		return time.Date(2026, 7, 25, 12, 0, 0, 0, time.UTC)
+	}}
+	item, err := cli.Status(context.Background(), "app", "api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	texts, ok := item.Attributes["errors"].([]string)
+	if !ok || len(texts) != 10 {
+		t.Fatalf("errors=%T %v", item.Attributes["errors"], texts)
+	}
+	if strings.Contains(texts[0], "abc123") {
+		t.Errorf("error text kept the secret: %q", texts[0])
+	}
+	if runes := []rune(texts[0]); len(runes) > 256 {
+		t.Errorf("error text is %d runes, want at most 256", len(runes))
+	}
+	if !item.Truncated || item.RedactionsApplied == 0 {
+		t.Errorf("truncated=%v redactions=%d", item.Truncated, item.RedactionsApplied)
+	}
+}
+
+func TestStatusTenErrorsAreNotTruncated(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		payload := []map[string]any{{
+			"name": "api",
+			"key":  "api",
+			"results": []map[string]any{{
+				"success":   false,
+				"status":    500,
+				"timestamp": "2026-07-25T11:00:00Z",
+				"errors": []string{
+					"one", "two", "three", "four", "five",
+					"six", "seven", "eight", "nine", "ten",
+				},
+			}},
+		}}
+		_ = json.NewEncoder(w).Encode(payload)
+	}))
+	t.Cleanup(ts.Close)
+	hc := httpx.NewLockedClient(httpx.Options{Timeout: 2 * time.Second})
+	if err := hc.RegisterDestination("gatus", ts.URL); err != nil {
+		t.Fatal(err)
+	}
+	eng, err := redaction.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cli := &Client{HTTP: hc, DestName: "gatus", Redact: eng, Now: func() time.Time {
+		return time.Date(2026, 7, 25, 12, 0, 0, 0, time.UTC)
+	}}
+	item, err := cli.Status(context.Background(), "app", "api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	texts, ok := item.Attributes["errors"].([]string)
+	if !ok || len(texts) != 10 {
+		t.Fatalf("errors=%T %v", item.Attributes["errors"], texts)
+	}
+	if item.Truncated {
+		t.Error("ten errors fit the bound and must not set truncated")
 	}
 }

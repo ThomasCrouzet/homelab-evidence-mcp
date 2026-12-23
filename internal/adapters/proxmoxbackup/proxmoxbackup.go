@@ -384,13 +384,15 @@ func (c *Client) collectTasks(ctx context.Context, serviceID, datastore, node st
 		attrs := map[string]any{
 			"task_type":           taskType,
 			"state":               state,
-			"current":             state == "running",
 			"source_time_known":   true,
 			"source_zone_known":   true,
 			"backup_window_start": start.Format(time.RFC3339),
 			"backup_window_end":   end.Format(time.RFC3339),
 			"history_scope":       "task_window",
 			"window_clamped":      result.WindowClamped,
+		}
+		if state != "unknown" {
+			attrs["current"] = state == "running"
 		}
 		if cand.before {
 			attrs["started_before_window"] = true

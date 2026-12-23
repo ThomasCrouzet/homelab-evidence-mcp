@@ -74,7 +74,7 @@ jobs:
           git diff --exit-code -- go.mod go.sum
           go mod verify
 
-      - name: Version consistency
+      - name: Version files agree (version.txt, Makefile, CHANGELOG.md)
         run: ./scripts/check-version.sh "v$(make -s print-version)"
 
       - name: golangci-lint
@@ -83,7 +83,23 @@ jobs:
           version: v2.15.0
           args: --timeout=5m
 
+      - name: Install Caddy 2.11.9
+        run: |
+          version="2.11.9"
+          archive="caddy_${version}_linux_amd64.tar.gz"
+          expected="5b8cb7faf8726a2028ad96a66e54e6e81e8f361bc6175e5d22bbd997cc5177fb"
+          dir="$RUNNER_TEMP/caddy"
+          mkdir -p "$dir"
+          curl -fsSL -o "$dir/$archive" \
+            "https://github.com/caddyserver/caddy/releases/download/v${version}/${archive}"
+          printf '%s  %s\n' "$expected" "$dir/$archive" | sha256sum -c -
+          tar -xzf "$dir/$archive" -C "$dir" caddy
+          "$dir/caddy" version
+          echo "$dir" >> "$GITHUB_PATH"
+
       - name: Race detection and coverage
+        env:
+          HEM_CADDY_REQUIRED: "1"
         run: |
           go test ./... -race -coverprofile=coverage.out -covermode=atomic \
             -count=1 -skip '^TestStdio'

@@ -27,6 +27,7 @@ type regexRule struct {
 type Engine struct {
 	exact      []exactRule
 	regexps    []regexRule
+	scanners   []scanRule
 	configured int
 	builtin    int
 }
@@ -63,6 +64,11 @@ func (e *Engine) MatchedRules(s string) []int {
 			}
 		}
 	}
+	for _, rule := range e.scanners {
+		if rule.scan(s, nil) {
+			seen[rule.index] = true
+		}
+	}
 	var out []int
 	for index, hit := range seen {
 		if hit {
@@ -94,29 +100,46 @@ func New(rules []Rule) (*Engine, error) {
 		}
 	}
 	// Built-in patterns remain active. They do not replace a DLP system.
-	builtins := []string{
-		`(?i)"(password|passwd|pwd|secret|token|api[_-]?key|authorization|cookie|set-cookie)"\s*:\s*"(?:\\.|[^"\\])*"`,
-		`(?i)(((proxy-)?authorization)\s*[:=]\s*)?(bearer|basic)\s+[a-z0-9\-._~+/]+=*`,
-		`(?i)(password|passwd|pwd|secret|token|api[_-]?key|authorization|bearer)\s*[=:]\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\S+)`,
-		`(?i)(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}`,
-		`(?i)sk-[A-Za-z0-9]{20,}`,
-		`(?i)AKIA[0-9A-Z]{16}`,
-		`(?is)-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----.*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----`,
-		`[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}`,
+	builtins := []struct {
+		offset  int
+		pattern string
+	}{
+		// These three released rules are a floor for the wider rules with the
+		// same numbers: text with unbalanced quotes, chained keys, or repeated
+		// scheme words stays redacted.
+		{0, `(?i)"(?:password|passwd|pwd|secret|token|api[_-]?key|authorization|cookie|set-cookie)"\s*:\s*"(?:\\.|[^"\\])*"`},
+		{2, `(?i)(?:password|passwd|pwd|secret|token|api[_-]?key|authorization|bearer)\s*[=:]\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\S+)`},
+		{1, `(?i)b(?:earer|asic)\s+[a-z0-9\-._~+/]+=*`},
+		// An authorization header carries a scheme word and its credential. A
+		// scheme with a parameter list redacts to the end of the line, and so
+		// does a cut quoted credential. A line that starts with a space or a tab
+		// continues the header. A bare bearer or basic credential keeps the
+		// older form.
+		{1, `(?i)(?:proxy-)?authorization\s*[:=]\s*(?:(?:digest|aws4-[a-z0-9-]+)\b(?:[ \t]*\r?\n[ \t]+)?|(?:oauth|hawk|mac|signature)(?:[ \t]+|[ \t]*\r?\n[ \t]+)[!#$%&'*+.^_\x60|~0-9a-z-]+(?:[ \t]*\r?\n[ \t]+|[ \t]*)=(?:[ \t]*\r?\n[ \t]+)?)(?:"(?:\\[^\r\n]|[^"\\\r\n]|\r?\n[ \t])*"|[,=][ \t]*\r?\n[ \t]+|\r?\n[ \t]+[,=](?:[ \t]*\r?\n[ \t]+)?|[^\r\n])*`},
+		{1, `(?i)(?:(?:proxy-)?authorization\s*[:=]\s*(?:token|bearer|basic|apikey|api-key|apitoken|negotiate|ntlm|pveapitoken|pbsapitoken|splunk|key|oauth|sharedkey|sharedkeylite|ssws|bot|googlelogin|hawk)(?:[ \t]+|[ \t]*\r?\n[ \t]+)|b(?:earer|asic)\s+)(?:"(?:\\[^\r\n]|[^"\\\r\n]|\r?\n[ \t])*"|'(?:\\[^\r\n]|[^'\\\r\n]|\r?\n[ \t])*'|["'][^\r\n]*|[^\s,;"']+)`},
+		{3, `(?i)(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}`},
+		{4, `(?i)sk-[A-Za-z0-9]{20,}`},
+		{5, `(?i)AKIA[0-9A-Z]{16}`},
+		{6, `(?is)-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----.*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----`},
+		{7, `[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}`},
 		// A Cookie or Set-Cookie header value continues to the end of its line.
 		// The pattern requires a name=value pair, so prose such as
 		// "the cookie: tasty" does not match. CR and LF end the header, which
 		// keeps adjacent lines intact.
-		`(?i)\b(set-cookie|cookie)\s*[:=][ \t]*[^=\s;\r\n]+=[^\r\n]*`,
+		{8, `(?i)\b(set-cookie|cookie)\s*[:=][ 	]*[^=\s;\r\n]+=[^\r\n]*`},
 	}
-	for j, p := range builtins {
-		re, err := regexp.Compile(p)
+	for _, b := range builtins {
+		re, err := regexp.Compile(b.pattern)
 		if err != nil {
 			return nil, fmt.Errorf("builtin redaction: %w", err)
 		}
-		e.regexps = append(e.regexps, regexRule{re: re, index: len(rules) + j})
+		e.regexps = append(e.regexps, regexRule{re: re, index: len(rules) + b.offset})
 	}
-	e.builtin = len(builtins)
+	e.scanners = []scanRule{
+		{index: len(rules) + 0, scan: scanJSONFields},
+		{index: len(rules) + 2, scan: scanKeyValueFields},
+	}
+	e.builtin = 9
 	return e, nil
 }
 
@@ -172,6 +195,12 @@ func (e *Engine) Mask(s string) []bool {
 				mark(start, end)
 			}
 		}
+	}
+	for _, rule := range e.scanners {
+		if covered == len(s) {
+			break
+		}
+		rule.scan(s, mark)
 	}
 	return redacted
 }

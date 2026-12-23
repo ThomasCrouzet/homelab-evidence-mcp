@@ -156,9 +156,11 @@ func (c *Client) Read(ctx context.Context, serviceID string, opts Options) (Resu
 	if limit <= 0 {
 		limit = defaultMaxItems
 	}
-	if len(items) > limit {
-		items = items[:limit]
-		result.Truncated = true
+	var truncated bool
+	items, truncated = evidence.KeepWorst(items, limit)
+	result.Truncated = truncated
+	for index := range items {
+		items[index].Order = index
 	}
 	result.Items = items
 

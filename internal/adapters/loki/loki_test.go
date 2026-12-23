@@ -591,3 +591,66 @@ func TestSearch_KeepsNegativeNanosecondTimestamps(t *testing.T) {
 		t.Fatalf("negative time order=%v", items)
 	}
 }
+
+func TestSearch_RequestsOneMoreLineThanLimit(t *testing.T) {
+	t0 := time.Date(2026, 7, 25, 11, 12, 0, 0, time.UTC)
+	var limitParam string
+	cli := setup(t, func(w http.ResponseWriter, r *http.Request) {
+		limitParam = r.URL.Query().Get("limit")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status": "success",
+			"data": map[string]any{
+				"resultType": "streams",
+				"result":     []map[string]any{},
+			},
+		})
+	})
+	_, _, err := cli.Search(context.Background(), QueryOptions{
+		ServiceID: "svc", Selector: `{container="one"}`,
+		Start: t0.Add(-time.Minute), End: t0.Add(time.Minute), Limit: 7,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if limitParam != "8" {
+		t.Fatalf("limit=%q, want 8", limitParam)
+	}
+}
+
+func TestSearch_TieKeepsTheLastResponsePosition(t *testing.T) {
+	t0 := time.Date(2026, 7, 25, 11, 12, 0, 0, time.UTC)
+	cli := setup(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status": "success",
+			"data": map[string]any{
+				"resultType": "streams",
+				"result": []map[string]any{
+					{
+						"stream": map[string]string{"container": "one"},
+						"values": [][]string{
+							{nano(t0), "first-same-time"},
+							{nano(t0), "second-same-time"},
+						},
+					},
+					{
+						"stream": map[string]string{"container": "one", "pod": "two"},
+						"values": [][]string{{nano(t0), "last-response-position"}},
+					},
+				},
+			},
+		})
+	})
+	items, truncated, err := cli.Search(context.Background(), QueryOptions{
+		ServiceID: "svc", Selector: `{container="one"}`,
+		Start: t0.Add(-time.Minute), End: t0.Add(time.Minute), Limit: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !truncated || len(items) != 1 {
+		t.Fatalf("items=%d truncated=%v", len(items), truncated)
+	}
+	if line, _ := items[0].Attributes["line"].(string); line != "last-response-position" {
+		t.Fatalf("line=%q, want the last response position", line)
+	}
+}

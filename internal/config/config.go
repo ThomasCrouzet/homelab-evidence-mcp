@@ -138,7 +138,7 @@ type TLS struct {
 // Source is a configured adapter. Per-source limits override the global
 // defaults from limits.
 type Source struct {
-	Kind       string // gatus | docker | loki | healthchecks | beszel | ntfy
+	Kind       string // one of BindingKinds(); the adapter reads it
 	BaseURL    string
 	APIVersion string // optional Docker Engine API prefix, for example v1.56
 	// MaxRequestsPerMinute bounds this source in a sliding minute. The value is
@@ -852,7 +852,7 @@ func parseSource(name string, fs fileSource, keys func() yamlKeys) (Source, Vali
 		if len(hv) > 4096 || hasControl(hv) {
 			errs = append(errs, keys().headerError(name, hk, "invalid header value"))
 		}
-		if looksLikeSecret(hv) {
+		if looksLikeSecret(hk, hv) {
 			errs = append(errs, keys().headerError(name, hk, "value looks like a literal secret"))
 		}
 	}
@@ -1161,12 +1161,45 @@ func lokiSpace(b byte) bool {
 	return b == ' ' || b == '\t' || b == '\n' || b == '\r'
 }
 
-func looksLikeSecret(v string) bool {
-	if len(v) >= 20 && regexp.MustCompile(`^[A-Za-z0-9_\-+/=]{20,}$`).MatchString(v) {
+// secretShapeRe matches the character set of an encoded credential.
+var secretShapeRe = regexp.MustCompile(`^[A-Za-z0-9_\-+/=]{20,}$`)
+
+var (
+	lowerSegmentRe = regexp.MustCompile(`^[a-z]+$`)
+	shortDigitsRe  = regexp.MustCompile(`^[0-9]{1,4}$`)
+)
+
+// looksLikeSecret reports a value that can be a credential. Only the
+// X-Scope-OrgID header accepts a long value with word segments, such as a
+// tenant identifier.
+func looksLikeSecret(header, v string) bool {
+	if len(v) >= 20 && secretShapeRe.MatchString(v) {
+		if strings.EqualFold(strings.TrimSpace(header), "X-Scope-OrgID") && tenantName(v) {
+			return false
+		}
 		return true
 	}
 	lv := strings.ToLower(v)
 	return strings.HasPrefix(lv, "bearer ") || strings.HasPrefix(lv, "basic ")
+}
+
+// tenantName reports a long lowercase name with a separator. Every part is a
+// lowercase word or at most four digits. Encoded data does not have that form.
+func tenantName(v string) bool {
+	if !strings.ContainsAny(v, "-_") {
+		return false
+	}
+	segments := strings.FieldsFunc(v, func(r rune) bool { return r == '-' || r == '_' })
+	// An empty part is not a name.
+	if len(segments) < 2 || strings.Count(v, "-")+strings.Count(v, "_")+1 != len(segments) {
+		return false
+	}
+	for _, segment := range segments {
+		if !lowerSegmentRe.MatchString(segment) && !shortDigitsRe.MatchString(segment) {
+			return false
+		}
+	}
+	return true
 }
 
 func hasControl(s string) bool {
@@ -1235,6 +1268,9 @@ func ResolveToken(src Source) (string, error) {
 		if isTemplatePlaceholder(v) {
 			return "", fmt.Errorf("token_env: value is a template placeholder")
 		}
+		if err := checkLegacyToken(v, "token_env"); err != nil {
+			return "", err
+		}
 		return v, nil
 	}
 	if src.TokenFile != "" {
@@ -1245,9 +1281,24 @@ func ResolveToken(src Source) (string, error) {
 		if isTemplatePlaceholder(v) {
 			return "", fmt.Errorf("token_file: value is a template placeholder")
 		}
+		if err := checkLegacyToken(v, "token_file"); err != nil {
+			return "", err
+		}
 		return v, nil
 	}
 	return "", nil
+}
+
+// checkLegacyToken refuses a legacy token that cannot go into a request
+// header. A horizontal tab stays valid, as in v0.3.0. The message does not
+// repeat the value.
+func checkLegacyToken(value, field string) error {
+	for _, r := range value {
+		if unicode.IsControl(r) && r != '	' {
+			return fmt.Errorf("%s: value must not contain control characters", field)
+		}
+	}
+	return nil
 }
 
 // AuthHeaders makes static headers and optional authentication.

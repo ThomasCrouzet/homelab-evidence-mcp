@@ -98,7 +98,8 @@ The server and the operator use these controls for secrets:
   `X-HTTP-Method-Override`, `X-Method-Override`, `X-Original-URL`, and
   `X-Rewrite-URL`. It also rejects representation and conditional headers such
   as `Accept-Encoding`, `Range`, `If-None-Match`, and `If-Modified-Since`.
-  A tenant header that does not change the method or target remains valid.
+  A static header value that looks like a literal secret is refused. Only the
+  `X-Scope-OrgID` tenant header accepts a long word-segment tenant name.
 - The server does not accept query strings, fragments, and userinfo in `base_url`.
 - Errors and capabilities do not show tokens, URLs, or destination hostnames.
   They use the logical source name.
@@ -107,6 +108,23 @@ The server and the operator use these controls for secrets:
   headers. It also includes other secret forms.
   A cookie header value continues to the end of its line. Content on other
   lines is not part of the header and remains unchanged.
+  An authorization header redacts the scheme word and its credential for these
+  schemes: `Basic`, `Bearer`, `Token`, `Key`, `ApiKey`, `Api-Key`, `ApiToken`,
+  `Negotiate`, `NTLM`, `PVEAPIToken`, `PBSAPIToken`, `Splunk`, `OAuth`,
+  `SharedKey`, `SharedKeyLite`, `SSWS`, `Bot`, `GoogleLogin`, and `Hawk`. A
+  `Digest` or `AWS4-*` header redacts to the end of its line, and so does an
+  `OAuth`, `Hawk`, `MAC`, or `Signature` header with a parameter list. A line
+  that starts with a space or a tab can continue a header. For another
+  scheme word, only that word is redacted, and the credential stays readable.
+  Add a configured rule for such a scheme. An unquoted value ends at the first
+  space, so the text after that space stays readable.
+  When the source cuts a quoted value or an array, the redaction can stop at the
+  line end. The redaction of a cut array includes the next line when that line
+  starts with `]`, `}`, or a comma. It also includes the next line when the text
+  before it ends with `[`, `{`, a comma, or a colon, and the next line starts a
+  string, an object, or an array. Other lines, such as a line that starts with a
+  number, `true`, `false`, or `null`, can stay readable. After many cut arrays in
+  one text, the redaction continues to the end of the text.
 - Configured authentication tokens are exact redaction rules, including values
   echoed without a label in source responses and cached evidence.
 - MCP error responses use the configured redaction rules.

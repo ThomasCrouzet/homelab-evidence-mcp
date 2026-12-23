@@ -67,10 +67,10 @@ The Docker adapter has this behavior:
   deprecated. Do not put a version in both `base_url` and `api_version`.
 - The adapter reads `Names`, `Image`, `State`, `Status`, some `Labels`, and
   `Created`.
-- A canonical `Names[0]` match wins over an alias. An exact-case match wins
-  over a case-folded match. More than one distinct container in the winning
-  stage gives an `ambiguous_binding` source error. Row order cannot select a
-  container.
+- An exact-case match wins over a case-folded match. Within one case mode, a
+  canonical `Names[0]` match wins over an alias. More than one distinct
+  container in the winning stage gives an `ambiguous_binding` source error.
+  Row order cannot select a container.
 - A missing container gives a missing item, not an empty list.
 - A network error or invalid JSON does not give an empty array without an error.
 - The adapter sends no request to `inspect`, `create`, `start`, `stop`, or
@@ -99,9 +99,8 @@ The Loki adapter has this behavior:
 - The request asks for one more line than the requested limit.
 - The adapter sorts candidate lines chronologically and builds evidence only
   for the newest requested lines.
-- Equal timestamps in one stream keep their response position. Across streams,
-  the stream identity is the stable tie-break. Opaque evidence ids do not
-  decide order or truncation.
+- Equal timestamps keep their response position, also across streams. Opaque
+  evidence ids do not decide order or truncation.
 - The adapter parses the equality labels in the configured selector before the
   request. A returned stream that does not contain every configured label
   value is discarded. It cannot become evidence for the service.
@@ -176,12 +175,14 @@ The Healthchecks adapter has this behavior:
 - `history_mode: transitions` reads
   `GET /api/v3/checks/<unique_key>/flips/?start=<unix>&end=<unix>` for
   windowed `failed_crons` and `incident_context`. Both bounds are Unix
-  seconds. The adapter widens each exclusive upstream bound by one second,
-  then applies the requested inclusive window to the returned flips locally.
-  As a result, a flip exactly on `start` or `end` stays in the result.
+  seconds. The upstream start bound is inclusive and the upstream end bound is
+  exclusive. The adapter widens each bound by one second, then applies the
+  requested inclusive window to the returned flips locally. As a result, a
+  flip exactly on `start` or `end` stays in the result.
 - Transition mode keeps both failure and recovery events, with source
   timestamps, even when the current state is healthy.
-- A selection reads at most 32 checks and 200 flips per check. It reports
+- A selection reads at most 32 checks and 200 flips per check. Checks that are
+  `down`, then `grace`, go first. The other checks keep their order. It reports
   `omitted` and `truncated` when it applies those bounds.
 - A check without a validated `unique_key` is skipped and reported as
   `missing_identity`.
@@ -207,8 +208,8 @@ The Beszel adapter has this behavior:
 - A PocketBase request uses `perPage=200` and a page number.
 - The adapter reads at most 32 consistent pages and 6,400 records.
 - Incomplete, changing, or excessive pagination causes a source error.
-- It then tries `/api/systems`, `/api/beszel/systems`, and the variants with a
-  trailing slash.
+- It then tries `/api/systems`, `/api/beszel/systems`, and `/api/systems/`
+  with a trailing slash.
 - The adapter accepts arrays and `systems`, `items`, or `data` envelopes. It
   also accepts empty arrays and envelopes.
 - The adapter applies pagination to every supported envelope. A `systems` or
@@ -316,7 +317,12 @@ cannot carry a query, a matcher, a step, or a URL.
   incomplete with `unmatched_binding`.
 - Only metrics named in `metrics` produce items. A series whose `__name__` is
   not allowlisted is discarded and counted.
-- Only labels named in `labels` reach the item attributes.
+- Only labels named in `labels` reach the item attributes. `attributes.labels_dropped`
+  counts the other labels of the series, so two series that differ only outside
+  the bound do not read the same.
+- An expression that returns a value without `__name__`, such as `sum(up)`,
+  keeps its item with no `attributes.metric`. The expression is the operator's
+  own request, and the result carries no family to allowlist.
 - `observed_at` of a sample is the evaluation time that Prometheus returns, and
   `attributes.time_basis` is `evaluation`. The scraped sample can be older by the
   lookback delta of the server, so the freshness is `unknown`.
@@ -325,9 +331,12 @@ cannot carry a query, a matcher, a step, or a URL.
 - `NaN`, `+Inf`, and `-Inf` keep their state in `attributes.value_state`. The
   adapter never turns them into zero. A string result is text with state
   `string`. A stale marker also reads `NaN`, so `NaN` is not evidence of zero.
-- `series_limit` bounds the series of each query and the whole item set.
-  `sample_limit` bounds the samples of one range series. A cut sets `truncated`
-  and makes the read incomplete.
+- `series_limit` bounds the series of each query and the whole item set. When
+  the bound cuts the item set, it keeps the firing alerts and the rules in error
+  first, then the pending alerts, then the other rule states, and then the
+  samples. Within one class the newest item wins, and the kept items keep their
+  time order. `sample_limit` bounds the samples of one range series. A cut sets
+  `truncated` and makes the read incomplete.
 - Upstream `warnings` or `infos` make the read partial with reason
   `partial_fetch`. A cut sample list uses `truncated`.
 - A rule whose health is `ok` is not evidence. A rule whose health is `err` or
@@ -366,6 +375,11 @@ The Alertmanager adapter has this behavior:
 - Only the `alertname` label value enters the evidence. Every other label value
   and name stays out, and `attributes.labels_dropped` counts them. Annotations,
   receivers, the generator URL, the silence comment, and the creator stay out.
+- A silence states `attributes.alertname` only when one matcher names that label
+  with equality. An absent `isEqual` is an equality. A regex
+  matcher, a negative matcher, or two matchers on the label do not name one
+  alert: the silence then states `attributes.matcher_alertname_kind` equal to
+  `regex`, `negative`, `negative_regex`, or `multiple` and no alert name.
 - A record whose `endsAt` is earlier than the read is not firing. It keeps
   `attributes.ends_at_passed: true`, the severity is `unknown`, and the adapter
   does not claim that the alert resolved.
@@ -404,10 +418,12 @@ The Proxmox Backup Server adapter has this behavior:
   from the ACL-filtered usage list gives `unmatched_binding` and is not an empty
   result.
 - A `200` usage row with an `error` string or `avail: -1` is a failed datastore.
-  The adapter keeps the `resource_state` item with severity `error`,
+  The adapter keeps the `resource_state` item with
   `attributes.datastore_error: true`, `complete: false`, and
-  `reason: partial_fetch`. The `-1` sentinel is not a byte count. The source
-  error text stays out of the evidence.
+  `reason: partial_fetch`. Its severity is `error`, except when the row has an
+  `error` string and an active maintenance mode other than `read-only`: that
+  mode blocks the usage read, so the severity is `warning`. The `-1` sentinel
+  is not a byte count. The source error text stays out of the evidence.
 - A removable datastore that is not mounted has severity `warning`. A row
   without a size and without an error has an unknown state, severity `unknown`,
   and `complete: false`. The server sends this row when the token has no audit
@@ -415,7 +431,7 @@ The Proxmox Backup Server adapter has this behavior:
 - A maintenance entry maps to `read-only`, `offline`, `delete`, `unmount`, or
   `s3-refresh` and sets severity `warning`. The upstream set is open, so an
   unknown value becomes `other` and never raw text. A mode that blocks the usage
-  read gives an error row. The severity then stays `warning`, and the read is
+  read gives an error row. The severity is then `warning`, and the read is
   partial. The datastore list body
   contains settings, so it stays out of the source cache through
   `httpx.WithoutStore`. The `comment` field stays out of the evidence.
@@ -495,6 +511,11 @@ The metrics adapter has this behavior:
 - The adapter reads `# HELP`, `# TYPE`, and `# UNIT` lines as descriptors. An
   OpenMetrics exemplar line is not evidence. An OpenMetrics body must end with
   `# EOF`.
+- An empty body reads as an empty text 0.0.4 result, because that format ends a
+  stream at a line start. The outcome then states `empty_result` and
+  `complete: false`, so an empty read does not look like a healthy read with
+  every series absent. An empty OpenMetrics body is an error, because the format
+  needs the `# EOF` marker, and the error names the empty body.
 - A sample line holds one metric name, an optional label set, one value, and an
   optional timestamp. The value is a decimal number, `+Inf`, `-Inf`, or `NaN`.
   A line that breaks this shape is counted in `discarded` and the source reports
@@ -713,9 +734,17 @@ Kubernetes v1.36.8. It has this behavior:
   `running`, `succeeded`, `failed`, or `unknown` from `status.phase`. The adapter
   reports readiness, the summed container restart count, a restarting flag, the
   container count, the terminating flag, and dropped label and annotation
-  counts. It does not show pod names, labels, annotations, container names, or
-  container messages. The pod body can hold environment values, so it stays out
-  of the source cache through `httpx.WithoutStore`.
+  counts. A cut of this item set keeps a pod that is not healthy before a
+  healthy pod, and sets `truncated`. It does not show pod names, labels,
+  annotations, container names, or container messages. The pod body can hold
+  environment values, so it stays out of the source cache through
+  `httpx.WithoutStore`.
+- `attributes.restarting` is true only for a pod that restarted and is not at
+  rest: the pod is not ready, and either a container waits to start again or a
+  container finished within the last ten minutes. A `succeeded` or `failed` pod
+  is never restarting. The lifetime count stays in
+  `attributes.restart_count`, so a restart of last month keeps the count and
+  does not read as a restart in progress.
 - The attributes `exit_code`, `termination_reason`, `restart_reason`, and
   `waiting_reason` come from one container. A container with a non-zero exit
   code comes first, then a container that waits. `init_container: true` marks an
@@ -847,9 +876,9 @@ The Proxmox VE adapter has this behavior:
 - A node whose task route fails makes the read partial and keeps the tasks of
   the other nodes. The read fails when no node answers.
 - The task evidence holds the task type text, the state, and
-  `attributes.current`. It never holds the UPID, the user, the
-  node free text, or the status message. A task identifier becomes a keyed
-  opaque identifier. The type text is redacted and bounded.
+  `attributes.current` when the state is known. It never holds the UPID, the
+  user, the node free text, or the status message. A task identifier becomes a
+  keyed opaque identifier. The type text is redacted and bounded.
 - A task with status `RUNNING` is `running`, `OK` is `ok`, and
   `WARNINGS: <count>` is `warning`. No status and `unexpected status` are
   `unknown`. Any other status is `failed`. The states `warning` and `failed` have
@@ -1203,9 +1232,11 @@ v0.11.0. The adapter has this behavior:
   upstream map key, serial number, WWN, device path, host identifier, model,
   or label of the device. It emits only configured labels, closed state words,
   bounded numbers, and parsed timestamps.
-- The adapter matches all records of the map, sorts the map keys before the
-  bound, and then emits the configured disks in binding order. A disk in the
-  binding that the summary does not hold gives an explicit missing item with
+- The adapter matches all records of the map, sorts the map keys to count
+  discards stably, and keeps the disks with the highest severity when the
+  binding exceeds the local item budget. It then emits the configured disks in
+  binding order. A disk in the binding that the summary does not hold gives an
+  explicit missing item with
   `attributes.state: missing`, `attributes.found: false`, severity `unknown`,
   and `freshness: missing`. The read reports `complete: false` with
   `unmatched_binding`. An invalid record is discarded and counted; the read
@@ -1277,12 +1308,12 @@ message body holds notification text. The adapter has this behavior:
   the validated records and reports `partial_fetch`.
 - The adapter requests `limit=200` on every page and reads at most five pages.
   It takes the cursor only from an integer `paging.since` value and builds the
-  next request itself. A cursor that does not go down, a cursor that does not
-  name the last valid message id of the page, or a page count that does not
-  match the records gives `pagination_unverified`. A page body without a
-  usable `paging` object gives `partial_fetch`. The page budget gives
-  `truncated` and `complete: false`. A repeated message id across or within
-  pages gives `pagination_overlap`.
+  next request itself. An empty page with a cursor, a cursor that does not go
+  down, or a cursor that does not name the last valid message id of the page
+  gives `pagination_unverified`. A page body without a usable `paging` object
+  gives `partial_fetch`. The page budget gives `truncated` and
+  `complete: false`. A repeated message id across or within pages gives
+  `pagination_overlap`.
 - The server orders the records by id descending (`ORDER BY messages.id
   desc`), so a clock change can put an older date after a newer id. The walk
   stops when the oldest date of a page is before the window start. That stop
