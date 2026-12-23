@@ -314,8 +314,9 @@ Execution status and evidence coverage are separate:
   `omitted_checks`, `ambiguous_binding`, `outside_registry_scope`,
   `retention_limited`, `status_filter_no_match`, `identity_unverified`,
   `request_budget_exceeded`, `source_concurrency_limited`, `retry_exhausted`,
-  `no_bound_sources`, `mixed_page_age`, `pagination_overlap`, or
-  `pagination_unverified`. See [source limits](source-limits.md#reasons) for the
+  `no_bound_sources`, `mixed_page_age`, `pagination_overlap`,
+  `pagination_unverified`, `invalid_binding`, or `invalid_window`. See
+  [source limits](source-limits.md#reasons) for the
   request limit and retry codes.
 - `service_id` identifies the service binding when the outcome belongs to one
   binding. A global source-only outcome omits it.
