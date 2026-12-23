@@ -169,8 +169,8 @@ func TestConcurrencyCeilingPerSource(t *testing.T) {
 			errs <- err
 		}(path)
 	}
-	waitForLimitState(t, "both callers to enter the request path", func() bool {
-		return client.Stats().Misses >= 2
+	waitForLimitState(t, "both callers and the first upstream request", func() bool {
+		return client.Stats().Misses >= 2 && server.calls.Load() >= 1
 	})
 	if got := server.calls.Load(); got != 1 {
 		t.Fatalf("upstream requests=%d, want 1 while the only slot is busy", got)
