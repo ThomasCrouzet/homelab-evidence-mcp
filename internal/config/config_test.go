@@ -1017,3 +1017,38 @@ func TestResolveToken_RejectsControlCharacter(t *testing.T) {
 		t.Fatalf("short token: %q %v", tok, err)
 	}
 }
+
+// TestParse_AcceptsTenantHeaderValue detects a routing header that looks like
+// a credential to the length rule only.
+func TestParse_AcceptsTenantHeaderValue(t *testing.T) {
+	headerConfig := func(value string) []byte {
+		return []byte(`
+version: 1
+sources:
+  loki:
+    kind: loki
+    base_url: https://loki.example.internal
+    headers:
+      X-Scope-OrgID: ` + value + `
+`)
+	}
+	if _, err := Parse(headerConfig("homelab-monitoring-prod")); err != nil {
+		t.Fatalf("tenant header refused: %v", err)
+	}
+	for name, value := range map[string]string{
+		"hex":                "9f8e7d6c5b4a39281706f5e4d3c2b1a0",
+		"base64":             "c2VjcmV0dmFsdWUxMjM0NTY3ODkw",
+		"uuid":               "11111111-2222-3333-4444-555555555555",
+		"mixed case":         "Homelab-Monitoring-Prod",
+		"one long segment":   "homelabmonitoringproduction",
+		"digit in a segment": "homelab-monitor1ng-prod",
+		"long digit group":   "homelab-service-12345-prod",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Parse(headerConfig(value))
+			if err == nil || !strings.Contains(err.Error(), "looks like a literal secret") {
+				t.Fatalf("value %q: %v", value, err)
+			}
+		})
+	}
+}

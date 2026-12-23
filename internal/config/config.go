@@ -1161,12 +1161,41 @@ func lokiSpace(b byte) bool {
 	return b == ' ' || b == '\t' || b == '\n' || b == '\r'
 }
 
+// secretShapeRe matches the character set of an encoded credential.
+var secretShapeRe = regexp.MustCompile(`^[A-Za-z0-9_\-+/=]{20,}$`)
+
+var (
+	lowerSegmentRe = regexp.MustCompile(`^[a-z]+$`)
+	shortDigitsRe  = regexp.MustCompile(`^[0-9]{1,4}$`)
+)
+
+// looksLikeSecret reports a value that can be a credential. A long value with
+// word segments can be a routing name, for example a tenant identifier.
 func looksLikeSecret(v string) bool {
-	if len(v) >= 20 && regexp.MustCompile(`^[A-Za-z0-9_\-+/=]{20,}$`).MatchString(v) {
-		return true
+	if len(v) >= 20 && secretShapeRe.MatchString(v) {
+		return !tenantName(v)
 	}
 	lv := strings.ToLower(v)
 	return strings.HasPrefix(lv, "bearer ") || strings.HasPrefix(lv, "basic ")
+}
+
+// tenantName reports a long lowercase name with a separator. Every part is a
+// lowercase word or at most four digits. Encoded data does not have that form.
+func tenantName(v string) bool {
+	if !strings.ContainsAny(v, "-_") {
+		return false
+	}
+	segments := strings.FieldsFunc(v, func(r rune) bool { return r == '-' || r == '_' })
+	// An empty part is not a name.
+	if len(segments) < 2 || strings.Count(v, "-")+strings.Count(v, "_")+1 != len(segments) {
+		return false
+	}
+	for _, segment := range segments {
+		if !lowerSegmentRe.MatchString(segment) && !shortDigitsRe.MatchString(segment) {
+			return false
+		}
+	}
+	return true
 }
 
 func hasControl(s string) bool {
