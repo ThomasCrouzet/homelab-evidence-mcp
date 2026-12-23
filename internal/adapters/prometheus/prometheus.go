@@ -97,9 +97,11 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, ref config.Prom
 		out.Partial = out.Partial || partial
 	}
 	orderItems(out.Items)
-	if ref.SeriesLimit > 0 && len(out.Items) > ref.SeriesLimit {
-		// The bound covers every item of the read, alerts included.
-		out.Items = out.Items[:ref.SeriesLimit]
+	if kept, cut := capItems(out.Items, ref.SeriesLimit); cut {
+		out.Items = kept
+		// The selection keeps one class before the other, so it decides the
+		// order. Restore the time order of the kept items.
+		orderItems(out.Items)
 		out.Truncated = true
 	}
 	return out, nil
@@ -137,6 +139,46 @@ func (c *Client) Window(ctx context.Context, serviceID string, ref config.Promet
 		out.Truncated = true
 	}
 	return out, nil
+}
+
+// itemPriority orders the items of one snapshot for the item bound. A firing
+// alert and a rule in error come first, because an alert that fires for days
+// has an old start time. Then a pending alert comes, then another state item,
+// and then a sample.
+func itemPriority(item evidence.Item) int {
+	if item.Kind != evidence.KindAlertState {
+		return 3
+	}
+	state, _ := item.Attributes["state"].(string)
+	switch {
+	case state == "firing":
+		return 0
+	case item.Attributes["object"] == "rule" && state == "err":
+		return 0
+	case state == "pending":
+		return 1
+	}
+	return 2
+}
+
+// capItems keeps the items of the first priority classes when a bound cuts a
+// snapshot. The items must be in time order, so the walk meets the newest item
+// of a class first. The kept items need a new time sort, because they come back
+// in the class order.
+func capItems(items []evidence.Item, limit int) ([]evidence.Item, bool) {
+	if limit <= 0 || len(items) <= limit {
+		return items, false
+	}
+	kept := make([]evidence.Item, 0, limit)
+	for priority := 0; priority <= 3 && len(kept) < limit; priority++ {
+		for index := len(items) - 1; index >= 0 && len(kept) < limit; index-- {
+			if itemPriority(items[index]) != priority {
+				continue
+			}
+			kept = append(kept, items[index])
+		}
+	}
+	return kept, true
 }
 
 func (c *Client) now() time.Time {

@@ -325,9 +325,12 @@ cannot carry a query, a matcher, a step, or a URL.
 - `NaN`, `+Inf`, and `-Inf` keep their state in `attributes.value_state`. The
   adapter never turns them into zero. A string result is text with state
   `string`. A stale marker also reads `NaN`, so `NaN` is not evidence of zero.
-- `series_limit` bounds the series of each query and the whole item set.
-  `sample_limit` bounds the samples of one range series. A cut sets `truncated`
-  and makes the read incomplete.
+- `series_limit` bounds the series of each query and the whole item set. When
+  the bound cuts the item set, it keeps the firing alerts and the rules in error
+  first, then the pending alerts, then the other rule states, and then the
+  samples. Within one class the newest item wins, and the kept items keep their
+  time order. `sample_limit` bounds the samples of one range series. A cut sets
+  `truncated` and makes the read incomplete.
 - Upstream `warnings` or `infos` make the read partial with reason
   `partial_fetch`. A cut sample list uses `truncated`.
 - A rule whose health is `ok` is not evidence. A rule whose health is `err` or
