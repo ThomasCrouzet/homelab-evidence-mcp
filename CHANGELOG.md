@@ -166,6 +166,8 @@ This file records project changes. Its format uses
 
 ### Fixed
 
+- Accept a long tenant name with word segments in the `X-Scope-OrgID` header. The
+  configuration check refused it as a literal secret.
 - Keep a failure when a limit cuts `service_status` or `failed_crons`. The item
   limit and the byte budget kept the newest items, so a response could omit the
   only failed check and keep healthy checks. The worst severity now goes first,
@@ -193,6 +195,14 @@ This file records project changes. Its format uses
 
 ### Security
 
+- Redact a secret JSON field inside an escaped JSON string, at one to three
+  escape levels, and an array or a number under a secret key.
+- Redact a key that ends with a secret word, such as `db_password`,
+  `clientSecret`, or `X-Api-Key`, and a passphrase.
+- Redact the full `Authorization` value of the `Digest`, `AWS4-HMAC-SHA256`,
+  `Token`, `ApiKey`, and other named schemes, and the signature of a signed URL.
+- Refuse a token from `token_env` or `token_file` that contains a control
+  character other than a horizontal tab. The error does not show the value.
 - Redact each `auth` secret, its joined and base64 forms, and their URL-escaped
   and JSON-escaped forms.
 - Remove scalar values and anchor names from YAML parse errors, because a
