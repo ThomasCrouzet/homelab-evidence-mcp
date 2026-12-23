@@ -74,7 +74,7 @@ jobs:
           git diff --exit-code -- go.mod go.sum
           go mod verify
 
-      - name: Version consistency
+      - name: Version files agree (version.txt, Makefile, CHANGELOG.md)
         run: ./scripts/check-version.sh "v$(make -s print-version)"
 
       - name: golangci-lint
