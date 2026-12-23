@@ -456,6 +456,9 @@ The last line shows that each fixture received only the expected `GET` requests:
 demo: ok
 ```
 
+The demo fails if a source receives an unexpected request, such as one that is
+not a `GET`.
+
 ## Values that change
 
 The demo replaces only the times that come from the run clock:

@@ -4,6 +4,9 @@ The MCP client starts `homelab-evidence-mcp` as a child process over **stdio**.
 The client must give the binary path and configuration file. It must also give
 the necessary environment variables.
 
+Stdio is the only transport. The server has no HTTP listener and no remote MCP
+endpoint. It exposes seven tools, and it registers no resources or prompts.
+
 ## Generic JSON configuration
 
 ```json
