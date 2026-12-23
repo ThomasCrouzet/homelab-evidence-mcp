@@ -1,6 +1,8 @@
 package redaction
 
 import (
+	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -283,6 +285,51 @@ func TestApply_RedactsPrefixedPairKeys(t *testing.T) {
 	}
 	if out, _ := e.Apply("max_tokens=500 keep=me"); !strings.Contains(out, "max_tokens=500") {
 		t.Fatalf("a token count is redacted: %q", out)
+	}
+}
+
+// TestApply_RedactsEscapedJSON covers a JSON document that sits inside a JSON
+// string. Each nesting level adds one backslash before each quote.
+func TestApply_RedactsEscapedJSON(t *testing.T) {
+	e, err := New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	value := "hidden" + "_nested_value"
+	for _, withQuote := range []bool{false, true} {
+		secret := value
+		if withQuote {
+			secret = value + ` "quoted" now`
+		}
+		doc, err := json.Marshal(map[string]string{
+			"user": "someone", "password": secret, "status": "ok",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for levels := 1; levels <= 3; levels++ {
+			text := string(doc)
+			for range levels {
+				wrapped, err := json.Marshal(text)
+				if err != nil {
+					t.Fatal(err)
+				}
+				text = string(wrapped)
+			}
+			name := "levels=" + strconv.Itoa(levels) + " quoted=" + strconv.FormatBool(withQuote)
+			t.Run(name, func(t *testing.T) {
+				out, regions := e.Apply("prefix " + text + " suffix=kept")
+				if regions == 0 {
+					t.Fatalf("no redaction: %q", out)
+				}
+				if strings.Contains(out, value) {
+					t.Fatalf("the nested value survives: %q", out)
+				}
+				if !strings.Contains(out, "suffix=kept") {
+					t.Fatalf("the text after the document is lost: %q", out)
+				}
+			})
+		}
 	}
 }
 

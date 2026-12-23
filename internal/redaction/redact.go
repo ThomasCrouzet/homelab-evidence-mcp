@@ -95,7 +95,7 @@ func New(rules []Rule) (*Engine, error) {
 	}
 	// Built-in patterns remain active. They do not replace a DLP system.
 	builtins := []string{
-		`(?i)"(?:[A-Za-z0-9_-]*(?:password|passwd|pwd|secret|api[_-]?key|authorization|cookie|set-cookie|passphrase|private[_-]?key)[A-Za-z0-9_-]*|[A-Za-z0-9_-]*token)"\s*:\s*"(?:\\.|[^"\\])*"`,
+		`(?i)(?:\\+"(?:[A-Za-z0-9_-]*(?:password|passwd|pwd|secret|api[_-]?key|authorization|cookie|set-cookie|passphrase|private[_-]?key)[A-Za-z0-9_-]*|[A-Za-z0-9_-]*token)\\+"\s*:\s*\\+".*?\\+"[,}]|"(?:[A-Za-z0-9_-]*(?:password|passwd|pwd|secret|api[_-]?key|authorization|cookie|set-cookie|passphrase|private[_-]?key)[A-Za-z0-9_-]*|[A-Za-z0-9_-]*token)"\s*:\s*"(?:\\.|[^"\\])*")`,
 		// An authorization header carries a scheme word and its credential. A
 		// scheme with a comma list keeps the list on the same line. A bare
 		// bearer or basic credential keeps the older form.
