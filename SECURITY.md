@@ -108,9 +108,16 @@ The server and the operator use these controls for secrets:
   headers. It also includes other secret forms.
   A cookie header value continues to the end of its line. Content on other
   lines is not part of the header and remains unchanged.
-  An authorization header redacts the scheme word and its credential. A digest
-  or an AWS4-HMAC-SHA256 header redacts to the end of its line. An unquoted
-  value ends at the first space, so the text after that space stays readable.
+  An authorization header redacts the scheme word and its credential for these
+  schemes: `Basic`, `Bearer`, `Token`, `Key`, `ApiKey`, `Api-Key`, `ApiToken`,
+  `Negotiate`, `NTLM`, `PVEAPIToken`, `PBSAPIToken`, `Splunk`, `OAuth`,
+  `SharedKey`, `SharedKeyLite`, `SSWS`, `Bot`, and `GoogleLogin`. A `Digest` or
+  `AWS4-*` header redacts to the end of its line, and so does an `OAuth`, `Hawk`,
+  `MAC`, or `Signature` header with a parameter list. For another scheme word,
+  only that word is redacted, and the credential stays readable. Add a
+  configured rule for such a scheme. An unquoted value ends at the first space,
+  so the text after that space stays readable.
+  When the source cuts a quoted value, the redaction can stop at the line end.
 - Configured authentication tokens are exact redaction rules, including values
   echoed without a label in source responses and cached evidence.
 - MCP error responses use the configured redaction rules.

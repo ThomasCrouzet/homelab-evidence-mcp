@@ -892,10 +892,92 @@ func TestApplyKeepsTheReleasedFieldRules(t *testing.T) {
 		`12"level"db_password":"MARKER_VALUE"`,
 		`token2=token: MARKER_VALUE`,
 		`tokens=token="first MARKER_VALUE"`,
+		`Basic [Basic MARKER_VALUE`,
+		`bearer "Bearer ` + "\n" + `MARKER_VALUE`,
 	} {
 		out, count := e.Apply(text)
 		if strings.Contains(out, "MARKER_VALUE") || count == 0 {
 			t.Errorf("Apply(%q) = %q, %d, want no marker", text, out, count)
+		}
+	}
+}
+
+// TestApplyKeepsEvidenceNextToASecret detects a redaction that removes a
+// counter, a sibling field, or a later log line.
+func TestApplyKeepsEvidenceNextToASecret(t *testing.T) {
+	e, err := New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := "\n2026-01-01 level=info msg=\"next\" detail=\"{\\\"id\\\": 1}\" list=[1]"
+	cases := []struct{ name, in, want string }{
+		{"counter and comma", "tokens=500,status=500 path=/x", "tokens=500,status=500 path=/x"},
+		{"counter and query", "/items?tokens=500&status=500", "/items?tokens=500&status=500"},
+		{"counter and semicolon", "tokens: 500; status=200", "tokens: 500; status=200"},
+		{"counter in text", "(tokens=500) used tokens: 500/1000.", "(tokens=500) used tokens: 500/1000."},
+		{"counter then secret", "tokens=500,password=MARKER", "tokens=500,[REDACTED]"},
+		{"token list", "tokens=500MARKER,status=1", "[REDACTED]"},
+		{"cut escaped value", `msg="{\"password\": \"MARKER` + next, `msg="{[REDACTED]` + next},
+		{"cut value", `{"db_password": "MARKER` + "\nnext line", `{[REDACTED]` + "\nnext line"},
+		{"cut array", `{"token": ["MARKER", "MARKER` + "\nnext line", `{[REDACTED]` + "\nnext line"},
+		{"cut array on lines", "{\"token\": [\n  \"MARKER\",\n  \"MARKER\"\nnext line", "{[REDACTED]\nnext line"},
+		{"array after a cut array", "{\"token\": [\nnext\n{\"token\": [\"MARKER\"], \"id\": 1}", "{[REDACTED]\nnext\n{[REDACTED], \"id\": 1}"},
+		{"array on lines", "{\"token\": [\n  {\"v\": \"MARKER\"}\n], \"id\": 1}", `{[REDACTED], "id": 1}`},
+		{"cut header quote", `Authorization: Bearer "MARKER` + next, "[REDACTED]" + next},
+		{"cut header with an escaped quote", `Authorization: Bearer "MARKER\"MARKER` + next, "[REDACTED]" + next},
+		{"cut bearer quote", `bearer 'MARKER` + next, "[REDACTED]" + next},
+		{"header without a credential", "authorization: token" + next, "[REDACTED]" + next},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, _ := e.Apply(tc.in); got != tc.want {
+				t.Errorf("Apply(%q)\n got %q\nwant %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestApplyRedactsMoreAuthorizationSchemes detects a credential that stays
+// readable after a usual scheme word.
+func TestApplyRedactsMoreAuthorizationSchemes(t *testing.T) {
+	e, err := New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{
+		"SharedKey account:MARKER", "SharedKeyLite account:MARKER", "SSWS MARKER", "Bot MARKER",
+		"ApiToken MARKER", "OAuth MARKER", "GoogleLogin auth=MARKER",
+		`OAuth oauth_consumer_key="MARKER", oauth_nonce="MARKER"`,
+		`Hawk id="MARKER", ts="1", mac="MARKER"`, `MAC id="MARKER", mac="MARKER"`,
+		`Signature keyId="MARKER",algorithm="hs2019",signature="MARKER"`,
+		"AWS4-ECDSA-P256-SHA256 Credential=MARKER, Signature=MARKER",
+	} {
+		got, _ := e.Apply("Authorization: " + value + "\nstatus=200")
+		if got != "[REDACTED]\nstatus=200" {
+			t.Errorf("Apply(%q) = %q", value, got)
+		}
+	}
+	const prose = "authorization: signature mismatch for user alice"
+	if got, _ := e.Apply(prose); got != "[REDACTED] mismatch for user alice" {
+		t.Errorf("Apply(%q) = %q, want the text after the first word", prose, got)
+	}
+}
+
+// TestScannersReadHostileTextInLinearTime detects a scan that reads the rest of
+// the text again for each field.
+func TestScannersReadHostileTextInLinearTime(t *testing.T) {
+	units := []string{`tokens=5,`, `"token":[`, `\"token\":[\"a`, `"token":[1]` + "\n"}
+	for _, unit := range units {
+		for _, prefix := range []string{"", "\"token\":[\nx\n"} {
+			text := prefix + strings.Repeat(unit, (1<<20)/len(unit))
+			start := time.Now()
+			scanJSONFields(text, nil)
+			scanKeyValueFields(text, nil)
+			// A linear scan takes some milliseconds. A quadratic scan takes
+			// more than 20 seconds.
+			if elapsed := time.Since(start); elapsed > 5*time.Second {
+				t.Errorf("scan of 1 MiB of %q after %q took %s", unit, prefix, elapsed)
+			}
 		}
 	}
 }

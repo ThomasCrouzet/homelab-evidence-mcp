@@ -43,12 +43,28 @@ func secretKeyWord(key string) bool {
 	return false
 }
 
+// pluralCounterKey reports a secret key that also names a usual counter.
 func pluralCounterKey(key string) bool {
-	switch strings.ToLower(key) {
-	case "tokens", "max_tokens", "total_tokens":
-		return true
+	return strings.EqualFold(key, "tokens")
+}
+
+// counterEnd gives the end of an unquoted counter such as 500 or 500/1000. It
+// gives 0 when the value contains other characters.
+func counterEnd(s string, start int) int {
+	j := start
+	for ; j < len(s); j++ {
+		c := s[j]
+		if isSpaceByte(c) || strings.IndexByte(",;&)]}\"'|", c) >= 0 {
+			break
+		}
+		if (c < '0' || c > '9') && (j == start || strings.IndexByte("./%", c) < 0) {
+			return 0
+		}
 	}
-	return false
+	if j == start {
+		return 0
+	}
+	return j
 }
 
 func secretPairKey(key string) bool {
@@ -111,11 +127,15 @@ func countBackslashesBefore(s string, pos int) int {
 }
 
 // findClosingQuote finds the next quote delimiter at the given escape level.
-// A quote at another level is an escaped character inside the string.
+// A quote at another level is an escaped character inside the string. An escaped
+// JSON string holds no line break, so a line break ends that search.
 func findClosingQuote(s string, start, level int) int {
 	run := 0
 	for j := start; j < len(s); j++ {
 		c := s[j]
+		if level > 0 && (c == '\n' || c == '\r') {
+			return -1
+		}
 		if c == '\\' {
 			run++
 			continue
@@ -133,7 +153,7 @@ func findClosingQuote(s string, start, level int) int {
 // scanJSONFields reads a closing quote again as an opening quote when the field
 // is not a secret. An unbalanced quote then hides no later field.
 func scanJSONFields(s string, mark func(start, end int)) bool {
-	matched := false
+	matched, cutArray := false, false
 	for i := 0; i < len(s); {
 		if s[i] != '"' {
 			i++
@@ -177,7 +197,7 @@ func scanJSONFields(s string, mark func(start, end int)) bool {
 			i = closeQ
 			continue
 		}
-		end, ok := parseJSONValue(s, j, level, key)
+		end, ok := parseJSONValue(s, j, level, key, &cutArray)
 		if !ok {
 			i = closeQ
 			continue
@@ -195,7 +215,60 @@ func scanJSONFields(s string, mark func(start, end int)) bool {
 	return matched
 }
 
-func parseJSONValue(s string, pos, level int, key string) (int, bool) {
+// lineEnd gives the position of the next line break or the end of the text.
+func lineEnd(s string, pos int) int {
+	if n := strings.IndexAny(s[pos:], "\r\n"); n >= 0 {
+		return pos + n
+	}
+	return len(s)
+}
+
+// cutArrayEnd gives the end of an array when the text contains a cut array. The
+// array continues on the next line only when that line starts as an element or
+// an array end. The scan reads only the text that it redacts.
+func cutArrayEnd(s string, start, level int) int {
+	depth, run := 0, 0
+	stop := lineEnd(s, start)
+	for j := start; j < len(s); j++ {
+		c := s[j]
+		switch c {
+		case '\\':
+			run++
+			continue
+		case '"':
+			if trailingZeroBits(run+1) == level {
+				closeQ := findClosingQuote(s[:stop], j+1, level)
+				if closeQ < 0 {
+					return stop
+				}
+				j = closeQ
+			}
+		case '[':
+			depth++
+		case ']':
+			depth--
+			if depth == 0 {
+				return j + 1
+			}
+		case '\n', '\r':
+			next := j
+			for next < len(s) && isSpaceByte(s[next]) {
+				next++
+			}
+			if next >= len(s) || strings.IndexByte("\"\\[],", s[next]) < 0 {
+				return j
+			}
+			stop = lineEnd(s, next)
+			j = next - 1
+		}
+		run = 0
+	}
+	return len(s)
+}
+
+// parseJSONValue gives the end of a secret value. cutArray stays true after the
+// first array without an end, so the scan time stays linear.
+func parseJSONValue(s string, pos, level int, key string, cutArray *bool) (int, bool) {
 	bsl := 0
 	for pos+bsl < len(s) && s[pos+bsl] == '\\' {
 		bsl++
@@ -203,12 +276,19 @@ func parseJSONValue(s string, pos, level int, key string) (int, bool) {
 	if pos+bsl < len(s) && s[pos+bsl] == '"' && trailingZeroBits(bsl+1) == level {
 		closeQ := findClosingQuote(s, pos+bsl+1, level)
 		if closeQ < 0 {
-			return len(s), true
+			// The source cut the value. The later lines are other evidence.
+			return lineEnd(s, pos), true
 		}
 		return closeQ + 1, true
 	}
 	if s[pos] == '[' {
-		return findArrayEnd(s, pos, level), true
+		if !*cutArray {
+			if end := findArrayEnd(s, pos, level); end > 0 {
+				return end, true
+			}
+			*cutArray = true
+		}
+		return cutArrayEnd(s, pos, level), true
 	}
 	if valueWordAt(s, pos, "true") || valueWordAt(s, pos, "false") || valueWordAt(s, pos, "null") {
 		return 0, false
@@ -279,6 +359,7 @@ func parseNumberEnd(s string, pos int) (int, bool) {
 	return j, true
 }
 
+// findArrayEnd gives the end of an array, or 0 when the array has no end.
 func findArrayEnd(s string, start, level int) int {
 	depth := 0
 	run := 0
@@ -293,7 +374,7 @@ func findArrayEnd(s string, start, level int) int {
 			if trailingZeroBits(run+1) == level {
 				closeQ := findClosingQuote(s, j+1, level)
 				if closeQ < 0 {
-					return len(s)
+					return 0
 				}
 				j = closeQ + 1
 				run = 0
@@ -315,7 +396,7 @@ func findArrayEnd(s string, start, level int) int {
 		}
 		j++
 	}
-	return len(s)
+	return 0
 }
 
 func scanKeyValueFields(s string, mark func(start, end int)) bool {
@@ -364,6 +445,12 @@ func scanKeyValueFields(s string, mark func(start, end int)) bool {
 		if v >= len(s) {
 			continue
 		}
+		if pluralCounterKey(key) {
+			if counter := counterEnd(s, v); counter > 0 {
+				p = counter - 1
+				continue
+			}
+		}
 		stop := isSignature || isSigQuery
 		var end int
 		if s[v] == '"' || s[v] == '\'' {
@@ -377,12 +464,6 @@ func scanKeyValueFields(s string, mark func(start, end int)) bool {
 		}
 		if end <= v {
 			continue
-		}
-		if pluralCounterKey(key) && !stop && s[v] != '"' && s[v] != '\'' {
-			if numEnd, ok := parseNumberEnd(s, v); ok && numEnd == end {
-				p = end - 1
-				continue
-			}
 		}
 		if mark != nil {
 			mark(keyStart, end)

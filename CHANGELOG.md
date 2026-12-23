@@ -199,8 +199,9 @@ This file records project changes. Its format uses
   escape levels, and an array or a number under a secret key.
 - Redact a key that ends with a secret word, such as `db_password`,
   `clientSecret`, or `X-Api-Key`, and a passphrase.
-- Redact the full `Authorization` value of the `Digest`, `AWS4-HMAC-SHA256`,
-  `Token`, `ApiKey`, and other named schemes, and the signature of a signed URL.
+- Redact the credential of the `Authorization` schemes that `SECURITY.md` lists,
+  such as `Digest`, `AWS4-HMAC-SHA256`, `Token`, `ApiKey`, `OAuth`, `SharedKey`,
+  and `Hawk`, and the signature of a signed URL.
 - Refuse a token from `token_env` or `token_file` that contains a control
   character other than a horizontal tab. The error does not show the value.
 - Redact each `auth` secret, its joined and base64 forms, and their URL-escaped
