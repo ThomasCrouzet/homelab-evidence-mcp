@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -551,6 +552,52 @@ func TestTransitions_BoundsChecksAndFlips(t *testing.T) {
 	}
 	if got := len(result.Items); got != maxFlipsPerCheck {
 		t.Fatalf("items=%d, want=%d", got, maxFlipsPerCheck)
+	}
+}
+
+// The check bound of a history read keeps the checks that need attention. A
+// healthy check with an earlier identity must not take the place of a failing
+// check.
+func TestTransitionsBoundKeepsTheFailingCheck(t *testing.T) {
+	checks := make([]map[string]any, 0, maxTransitionChecks+1)
+	for index := 0; index < maxTransitionChecks; index++ {
+		checks = append(checks, map[string]any{
+			"name":       fmt.Sprintf("check-%02d", index),
+			"slug":       fmt.Sprintf("check-%02d", index),
+			"status":     "up",
+			"tags":       "ops",
+			"unique_key": fmt.Sprintf("%032d", index),
+		})
+	}
+	const downKey = "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+	checks = append(checks, map[string]any{
+		"name": "zz-down", "slug": "zz-down", "status": "down", "tags": "ops", "unique_key": downKey,
+	})
+	var mu sync.Mutex
+	requested := map[string]bool{}
+	cli := transitionsClient(t, checks, func(key string) (int, string) {
+		mu.Lock()
+		requested[key] = true
+		mu.Unlock()
+		if key == downKey {
+			return http.StatusOK, `{"flips":[{"timestamp":"2026-07-25T10:00:00Z","up":0}]}`
+		}
+		return http.StatusOK, `{"flips":[]}`
+	})
+	start := time.Date(2026, 7, 25, 9, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 7, 25, 11, 0, 0, 0, time.UTC)
+	result, err := cli.Transitions(context.Background(), "service", Filter{Tags: []string{"ops"}}, start, end)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Omitted != 1 || result.Requests != maxTransitionChecks || !result.Truncated {
+		t.Fatalf("result %+v", result)
+	}
+	if !requested[downKey] {
+		t.Error("the failing check was cut from the history read")
+	}
+	if len(result.Items) != 1 || result.Items[0].Attributes["name"] != "zz-down" {
+		t.Errorf("the failing transition is missing: %+v", result.Items)
 	}
 }
 

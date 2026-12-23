@@ -3,6 +3,7 @@ package scrutiny
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -363,6 +364,56 @@ func TestScrutinyUsesOnlyTwoGetRoutes(t *testing.T) {
 		if request != want[index] {
 			t.Fatalf("request %d %q want %q", index, request, want[index])
 		}
+	}
+}
+
+// A snapshot cut keeps the disks that need attention. The kept disks then
+// return to the configured order.
+func TestScrutinyBoundKeepsTheFailedDisk(t *testing.T) {
+	summary := map[string]any{}
+	disks := make([]Disk, 0, 101)
+	for index := 1; index <= 101; index++ {
+		uuid := fmt.Sprintf("00000000-0000-4000-8000-%012d", index)
+		status := 0
+		if index == 101 {
+			status = 1
+		}
+		summary[uuid] = map[string]any{
+			"device": map[string]any{"archived": false, "device_status": status},
+			"smart":  map[string]any{"collector_date": "2026-12-21T10:00:00Z", "temp": 34},
+		}
+		disks = append(disks, Disk{ScrutinyUUID: uuid, Label: fmt.Sprintf("disk-%03d", index)})
+	}
+	body, err := json.Marshal(map[string]any{"success": true, "data": map[string]any{"summary": summary}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &testServer{
+		summary: func() (int, string) { return http.StatusOK, string(body) },
+		health:  func() (int, string) { return http.StatusOK, fixture(t, "health-ok-v0.11.0.json") },
+	}
+	client := newTestClient(t, server)
+	client.MaxItems = 10
+	result, err := client.Read(context.Background(), "nas", Options{Disks: disks, StaleAfter: 24 * time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 10 || !result.Truncated {
+		t.Fatalf("result %+v", result)
+	}
+	want := []string{"disk-001", "disk-002", "disk-003", "disk-004", "disk-005",
+		"disk-006", "disk-007", "disk-008", "disk-009", "disk-101"}
+	for index, item := range result.Items {
+		if item.Attributes["disk"] != want[index] {
+			t.Errorf("item %d is %v, want %s", index, item.Attributes["disk"], want[index])
+		}
+		if item.Order != index {
+			t.Errorf("item %d has order %d", index, item.Order)
+		}
+	}
+	failed := result.Items[len(result.Items)-1]
+	if failed.Severity != evidence.SeverityError || failed.Attributes["state"] != "failed" {
+		t.Errorf("failed disk was not kept: %+v", failed)
 	}
 }
 

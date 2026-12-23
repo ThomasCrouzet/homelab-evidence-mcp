@@ -156,9 +156,11 @@ func (c *Client) Read(ctx context.Context, serviceID string, opts Options) (Resu
 	if limit <= 0 {
 		limit = defaultMaxItems
 	}
-	if len(items) > limit {
-		items = items[:limit]
-		result.Truncated = true
+	var truncated bool
+	items, truncated = boundItems(items, limit)
+	result.Truncated = truncated
+	for index := range items {
+		items[index].Order = index
 	}
 	result.Items = items
 
@@ -409,6 +411,38 @@ func (c *Client) missingItem(serviceID, display, sourceID string, collected, ret
 		Freshness: evidence.FreshnessMissing,
 		Untrusted: true,
 	}
+}
+
+// severityRank orders the severities for a snapshot bound. A worse severity
+// goes first, so a failing disk survives the item bound.
+func severityRank(severity evidence.Severity) int {
+	switch severity {
+	case evidence.SeverityCritical:
+		return 0
+	case evidence.SeverityError:
+		return 1
+	case evidence.SeverityWarning:
+		return 2
+	case evidence.SeverityUnknown:
+		return 3
+	default:
+		return 4
+	}
+}
+
+// boundItems keeps the worst disks of a snapshot read. The kept disks return to
+// the configured order, so the bound does not change the item order.
+func boundItems(items []evidence.Item, limit int) ([]evidence.Item, bool) {
+	if limit <= 0 || len(items) <= limit {
+		return items, false
+	}
+	ranked := append([]evidence.Item(nil), items...)
+	sort.SliceStable(ranked, func(i, j int) bool {
+		return severityRank(ranked[i].Severity) < severityRank(ranked[j].Severity)
+	})
+	kept := ranked[:limit]
+	sort.SliceStable(kept, func(i, j int) bool { return kept[i].Order < kept[j].Order })
+	return kept, true
 }
 
 func (c *Client) get(ctx context.Context, route, path string) ([]byte, time.Time, time.Time, error) {

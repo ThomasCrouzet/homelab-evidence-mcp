@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -26,6 +27,43 @@ func setup(t *testing.T, handler http.HandlerFunc) *Client {
 	}
 	eng, _ := redaction.New(nil)
 	return &Client{HTTP: hc, DestName: "gatus", Redact: eng, Now: func() time.Time { return fixed }}
+}
+
+// The status route gives every endpoint, so a failing endpoint at the end of a
+// long list is not cut. The adapter has no endpoint bound.
+func TestStatusKeepsAFailingEndpointAtTheEndOfALongList(t *testing.T) {
+	payload := make([]map[string]any, 0, 101)
+	for index := 1; index <= 100; index++ {
+		payload = append(payload, map[string]any{
+			"name": fmt.Sprintf("endpoint-%03d", index),
+			"key":  fmt.Sprintf("endpoint-%03d", index),
+			"results": []map[string]any{
+				{"success": true, "status": 200, "timestamp": "2026-07-25T11:00:00Z"},
+			},
+		})
+	}
+	payload = append(payload, map[string]any{
+		"name": "endpoint-101",
+		"key":  "endpoint-101",
+		"results": []map[string]any{
+			{"success": false, "status": 503, "timestamp": "2026-07-25T11:00:00Z"},
+		},
+	})
+	b, _ := json.Marshal(payload)
+	cli := setup(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/endpoints/statuses" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(b)
+	})
+	item, err := cli.Status(context.Background(), "app", "endpoint-101")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if item.Attributes["found"] != true || item.Severity != evidence.SeverityError {
+		t.Fatalf("failing endpoint was cut: %+v", item)
+	}
 }
 
 func TestStatus_LatestByTimestampNotOrder(t *testing.T) {
