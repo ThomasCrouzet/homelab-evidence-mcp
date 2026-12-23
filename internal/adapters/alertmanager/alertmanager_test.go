@@ -722,6 +722,24 @@ func TestSelectionKeepsTheFiringAlertOverALaterPastEndsAtAlert(t *testing.T) {
 	}
 }
 
+// TestRequestedBoundClampsToClientMaxItems detects a requested bound above the
+// client budget that raises the record bound. The configured budget wins.
+func TestRequestedBoundClampsToClientMaxItems(t *testing.T) {
+	alerts := `[` +
+		`{"labels":{"alertname":"One"},"startsAt":"2026-12-22T06:00:00Z","fingerprint":"f1"},` +
+		`{"labels":{"alertname":"Two"},"startsAt":"2026-12-22T07:00:00Z","fingerprint":"f2"},` +
+		`{"labels":{"alertname":"Three"},"startsAt":"2026-12-22T08:00:00Z","fingerprint":"f3"}]`
+	cli := setup(t, routes(statusBody, alerts, `[]`))
+	cli.MaxItems = 2
+	res, err := cli.Snapshot(context.Background(), "svc", Filters{}, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 2 || !res.Truncated {
+		t.Fatalf("items = %d truncated = %t, want the client bound of 2", len(res.Items), res.Truncated)
+	}
+}
+
 // TestTimelineStaysOldestFirstAtTheCut proves the timeline order after
 // the cut. The active alert is newer than the active silence, so a
 // selection that is not re-sorted returns newest first.

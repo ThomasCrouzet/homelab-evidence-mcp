@@ -32,6 +32,11 @@ func TestSnapshotRestartingNeedsACurrentRestart(t *testing.T) {
 			status: `{"name":"api","ready":false,"restartCount":7,"state":{"waiting":{"reason":"CrashLoopBackOff"}},` +
 				`"lastState":{"terminated":{"exitCode":137,"reason":"OOMKilled","finishedAt":"2026-12-22T10:00:00Z"}}}`,
 		},
+		"ready pod with a recent restart": {
+			ready: "True", restarts: 1, want: false,
+			status: `{"name":"api","ready":true,"restartCount":1,"state":{"running":{}},` +
+				`"lastState":{"terminated":{"exitCode":137,"reason":"OOMKilled","finishedAt":"2026-12-22T11:58:00Z"}}}`,
+		},
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {

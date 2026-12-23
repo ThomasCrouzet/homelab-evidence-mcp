@@ -45,3 +45,30 @@ func TestWindowCutKeepsTheNewestAnnotation(t *testing.T) {
 		t.Fatalf("kept the oldest annotation: %v", kept)
 	}
 }
+
+// TestDefaultItemBoundIsTwoHundred states the default item bound. A read under
+// the default bound keeps every annotation of the page.
+func TestDefaultItemBoundIsTwoHundred(t *testing.T) {
+	records := make([]string, 150)
+	for index := range records {
+		records[index] = record(map[string]any{
+			"id": index + 1, "time": ms(testStart.Add(time.Duration(index+1) * time.Second)),
+			"tags": []string{"env:prod"}, "text": "note",
+		})
+	}
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		if limit > len(records) {
+			limit = len(records)
+		}
+		_, _ = w.Write([]byte(body(records[:limit]...)))
+	})
+	client.MaxItems = 0
+	result, err := client.Window(context.Background(), "app", Binding{Tags: []string{"env:prod"}}, testStart, testEnd, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 150 || result.Truncated {
+		t.Fatalf("items %d truncated %t, want the 150 records under the default bound", len(result.Items), result.Truncated)
+	}
+}

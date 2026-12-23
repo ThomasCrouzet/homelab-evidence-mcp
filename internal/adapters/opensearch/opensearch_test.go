@@ -645,6 +645,23 @@ func TestSearchSeverityFieldNeedsTheAllowlist(t *testing.T) {
 	}
 }
 
+// TestSearchMessageFieldIsNotASeverityField detects a severity read of the
+// message field when the binding names it as the severity field. The message
+// stays the log line, even when it looks like a level name.
+func TestSearchMessageFieldIsNotASeverityField(t *testing.T) {
+	source := `{"t":"2026-12-21T10:05:00.000Z","m":"ERROR"}`
+	severity, attrs := searchSeverity(t, source, []string{"t", "m"}, "m")
+	if severity != evidence.SeverityError {
+		t.Fatalf("severity %s, want the error word of the message", severity)
+	}
+	if attrs["severity_source"] != "text" {
+		t.Fatalf("severity_source %v, want the message text, not a severity field", attrs["severity_source"])
+	}
+	if attrs["severity_field"] != nil {
+		t.Fatalf("severity_field %v, want none for the message field", attrs["severity_field"])
+	}
+}
+
 // readFixture loads one versioned upstream fixture. No test contacts a live
 // service.
 func readFixture(t *testing.T, name string) string {

@@ -3,6 +3,7 @@ package kubernetes
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -60,5 +61,21 @@ func TestWindowCutKeepsTheNewestEvent(t *testing.T) {
 	}
 	if got := res.Items[0].ObservedAt; !got.Equal(time.Date(2026, 12, 22, 11, 50, 0, 0, time.UTC)) {
 		t.Fatalf("kept the event of %s, want the newest event", got)
+	}
+}
+
+// TestSnapshotPageLimitClampsToTheMaximum detects a page limit above the
+// maximum that reaches the API server.
+func TestSnapshotPageLimitClampsToTheMaximum(t *testing.T) {
+	f := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(podList("", pod("media", "api-0", "Running", runningStatus))))
+	})
+	if _, err := f.client.Snapshot(context.Background(), "svc",
+		Binding{Namespaces: []string{"media"}, PageLimit: maxPageLimit + 1}, 10); err != nil {
+		t.Fatal(err)
+	}
+	requests := f.requests()
+	if len(requests) != 1 || !strings.Contains(requests[0], "limit=500") {
+		t.Fatalf("requests %v, want the clamped page limit of 500", requests)
 	}
 }
