@@ -30,6 +30,8 @@ var manyKindSources = []struct {
 	{"adguard_home", "s-adguard_home", "adguard_home: { source: s-adguard_home }"},
 	{"scrutiny", "s-scrutiny", "scrutiny: { source: s-scrutiny, disks: [{ scrutiny_uuid: \"00000000-0000-4000-8000-000000000001\" }] }"},
 	{"uptime_kuma", "s-uptime_kuma", "uptime_kuma: { source: s-uptime_kuma, slug: public, monitors: [one] }"},
+	{"kubernetes", "s-kubernetes", "kubernetes: { source: s-kubernetes, namespaces: [default] }"},
+	{"proxmox", "s-proxmox", "proxmox: { source: s-proxmox, nodes: [pve] }"},
 }
 
 // manyKindConfig builds one service that binds every kind of manyKindSources.
