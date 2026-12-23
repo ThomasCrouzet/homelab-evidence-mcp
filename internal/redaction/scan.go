@@ -376,6 +376,12 @@ func scanKeyValueFields(s string, mark func(start, end int)) bool {
 		if end <= v {
 			continue
 		}
+		if pluralCounterKey(key) && !stop && s[v] != '"' && s[v] != '\'' {
+			if numEnd, ok := parseNumberEnd(s, v); ok && numEnd == end {
+				p = end - 1
+				continue
+			}
+		}
 		if mark != nil {
 			mark(keyStart, end)
 		}

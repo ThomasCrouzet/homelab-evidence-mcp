@@ -689,6 +689,33 @@ func TestApply_RedactsArraysAndNumbersUnderSecretKeys(t *testing.T) {
 	}
 }
 
+func TestApply_KeepsPluralTokenCounters(t *testing.T) {
+	e, err := New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range []string{
+		`tokens=500`,
+		`tokens: 500`,
+		`max_tokens=500`,
+		`total_tokens=500`,
+		`{"tokens": 500}`,
+		`{"max_tokens": 500}`,
+		`{"total_tokens": 500}`,
+	} {
+		out, n := e.Apply(in)
+		if out != in || n != 0 {
+			t.Fatalf("%s: regions=%d out=%q", in, n, out)
+		}
+	}
+	for _, in := range []string{`tokens=COUNTER_SECRET`, `{"tokens": ["COUNTER_SECRET"]}`} {
+		out, n := e.Apply(in)
+		if n == 0 || strings.Contains(out, "COUNTER_SECRET") {
+			t.Fatalf("%s: regions=%d out=%q", in, n, out)
+		}
+	}
+}
+
 func TestApply_KeepsOrdinarySecretWordsAndRedactsLastSegmentWords(t *testing.T) {
 	e, err := New(nil)
 	if err != nil {
