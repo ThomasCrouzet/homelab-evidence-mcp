@@ -92,7 +92,7 @@ services:
 
 The adapter adds the fixed path `/metrics` and states `Accept` for Prometheus
 text 0.0.4 and OpenMetrics 1.0. Both allowlists are mandatory. See
-[API compatibility](api-compatibility.md#metrics).
+[API compatibility](sources/metrics.md).
 
 Use these rules for the exporter:
 

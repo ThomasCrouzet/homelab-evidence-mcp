@@ -1,0 +1,108 @@
+# Tools
+
+All seven tools declare read-only behavior.
+Collection tools query their configured sources and cache returned evidence.
+Every tool uses call budgets and emits audit events.
+
+| Tool | Input | Result |
+| --- | --- | --- |
+| `evidence_capabilities` | None | Version, sources, limits, cache statistics |
+| `list_services` | Optional `prefix`, `offset`, `limit` | IDs and coverage |
+| `service_status` | `service_id` | Status snapshot |
+| `incident_context` | One scope id, window, `max_items`, `compact` | Timeline |
+| `search_logs` | `service_id`, optional filters and window | Log lines |
+| `failed_crons` | Optional `service_id`, window | Current failing checks |
+| `get_evidence` | Opaque `id` from a previous result | Temporary cached item |
+
+The scope id of `incident_context` is `service_id`. With configured hosts or
+dependency groups, it can be `host_id` or `group_id` instead. Set exactly one.
+The other `incident_context` inputs are optional.
+
+## Windows and limits
+
+A window uses `duration`, such as `1h`, or RFC3339 `start` and `end` values.
+Do not set `start` and `duration` together. A window that starts in the future
+is invalid. Negative limits and offsets are invalid. Server limits bound
+windows, evidence counts, body sizes, and concurrency. Invalid arguments and
+exhausted budgets produce tool errors with stable reason codes.
+
+## Errors
+
+An error result keeps `isError: true`, a readable `error` message, and no
+successful `structuredContent`. Its `reason` comes from this closed set:
+
+- `invalid_arguments`: a parameter is missing or malformed. Fix the arguments.
+- `unknown_service`: no configured service has that id. Call `list_services`.
+- `unknown_host`: no configured host has that id. Call `list_services`.
+- `unknown_group`: no configured dependency group has that id. Call
+  `list_services`.
+- `binding_missing`: the service lacks the source that the tool needs. Use
+  another tool or correct the configuration.
+- `evidence_not_found`: the evidence id expired or was evicted. Collect the
+  evidence again.
+- `response_budget_exceeded`: the response cannot fit the byte budget. Narrow
+  the window or lower `max_items`.
+- `concurrent_tool_limit`: the concurrent tool budget is full. Retry after
+  another call completes.
+- `tool_rate_limit`: the per-minute tool budget is exhausted. Retry after the
+  minute window.
+- `tool_budget_exhausted`: a tool budget refused the call for another reason.
+  Treat it as a capacity error and retry later.
+- `canceled`: the caller canceled the request. Send a new request.
+
+A failed `search_logs` source reports the source coverage code from the
+evidence model instead. Examples are `upstream_error`,
+`authentication_failed`, `request_budget_exceeded`,
+`source_concurrency_limited`, and `retry_exhausted`. When one source fails and
+another answers, the result keeps the records of the other source and
+`isError` stays false. The tool returns `isError: true` only when no source answers.
+
+## Source rules
+
+`service_status` marks Loki, ntfy, Grafana, and Gotify as `skipped`.
+It collects Gatus, Docker, Healthchecks, Beszel, Prometheus, Alertmanager,
+metrics endpoints, Kubernetes, Proxmox VE, Proxmox Backup Server, OPNsense,
+AdGuard Home, Home Assistant, Tailscale, UniFi Network, OpenSearch, Uptime Kuma,
+and Scrutiny snapshots.
+Gotify gives stored notification history in `incident_context`. It reports
+`retention_limited: true` and `complete: false` when the binding sets no
+`retention`, or when the window starts before that retention.
+Grafana gives annotation events in `incident_context`. An alert annotation is
+the history of a state change, not the current alert state.
+OpenSearch is a log source of `search_logs` when its binding names an index
+list. The tool sends the fixed search of the binding and keeps the `log_line`
+items only. It filters `text` and `regex` locally, on the redacted message and
+before the line cut, so an argument cannot probe a redacted value. The filter
+reads one page of the binding `size`, and `limit` counts the matching lines.
+When the search has more hits than the page, or an unknown total, the source is
+not `complete`. Loki filters on the server. A binding without an index list has
+no search, so it is not a log source; `incident_context` still reports its
+cluster health.
+The AdGuard Home query log is opt-in in the binding and appears as `log_line`
+items in `incident_context`. The kind is not part of `search_logs`.
+Scrutiny puts the disk summary in `incident_context`, whatever the collection
+date. `observed_at` stays that date. A window that ends in the past holds only
+the samples inside it and reports `unsupported_history`.
+`search_logs` accepts optional `text`, `regex`, and `limit` arguments.
+When a service has two or more log sources, `sources` holds the outcome of
+each one, and `source` repeats the first kind in rank order. A one-source
+service has no `sources` field. `complete` and `source_complete` cover every
+log source: one incomplete source makes them false.
+An evidence result keeps `complete` equal to `source_complete`. A host or
+dependency-group result is the exception: its `complete` is also false when a
+response limit omits evidence.
+`delivery_complete` and the omission fields describe local output loss only.
+A byte-budget trim does not change source coverage.
+`failed_crons` selects current `down`, `grace`, and `paused` states of
+Healthchecks and the failed tasks of Proxmox Backup Server in the window.
+Without `service_id`, it reads only the bindings declared in the service
+registry. It does not enumerate unbound checks or datastores in a source. When a
+configured source of these two kinds has no registered binding, the result reports
+`outside_registry_scope` and stays incomplete.
+A `check_name` that matches more than one check by name or slug fails with
+`ambiguous_binding`. Use `check_unique_key` or `check_uuid` for one check, or
+`check_tags` for deliberate multi-check aggregation.
+`get_evidence` reports an error when its item expires or is evicted.
+
+Follow the [incident playbook](playbook.md) to choose tools and interpret
+partial results.

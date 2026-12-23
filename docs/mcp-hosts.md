@@ -4,6 +4,9 @@ The MCP client starts `homelab-evidence-mcp` as a child process over **stdio**.
 The client must give the binary path and configuration file. It must also give
 the necessary environment variables.
 
+Stdio is the only transport. The server has no HTTP listener and no remote MCP
+endpoint. It exposes seven tools, and it registers no resources or prompts.
+
 ## Generic JSON configuration
 
 ```json
@@ -37,6 +40,52 @@ Change only the envelope that the client expects. Keep the command, arguments,
 and environment the same. These examples are generic. They are not certified for
 a specific host application version. Check the host's official configuration
 format before you use one.
+
+## Claude Desktop
+
+Open **Settings > Developer > Edit Config**, as described in the
+[official local-server guide](https://modelcontextprotocol.io/docs/develop/connect-local-servers).
+The configuration file is:
+
+- macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
+- Windows: `%APPDATA%\Claude\claude_desktop_config.json`
+- Linux: `~/.config/Claude/claude_desktop_config.json`
+
+Merge this entry into `mcpServers`. Replace both paths with absolute paths.
+The example assumes tokens use private files or the client process environment.
+
+```json
+{
+  "mcpServers": {
+    "homelab-evidence": {
+      "command": "/path/homelab-evidence-mcp",
+      "args": ["--config", "/path/config.yaml"]
+    }
+  }
+}
+```
+
+If you use `token_env`, ensure the launched process receives those variables.
+On Windows, use forward slashes or escaped backslashes in JSON paths.
+Include the binary's `.exe` extension.
+Save the file and fully restart Claude Desktop.
+
+## Collect your first evidence
+
+After connection, inspect its tool list and call `evidence_capabilities` with
+empty arguments. Confirm the configured sources and service count.
+Call `list_services` to find a configured `service_id`.
+
+For a service named `media`, ask the client:
+
+```text
+Call incident_context with service_id "media" and duration "1h".
+Show the factual_summary, source states, warnings, and evidence timestamps.
+```
+
+Use an ID from your registry if `media` is absent.
+The result contains a time-ordered `items` array and per-source `sources`
+outcomes. Available data depends on your bindings and source availability.
 
 ## Verification
 

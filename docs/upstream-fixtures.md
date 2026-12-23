@@ -271,80 +271,30 @@ release that the live check used.
 ## Read-only scopes
 
 An HTTP `GET` alone does not make a credential read-only. The operator must set
-the upstream scope:
+the upstream scope. The page of each source gives the narrowest access:
 
-- Healthchecks: create a read-only API key. Bind the check with `check_unique_key`
-  when the response omits `uuid`.
-- Docker: use a socket proxy that permits only the required `GET` path. The
-  server refuses redirects and cannot change the method. The proxy is outside
-  this repository and its policy is not tested here.
-- Loki: use a token with query permission only.
-- Beszel: use a token with read access to the systems collection.
-- ntfy: use a token that can read the configured topic.
-- Prometheus: use a basic authentication user. Prometheus has no roles, so this
-  user can read every series, rule, and alert. A bearer token needs a reverse
-  proxy. The narrowest scope is a proxy rule that permits `GET` on the four
-  routes of the adapter.
-- Metrics: use a token that can read the metrics route of the exporter.
-- Gatus: the status route is read-only. If the deployment uses a token, give it
-  read access only.
-- Alertmanager: use a basic authentication user. Alertmanager has no roles, so
-  this user can also create a silence. The narrowest scope is a proxy rule that
-  permits `GET` on the three routes of the adapter.
-- Home Assistant: create a dedicated non-admin user and a long-lived access
-  token for that user. Home Assistant applies the read permission of the user to
-  state and history reads. The logbook route has no such check. The adapter
-  reads state, history and logbook only and never calls a service.
-- Kubernetes: use a ServiceAccount with a Role and RoleBinding in each
-  allowlisted namespace. Grant `list` on `pods` and `events` only. Do not grant
-  `pods/log`, `pods/exec`, `secrets`, or a cluster-wide list. See the Role and
-  RoleBinding example in [api-compatibility.md](api-compatibility.md).
-- Proxmox VE: use a `PVEAPIToken` with the `PVEAuditor` role on `/`. The API
-  filters every list by the token ACL and returns no marker for a hidden row.
-  For a narrower scope, assign the role only on `/nodes/{node}`, `/vms/{vmid}`,
-  and `/storage/{storage}` of the configured objects.
-- Proxmox Backup Server: use an API token with the `DatastoreAudit` role on
-  the configured datastore and the `Audit` role on `/system/tasks` for task
-  history of other users. Token permissions cannot exceed the user permissions.
-  The narrowest scope is a proxy rule that permits `GET` on
-  `/status/datastore-usage`, `/admin/datastore`, and `/nodes/{node}/tasks`.
-- OPNsense: an API key inherits the privileges of its user. The server cannot
-  limit the key to read operations. Use a separate user with only the Web GUI
-  privileges that grant read access to the Firmware Status, Interfaces Overview,
-  Gateway Status, and Services pages. Do not use the root or an administrator
-  user. The narrowest scope is a proxy rule that permits `GET` on
-  `/api/core/firmware/status`, `/api/routes/gateway/status`,
-  `/api/interfaces/overview/interfacesInfo`, and `/api/core/service/search`.
-- AdGuard Home: the web user database has no roles. A credential that reads
-  the API can also change the configuration. Accept that risk or put a
-  read-only reverse proxy in front that permits `GET` on `/control/status`,
-  `/control/stats`, and `/control/querylog` only. An instance with no web user
-  answers without a credential and still has that exposure.
-- Tailscale: use a bearer credential with the `devices:core:read` scope. The
-  adapter sends only `GET /api/v2/tailnet/{tailnet}/devices` with the default
-  fields. It calls no write route and no local API.
-- UniFi Network: the API key has full controller authority. The console offers
-  no read-only role for the integration API. Accept that risk or put a
-  read-only reverse proxy in front. The proxy permits `GET` on `/v1/info`,
-  `/v1/sites`, `/v1/sites/{siteId}/devices`,
-  `/v1/sites/{siteId}/devices/{deviceId}/statistics/latest`, and
-  `/v1/sites/{siteId}/clients` only. The adapter reads a local console only
-  and refuses the cloud connector host.
-- Uptime Kuma: the public status page is the default read mode and needs no
-  credential. When a reverse proxy protects the status page, configure HTTP
-  basic or a static header in the proxy; this project reads with a `basic` or
-  `header` auth scheme and the adapter adds no Uptime Kuma login.
-  The adapter sends only the two public status-page GET routes and calls no
-  Socket.IO stream, no `/metrics` route, and no write route.
-- Grafana: use a service account token with the `annotations:read` permission.
-  The adapter sends only `GET /api/annotations` with an explicit time window,
-  limit, and binding scope. A token without permission on a dashboard can get an
-  empty array for that scope, so an empty result also means a denied scope.
-- Gotify: create a dedicated non-admin user and a client token for that user.
-  Gotify has no token scopes, so a client token can also delete messages. Do
-  not use an application token: it can send messages but cannot read them. The
-  narrowest scope is a reverse proxy rule that permits `GET` on
-  `/application/{id}/message` only.
+- [AdGuard Home](sources/adguard-home.md#access)
+- [Alertmanager](sources/alertmanager.md#access)
+- [Beszel](sources/beszel.md#access)
+- [Docker Engine](sources/docker.md#access)
+- [Gatus](sources/gatus.md#access)
+- [Gotify](sources/gotify.md#access)
+- [Grafana](sources/grafana.md#access)
+- [Healthchecks](sources/healthchecks.md#access)
+- [Home Assistant](sources/home-assistant.md#access)
+- [Kubernetes](sources/kubernetes.md#access)
+- [Loki](sources/loki.md#access)
+- [Metrics](sources/metrics.md#access)
+- [ntfy](sources/ntfy.md#access)
+- [OpenSearch](sources/opensearch.md#access)
+- [OPNsense](sources/opnsense.md#access)
+- [Prometheus](sources/prometheus.md#access)
+- [Proxmox Backup Server](sources/proxmox-backup.md#access)
+- [Proxmox VE](sources/proxmox.md#access)
+- [Scrutiny](sources/scrutiny.md#access)
+- [Tailscale](sources/tailscale.md#access)
+- [UniFi Network](sources/unifi.md#access)
+- [Uptime Kuma](sources/uptime-kuma.md#access)
 
 The server does not refresh, rotate, or create credentials. Provision and rotate
 them outside the server. A restart reads the new value from the `_env` or `_file`

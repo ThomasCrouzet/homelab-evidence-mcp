@@ -6,8 +6,16 @@ This file records project changes. Its format uses
 
 ## [Unreleased]
 
+### Added
+
+- Add a documentation site with search, built from `docs/`.
+
 ### Changed
 
+- Shorten the README. Move its details to the tool reference, the configuration
+  reference, and the installation, operations, and development pages.
+- Give each source its own page with a configuration example, the narrowest
+  access, and the limits. A test loads each example.
 - Correct the README, the security policy, and the guides against the code of
   version 0.4.0.
 
