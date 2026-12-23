@@ -138,7 +138,7 @@ type TLS struct {
 // Source is a configured adapter. Per-source limits override the global
 // defaults from limits.
 type Source struct {
-	Kind       string // gatus | docker | loki | healthchecks | beszel | ntfy
+	Kind       string // one of BindingKinds(); the adapter reads it
 	BaseURL    string
 	APIVersion string // optional Docker Engine API prefix, for example v1.56
 	// MaxRequestsPerMinute bounds this source in a sliding minute. The value is
