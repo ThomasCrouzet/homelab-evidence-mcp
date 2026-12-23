@@ -67,10 +67,10 @@ The Docker adapter has this behavior:
   deprecated. Do not put a version in both `base_url` and `api_version`.
 - The adapter reads `Names`, `Image`, `State`, `Status`, some `Labels`, and
   `Created`.
-- A canonical `Names[0]` match wins over an alias. An exact-case match wins
-  over a case-folded match. More than one distinct container in the winning
-  stage gives an `ambiguous_binding` source error. Row order cannot select a
-  container.
+- An exact-case match wins over a case-folded match. Within one case mode, a
+  canonical `Names[0]` match wins over an alias. More than one distinct
+  container in the winning stage gives an `ambiguous_binding` source error.
+  Row order cannot select a container.
 - A missing container gives a missing item, not an empty list.
 - A network error or invalid JSON does not give an empty array without an error.
 - The adapter sends no request to `inspect`, `create`, `start`, `stop`, or
@@ -99,9 +99,8 @@ The Loki adapter has this behavior:
 - The request asks for one more line than the requested limit.
 - The adapter sorts candidate lines chronologically and builds evidence only
   for the newest requested lines.
-- Equal timestamps in one stream keep their response position. Across streams,
-  the stream identity is the stable tie-break. Opaque evidence ids do not
-  decide order or truncation.
+- Equal timestamps keep their response position, also across streams. Opaque
+  evidence ids do not decide order or truncation.
 - The adapter parses the equality labels in the configured selector before the
   request. A returned stream that does not contain every configured label
   value is discarded. It cannot become evidence for the service.
@@ -176,9 +175,10 @@ The Healthchecks adapter has this behavior:
 - `history_mode: transitions` reads
   `GET /api/v3/checks/<unique_key>/flips/?start=<unix>&end=<unix>` for
   windowed `failed_crons` and `incident_context`. Both bounds are Unix
-  seconds. The adapter widens each exclusive upstream bound by one second,
-  then applies the requested inclusive window to the returned flips locally.
-  As a result, a flip exactly on `start` or `end` stays in the result.
+  seconds. The upstream start bound is inclusive and the upstream end bound is
+  exclusive. The adapter widens each bound by one second, then applies the
+  requested inclusive window to the returned flips locally. As a result, a
+  flip exactly on `start` or `end` stays in the result.
 - Transition mode keeps both failure and recovery events, with source
   timestamps, even when the current state is healthy.
 - A selection reads at most 32 checks and 200 flips per check. It reports
@@ -207,8 +207,8 @@ The Beszel adapter has this behavior:
 - A PocketBase request uses `perPage=200` and a page number.
 - The adapter reads at most 32 consistent pages and 6,400 records.
 - Incomplete, changing, or excessive pagination causes a source error.
-- It then tries `/api/systems`, `/api/beszel/systems`, and the variants with a
-  trailing slash.
+- It then tries `/api/systems`, `/api/beszel/systems`, and `/api/systems/`
+  with a trailing slash.
 - The adapter accepts arrays and `systems`, `items`, or `data` envelopes. It
   also accepts empty arrays and envelopes.
 - The adapter applies pagination to every supported envelope. A `systems` or
@@ -1230,9 +1230,11 @@ v0.11.0. The adapter has this behavior:
   upstream map key, serial number, WWN, device path, host identifier, model,
   or label of the device. It emits only configured labels, closed state words,
   bounded numbers, and parsed timestamps.
-- The adapter matches all records of the map, sorts the map keys before the
-  bound, and then emits the configured disks in binding order. A disk in the
-  binding that the summary does not hold gives an explicit missing item with
+- The adapter matches all records of the map, sorts the map keys to count
+  discards stably, and keeps the disks with the highest severity when the
+  binding exceeds the local item budget. It then emits the configured disks in
+  binding order. A disk in the binding that the summary does not hold gives an
+  explicit missing item with
   `attributes.state: missing`, `attributes.found: false`, severity `unknown`,
   and `freshness: missing`. The read reports `complete: false` with
   `unmatched_binding`. An invalid record is discarded and counted; the read
@@ -1304,12 +1306,12 @@ message body holds notification text. The adapter has this behavior:
   the validated records and reports `partial_fetch`.
 - The adapter requests `limit=200` on every page and reads at most five pages.
   It takes the cursor only from an integer `paging.since` value and builds the
-  next request itself. A cursor that does not go down, a cursor that does not
-  name the last valid message id of the page, or a page count that does not
-  match the records gives `pagination_unverified`. A page body without a
-  usable `paging` object gives `partial_fetch`. The page budget gives
-  `truncated` and `complete: false`. A repeated message id across or within
-  pages gives `pagination_overlap`.
+  next request itself. An empty page with a cursor, a cursor that does not go
+  down, or a cursor that does not name the last valid message id of the page
+  gives `pagination_unverified`. A page body without a usable `paging` object
+  gives `partial_fetch`. The page budget gives `truncated` and
+  `complete: false`. A repeated message id across or within pages gives
+  `pagination_overlap`.
 - The server orders the records by id descending (`ORDER BY messages.id
   desc`), so a clock change can put an older date after a newer id. The walk
   stops when the oldest date of a page is before the window start. That stop

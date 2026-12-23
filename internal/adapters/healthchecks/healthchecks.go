@@ -344,10 +344,10 @@ func (c *Client) TransitionsFrom(ctx context.Context, snapshot Snapshot, service
 		matched = boundChecks(matched, maxTransitionChecks)
 	}
 
-	// The flips endpoint takes Unix seconds. The upstream bounds are exclusive:
-	// start is newer than the value and end is older than the value. Widen each
-	// bound by one second so the local inclusive filter sees every candidate,
-	// including a flip exactly on a boundary or inside a sub-second bound.
+	// The flips endpoint takes Unix seconds. The upstream start bound is
+	// inclusive and the upstream end bound is exclusive. Widen each bound by one
+	// second so the local inclusive filter sees every candidate, including a
+	// flip exactly on a boundary or inside a sub-second bound.
 	query := url.Values{}
 	query.Set("start", strconv.FormatInt(start.UTC().Unix()-1, 10))
 	query.Set("end", strconv.FormatInt(end.UTC().Unix()+1, 10))
