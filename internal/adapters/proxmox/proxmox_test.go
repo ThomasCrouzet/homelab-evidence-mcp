@@ -634,8 +634,8 @@ func TestTaskEndBeforeStartKeepsTheFinalState(t *testing.T) {
 	if state, _ := item.Attributes["state"].(string); state != "ok" {
 		t.Fatalf("state = %v, want the final status text", state)
 	}
-	if current, ok := item.Attributes["current"].(bool); ok && current {
-		t.Fatal("an ended task is marked current")
+	if current, ok := item.Attributes["current"].(bool); !ok || current {
+		t.Fatalf("an ended task current = %v, present = %t, want false", current, ok)
 	}
 }
 

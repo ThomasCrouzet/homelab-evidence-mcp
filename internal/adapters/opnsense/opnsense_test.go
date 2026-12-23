@@ -235,6 +235,7 @@ func TestFirmwareNoneMeanings(t *testing.T) {
 		{"mirror error", `{"status":"error","status_msg":"text"}`, "error", evidence.SeverityWarning, nil, "", nil},
 		{"unknown word", `{"status":"other","product":{"product_version":"26.7.11","product_check":{"connection":"ok"}}}`, "unknown", evidence.SeverityUnknown, true, "26.7.11", nil},
 		{"empty check", `{"status":"none","product":{"product_version":"26.7.11","product_check":[]}}`, "no_check", evidence.SeverityUnknown, false, "26.7.11", nil},
+		{"empty object check", `{"status":"none","product":{"product_version":"26.7.11","product_check":{}}}`, "no_check", evidence.SeverityUnknown, false, "26.7.11", nil},
 		{"long version", `{"status":"none","product":{"product_version":"` + strings.Repeat("v", 80) + `","product_check":{"connection":"ok"}}}`, "none", evidence.SeverityInfo, true, "", nil},
 	}
 	for _, test := range cases {

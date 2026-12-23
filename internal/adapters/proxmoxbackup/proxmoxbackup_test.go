@@ -568,6 +568,34 @@ func TestTaskStatesFollowTheUpstreamText(t *testing.T) {
 			t.Errorf("%s: items %+v, want state %s", tc.fields, result.Items, tc.want)
 			continue
 		}
+		item := result.Items[0]
+		wantSeverity := evidence.SeverityInfo
+		switch tc.want {
+		case "error":
+			wantSeverity = evidence.SeverityError
+		case "warning":
+			wantSeverity = evidence.SeverityWarning
+		case "unknown":
+			wantSeverity = evidence.SeverityUnknown
+		}
+		if item.Severity != wantSeverity {
+			t.Errorf("%s: severity = %s, want %s", tc.fields, item.Severity, wantSeverity)
+		}
+		current, hasCurrent := item.Attributes["current"]
+		switch tc.want {
+		case "running":
+			if !hasCurrent || current != true {
+				t.Errorf("%s: current = %v, present = %t, want true", tc.fields, current, hasCurrent)
+			}
+		case "ok":
+			if !hasCurrent || current != false {
+				t.Errorf("%s: current = %v, present = %t, want false", tc.fields, current, hasCurrent)
+			}
+		case "unknown":
+			if hasCurrent {
+				t.Errorf("%s: an unknown task states current=%v", tc.fields, current)
+			}
+		}
 		if raw := decodeItem(t, result.Items[0]); strings.Contains(raw, "reset by peer") || strings.Contains(raw, "error message") {
 			t.Errorf("the item shows the upstream message: %s", raw)
 		}

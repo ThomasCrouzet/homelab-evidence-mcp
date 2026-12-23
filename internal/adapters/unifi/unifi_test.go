@@ -626,3 +626,63 @@ func TestUnifiOneMatchOnAnIncompleteDeviceList(t *testing.T) {
 		t.Fatalf("result %+v", result)
 	}
 }
+
+// TestUnifiRequiredFieldsAndZonelessTimes covers the required page and device
+// members and the time parser default branches.
+func TestUnifiRequiredFieldsAndZonelessTimes(t *testing.T) {
+	validPage := `{"count":0,"data":[],"limit":200,"offset":0,"totalCount":0}`
+	if rows, meta, err := decodePage([]byte(validPage)); err != nil || len(rows) != 0 || !meta.consistent {
+		t.Fatalf("valid page rows=%d meta=%+v err=%v", len(rows), meta, err)
+	}
+	for _, body := range []string{
+		`{}`,
+		`{"count":0,"data":[],"limit":200,"offset":0}`,
+		`{"count":0,"data":[],"limit":200,"totalCount":0}`,
+		`{"data":[],"limit":200,"offset":0,"totalCount":0}`,
+		`{"count":0,"data":[],"offset":0,"totalCount":0}`,
+		`{"count":0,"limit":200,"offset":0,"totalCount":0}`,
+		`{"count":null,"data":[],"limit":200,"offset":0,"totalCount":0}`,
+		`{"count":0,"data":null,"limit":200,"offset":0,"totalCount":0}`,
+		`{"count":0,"data":{},"limit":200,"offset":0,"totalCount":0}`,
+		`{"count":0,"data":[],"limit":-1,"offset":0,"totalCount":0}`,
+	} {
+		if _, _, err := decodePage([]byte(body)); err == nil {
+			t.Fatalf("page %s gives no error", body)
+		}
+	}
+	base := map[string]any{
+		"id": "d1", "name": "ap", "model": "U6-LR", "macAddress": "02:00:00:00:00:03",
+		"ipAddress": "192.0.2.40", "state": "ONLINE", "firmwareUpdatable": false,
+		"supported": true, "features": []string{"accessPoint"}, "interfaces": []string{"radios"},
+	}
+	for _, field := range []string{"id", "name", "model", "macAddress", "ipAddress", "state", "firmwareUpdatable", "supported", "features", "interfaces"} {
+		body := make(map[string]any, len(base))
+		for key, value := range base {
+			body[key] = value
+		}
+		delete(body, field)
+		raw, _ := json.Marshal(body)
+		now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+		if _, ok := parseDevice(raw, now, now); ok {
+			t.Fatalf("a device without %s parsed", field)
+		}
+	}
+	if _, ok := parseStats([]byte(`{}`)); ok {
+		t.Fatal("statistics without interfaces parsed")
+	}
+	if _, ok := parseStats([]byte(`{"interfaces":null}`)); ok {
+		t.Fatal("statistics with null interfaces parsed")
+	}
+	if _, ok := parseStats([]byte(`{"interfaces":"x"}`)); ok {
+		t.Fatal("statistics with a text interfaces parsed")
+	}
+	if _, ok := parseTime("2026-12-22T12:00:00"); ok {
+		t.Fatal("a zoneless time parsed as a date")
+	}
+	if _, ok := parseTime("1970-01-01T00:00:00Z"); ok {
+		t.Fatal("the Unix epoch parsed as a read time")
+	}
+	if _, ok := parseTime("2026-12-22T12:00:00Z"); !ok {
+		t.Fatal("a valid time was rejected")
+	}
+}

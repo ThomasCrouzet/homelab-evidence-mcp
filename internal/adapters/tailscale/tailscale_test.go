@@ -364,3 +364,53 @@ func TestSnapshotErrorHidesTheResponseBody(t *testing.T) {
 		}
 	}
 }
+
+// TestSnapshotRejectsMissingOrWrongDeviceList checks that a missing member, a
+// null member, and a wrong type are errors and not an empty tailnet.
+func TestSnapshotRejectsMissingOrWrongDeviceList(t *testing.T) {
+	for _, body := range []string{
+		`{}`,
+		`{"devices":null}`,
+		`{"devices":{}}`,
+		`{"devices":"ndevice001CNTRL"}`,
+		`{"devices":42}`,
+	} {
+		client, _ := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(body))
+		})
+		if _, err := client.Snapshot(context.Background(), "media", Binding{Tailnet: "-", Devices: []string{"ndevice001CNTRL"}}, 200); err == nil {
+			t.Fatalf("body %s gives no error", body)
+		}
+	}
+}
+
+// TestSnapshotZonelessTimesAreInvalid checks that a timestamp without a zone is
+// not read as a date, and that the invalid flag stays explicit.
+func TestSnapshotZonelessTimesAreInvalid(t *testing.T) {
+	connected := true
+	body := devicesBody(testDeviceJSON("nzoneless1CNTRL", "n", "h", "u@example.com", &connected,
+		"2026-12-01T00:00:00", "2027-01-01T00:00:00", false, true))
+	client, _ := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(body))
+	})
+	result, err := client.Snapshot(context.Background(), "media", Binding{Tailnet: "-", Devices: []string{"nzoneless1CNTRL"}}, 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 1 {
+		t.Fatalf("items = %d, want 1", len(result.Items))
+	}
+	item := result.Items[0]
+	if _, ok := item.Attributes["last_seen"]; ok {
+		t.Fatalf("a zoneless lastSeen reached the item: %+v", item.Attributes)
+	}
+	if item.Attributes["last_seen_invalid"] != true || item.Attributes["expires_invalid"] != true {
+		t.Fatalf("zoneless times are not flagged invalid: %+v", item.Attributes)
+	}
+	if _, ok := item.Attributes["expires_at"]; ok {
+		t.Fatalf("a zoneless expiry reached the item: %+v", item.Attributes)
+	}
+	if item.Attributes["key_expiry"] != "unknown" {
+		t.Fatalf("key_expiry = %v, want unknown", item.Attributes["key_expiry"])
+	}
+}
