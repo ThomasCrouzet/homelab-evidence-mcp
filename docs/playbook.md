@@ -17,9 +17,10 @@ time. Freshness then changes to `stale` as the observation becomes older.
 
 ## 2. Get a snapshot
 
-Use `service_status` with the `service_id`. Compare Gatus, Docker,
-Healthchecks, and Beszel. Examine the `absent`, `skipped`, `error`, and
-`timeout` states.
+Use `service_status` with the `service_id`. The tool reads each bound source
+that serves it, and the `sources` field names each one. A source kind that does
+not serve the tool is reported as `skipped`. Examine the `absent`, `skipped`,
+`error`, and `timeout` states.
 
 ## 3. Build the timeline
 

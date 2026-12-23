@@ -316,7 +316,7 @@ func (a *App) toolServiceStatus(ctx context.Context, _ *mcp.CallToolRequest, in 
 			Truncated:             selectionTruncated || anySourceTruncated(sources),
 			Reason:                coverageReason(configured),
 			RetrievedAt:           time.Now().UTC().Format(time.RFC3339Nano),
-			Note:                  "This response is a snapshot. The tool does not get data from Loki or ntfy. The response can contain zero checks in a failure state. This condition does not prove health for sources without configuration.",
+			Note:                  serviceStatusNote,
 		}
 		out.ByteBudget = a.Cfg.Limits.MaxIncidentBytes
 		for finalizeServiceStatusSize(&out) > out.ByteBudget && len(out.Items) > 0 {

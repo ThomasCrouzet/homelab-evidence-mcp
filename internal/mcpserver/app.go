@@ -29,6 +29,17 @@ const (
 	maxCollectionWorkers = 8
 )
 
+// The tool descriptions name no source list. A behaviour that holds for every
+// bound source stays true when a kind is added, and a closed list makes a
+// model under-read the response.
+const (
+	serviceStatusDescription = "Get a multi-source status snapshot for one service_id. The tool reads every bound source that serves it, and the sources array names each one. A source kind that does not serve the tool is reported as skipped."
+	searchLogsDescription    = "Examine the logs of a service_id. The tool reads every bound log source, and the source and sources fields name each one. Use the optional text and regex filters. A server-side filter runs upstream. A source that filters one bounded page after redaction reports complete as false when more records exist. The configuration supplies the selector, the index, the query, and the fields. The caller cannot change them."
+	failedCronsDescription   = "Give the failed checks of every bound source that serves it: a check in a current state of down, grace, or paused, and a failed task that started in the window. The tool does not include ping URLs."
+	// serviceStatusNote states the snapshot limit without a source list.
+	serviceStatusNote = "This response is a snapshot. The tool reads each bound source that serves it, and the sources array names each one. A source kind that does not serve the tool is reported as skipped. The response can contain zero checks in a failure state. This condition does not prove health for sources without configuration."
+)
+
 var (
 	hintTrue  = true
 	hintFalse = false
@@ -280,7 +291,7 @@ func (a *App) Server() *mcp.Server {
 	}, a.toolListServices)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:         "service_status",
-		Description:  "Get a multi-source status snapshot for one service_id (Gatus, Docker, Healthchecks, Beszel). The tool does not get data from Loki or ntfy.",
+		Description:  serviceStatusDescription,
 		Annotations:  readOnlyAnns(true),
 		OutputSchema: serviceStatusSchema,
 	}, a.toolServiceStatus)
@@ -301,13 +312,13 @@ func (a *App) Server() *mcp.Server {
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:         "search_logs",
-		Description:  "Examine the logs of a service_id: Loki, and OpenSearch or Elasticsearch with an index list in the binding. Use the optional text and regex filters. Loki filters on the server. OpenSearch and Elasticsearch filter one bounded page after redaction, so complete is false when more records exist. The configuration supplies the selector, the index, the query, and the fields. The caller cannot change them.",
+		Description:  searchLogsDescription,
 		Annotations:  readOnlyAnns(true),
 		OutputSchema: searchLogsSchema,
 	}, a.toolSearchLogs)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:         "failed_crons",
-		Description:  "Give Healthchecks checks with a current state of down, grace, or paused, and failed Proxmox Backup Server tasks that started in the window. The tool does not include ping URLs.",
+		Description:  failedCronsDescription,
 		Annotations:  readOnlyAnns(true),
 		OutputSchema: failedCronsSchema,
 	}, a.toolFailedCrons)
