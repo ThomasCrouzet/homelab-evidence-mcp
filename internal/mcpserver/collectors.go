@@ -472,6 +472,27 @@ func collectBeszelWindow(ctx context.Context, host registry.Host, serviceID stri
 	return outcome, items
 }
 
+// runCollectorSet runs each collector function with at most
+// maxCollectionWorkers reads in flight. A canceled call stops the wait for a
+// free slot, and the collector then reports the ended context as its outcome,
+// so every bound source has one outcome.
+func runCollectorSet(ctx context.Context, reads []func()) {
+	slots := make(chan struct{}, maxCollectionWorkers)
+	var wg sync.WaitGroup
+	for _, read := range reads {
+		wg.Go(func() {
+			select {
+			case slots <- struct{}{}:
+				defer func() { <-slots }()
+			case <-ctx.Done():
+				// The collector reports the ended context as the outcome.
+			}
+			read()
+		})
+	}
+	wg.Wait()
+}
+
 // markBeszelCollection reports page-age or pagination uncertainty.
 func markBeszelCollection(outcome *evidence.SourceOutcome, items []evidence.Item) {
 	if outcome.Status != "ok" {

@@ -256,9 +256,8 @@ func (a *App) toolServiceStatus(ctx context.Context, _ *mcp.CallToolRequest, in 
 
 		var (
 			mu      sync.Mutex
-			items   []evidence.Item
 			sources []evidence.SourceOutcome
-			wg      sync.WaitGroup
+			items   []evidence.Item
 		)
 		add := func(o evidence.SourceOutcome, its ...evidence.Item) {
 			mu.Lock()
@@ -268,6 +267,7 @@ func (a *App) toolServiceStatus(ctx context.Context, _ *mcp.CallToolRequest, in 
 			items = append(items, its...)
 		}
 
+		var reads []func()
 		for _, kind := range a.reported.Kinds() {
 			if !kind.Supports(registry.ToolServiceStatus) {
 				add(evidence.SourceOutcome{Kind: kind.Name, Status: "skipped",
@@ -279,15 +279,13 @@ func (a *App) toolServiceStatus(ctx context.Context, _ *mcp.CallToolRequest, in 
 				add(evidence.SourceOutcome{Kind: kind.Name, Status: "absent"})
 				continue
 			}
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			reads = append(reads, func() {
 				o, its := kind.Collector.Snapshot(ctx, a, svc.ID, binding, registry.Window{})
 				add(o, its...)
-			}()
+			})
 		}
+		runCollectorSet(ctx, reads)
 
-		wg.Wait()
 		evidence.SortItems(items)
 		evidence.SortOutcomes(sources)
 		normalizeOutcomes(sources)
@@ -372,7 +370,6 @@ func (a *App) toolIncidentContext(ctx context.Context, _ *mcp.CallToolRequest, i
 			mu      sync.Mutex
 			items   []evidence.Item
 			sources []evidence.SourceOutcome
-			wg      sync.WaitGroup
 		)
 		add := func(o evidence.SourceOutcome, its ...evidence.Item) {
 			mu.Lock()
@@ -382,6 +379,7 @@ func (a *App) toolIncidentContext(ctx context.Context, _ *mcp.CallToolRequest, i
 			items = append(items, its...)
 		}
 
+		var reads []func()
 		for _, kind := range a.reported.Kinds() {
 			if !kind.Supports(registry.ToolIncidentContext) {
 				add(evidence.SourceOutcome{Kind: kind.Name, Status: "skipped",
@@ -393,19 +391,17 @@ func (a *App) toolIncidentContext(ctx context.Context, _ *mcp.CallToolRequest, i
 				add(evidence.SourceOutcome{Kind: kind.Name, Status: "absent"})
 				continue
 			}
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				window := registry.Window{
-					Start: winStart, End: winEnd,
-					Limit: maxItems, LogLimit: a.Cfg.Limits.MaxLogLines,
-				}
+			window := registry.Window{
+				Start: winStart, End: winEnd,
+				Limit: maxItems, LogLimit: a.Cfg.Limits.MaxLogLines,
+			}
+			reads = append(reads, func() {
 				o, its := kind.Collector.Window(ctx, a, svc.ID, binding, window)
 				add(o, its...)
-			}()
+			})
 		}
+		runCollectorSet(ctx, reads)
 
-		wg.Wait()
 		evidence.SortOutcomes(sources)
 		normalizeOutcomes(sources)
 		complete, anyOK, configured := outcomeCoverage(sources)
