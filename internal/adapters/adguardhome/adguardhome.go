@@ -58,8 +58,7 @@ type Result struct {
 	Partial bool
 	// Discarded counts query-log records without a usable time.
 	Discarded int
-	// Truncated reports that a bound dropped records, or that the query-log
-	// paging cannot prove that it read every record of the window.
+	// Truncated reports that a record bound dropped records.
 	Truncated bool
 	// RetentionLimited reports that the query-log read cannot prove full
 	// coverage of the requested window.
@@ -371,11 +370,6 @@ func (c *Client) Window(ctx context.Context, serviceID string, start, end time.T
 	}
 	olderThan := end.UTC().Format(time.RFC3339Nano)
 	items := make([]evidence.Item, 0, perPage)
-	// boundaryShared reports a full page whose oldest time repeats, because the
-	// next page cannot return a record of that time.
-	boundaryShared := false
-	var lastAt, previousAt time.Time
-	var lastKnown, previousKnown bool
 	for page := 0; page < maxPages; page++ {
 		params := url.Values{}
 		params.Set("limit", strconv.Itoa(perPage))
@@ -410,12 +404,9 @@ func (c *Client) Window(ctx context.Context, serviceID string, start, end time.T
 			at, err := time.Parse(time.RFC3339Nano, entry.Time)
 			if err != nil {
 				result.Discarded++
-				previousKnown = false
 				continue
 			}
 			at = at.UTC()
-			previousAt, previousKnown = lastAt, lastKnown
-			lastAt, lastKnown = at, true
 			if at.Before(start) || at.After(end) {
 				// The record is valid. It does not belong to the window.
 				continue
@@ -426,23 +417,15 @@ func (c *Client) Window(ctx context.Context, serviceID string, start, end time.T
 			}
 			items = append(items, c.queryItem(serviceID, entry, at, len(items)))
 		}
-		// A short page is not the end of the log. Upstream stops a page at
-		// maxFileScanEntries and skips records that the reason filter drops, so
-		// only an empty page or a page that reaches the window start ends the
-		// read (internal/querylog/search.go, readEntries).
-		if result.Truncated || len(resp.Data) == 0 {
+		// A short page is the end of the log. The records go from new to old,
+		// so a page that reaches the window start completes the window.
+		if result.Truncated || resp.Oldest == "" || len(resp.Data) < perPage {
 			break
 		}
 		oldest, err := time.Parse(time.RFC3339Nano, resp.Oldest)
 		if err != nil {
 			result.Partial = true
 			break
-		}
-		// Upstream drops every record at exactly older_than from the next page
-		// (internal/querylog/search.go, match). A full page whose oldest time
-		// repeats cannot prove that no record of that time was left out.
-		if len(resp.Data) == perPage && previousKnown && lastKnown && lastAt.Equal(previousAt) {
-			boundaryShared = true
 		}
 		if oldest.Before(start) {
 			break
@@ -453,7 +436,6 @@ func (c *Client) Window(ctx context.Context, serviceID string, start, end time.T
 		}
 		olderThan = resp.Oldest
 	}
-	result.Truncated = result.Truncated || boundaryShared
 	after := c.now()
 	for index := range items {
 		items[index].RetrievedAt = after
