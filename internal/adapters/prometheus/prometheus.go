@@ -29,7 +29,6 @@ const (
 	valueTextLimit = 160
 	labelTextLimit = 256
 	ruleNameLimit  = 128
-	stateTextLimit = 32
 )
 
 // Result holds the items of one read and the facts about its coverage.
