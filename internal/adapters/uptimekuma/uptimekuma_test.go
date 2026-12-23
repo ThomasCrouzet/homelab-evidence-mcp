@@ -281,6 +281,29 @@ func TestMonitorIdentityStaysCorrect(t *testing.T) {
 	}
 }
 
+func TestAmbiguousMonitorNameIsNotReportedFound(t *testing.T) {
+	// Two monitors share the configured name, so the name identifies no
+	// monitor. The item must not report that the monitor was found.
+	page := `{"publicGroupList":[{"monitorList":[{"id":1,"name":"api"},{"id":2,"name":"api"},{"id":3,"name":"web"}]}]}`
+	client, _ := fixtureServer(t, page, `{"heartbeatList":{"1":[],"2":[],"3":[]},"uptimeList":{}}`)
+	result, err := client.Snapshot(context.Background(), "app", Binding{Slug: "public-status", Monitors: []string{"api", "web"}}, 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 2 || !result.Partial || result.MissingExpected {
+		t.Fatalf("result %+v", result)
+	}
+	if result.Items[0].Attributes["state"] != "ambiguous" {
+		t.Fatalf("ambiguous item %+v", result.Items[0])
+	}
+	if found, ok := result.Items[0].Attributes["found"].(bool); !ok || found {
+		t.Errorf("ambiguous monitor reports found=%v, want false", result.Items[0].Attributes["found"])
+	}
+	if result.Items[1].Attributes["found"] != true {
+		t.Errorf("matched monitor reports found=%v, want true", result.Items[1].Attributes["found"])
+	}
+}
+
 func TestWindowBoundKeepsTheNewestHeartbeats(t *testing.T) {
 	client, _ := fixtureServer(t, fixture(t, "status-page-2.5.13.json"), fixture(t, "heartbeat-2.5.13.json"))
 	start := time.Date(2026, 10, 20, 8, 5, 0, 0, time.UTC)

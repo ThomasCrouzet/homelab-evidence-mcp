@@ -736,8 +736,10 @@ func (c *Client) emptyItem(serviceID string, entry match, state string, collecte
 		identity = "missing:" + entry.label
 	}
 	attrs := map[string]any{
-		"monitor":           cleanLabel,
-		"found":             true,
+		"monitor": cleanLabel,
+		// Only a matched monitor is found. A name that two monitors carry
+		// identifies no monitor, so the item reports an absent identity.
+		"found":             entry.found,
 		"state":             state,
 		"source_time_known": false,
 	}
