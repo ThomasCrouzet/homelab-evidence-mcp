@@ -31,10 +31,10 @@ go test ./internal/mcpserver -run TestToolsViaMCPSession -count=1
 build-matrix` writes five release targets in `dist/`. `make test` runs the
 race-enabled package tests with `-skip '^TestStdio'`, then runs
 `scripts/test-e2e.sh` against the real executable. `make test-quick` and `make
-coverage` skip the stdio E2E suite. `make test-e2e` uses six local httptest
-fixtures. `make lint` runs go vet, gofmt check, and golangci-lint 2.15.0. `make
-lint-docs` runs npx markdownlint-cli2 0.23.2. `make lint-private` rejects
-Tailscale addresses and `*.ts.net`. `make demo` is `go run ./demo`: it
+coverage` skip the stdio E2E suite. `make test-e2e` uses a local httptest
+fixture for each source. `make lint` runs go vet, gofmt check, and golangci-lint
+2.15.0. `make lint-docs` runs npx markdownlint-cli2 0.23.2. `make lint-private`
+rejects Tailscale addresses and `*.ts.net`. `make demo` is `go run ./demo`: it
 builds the binary and calls it over stdio with local fixtures. `go test ./demo`
 runs each command of `docs/quickstart.md` and compares the output. After an
 output change, update the page and run `go run ./demo -cast demo/quickstart.cast`.

@@ -51,7 +51,7 @@ Use these code style rules:
 Prefer observable fixture-based E2E results for adapter changes.
 A skipped E2E test or a simulated boundary is not coverage.
 Do not use a homelab for standard tests.
-Use `make test-e2e` to check the real stdio executable and all six adapters.
+Use `make test-e2e` to check the real stdio executable and every adapter.
 The command saves its log and metadata outside the repository.
 Set `HEM_E2E_ARTIFACT_DIR` to select the external artifact directory.
 Set `HEM_E2E_BINARY` to the absolute path of a release binary.
