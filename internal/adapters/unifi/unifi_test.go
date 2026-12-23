@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/evidence"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/httpx"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/redaction"
 )
@@ -240,6 +241,37 @@ func TestUnifiMissingSiteAndDeviceAreExplicit(t *testing.T) {
 	}
 	if !deviceResult.MissingExpected || len(deviceResult.Items) != 1 || deviceResult.Items[0].Attributes["found"] != false {
 		t.Fatalf("missing device result %+v", deviceResult)
+	}
+}
+
+// A bound that cuts the selection keeps an offline device and drops an online one.
+func TestUnifiBoundKeepsAnOfflineDevice(t *testing.T) {
+	page := `{"offset":0,"limit":2,"count":2,"totalCount":2,"data":[
+		{"id":"` + testDev1 + `","name":"ap1","model":"U7","macAddress":"00:11:22:33:44:01","ipAddress":"192.0.2.10",
+		 "state":"ONLINE","firmwareVersion":"7.0.1","firmwareUpdatable":false,"supported":true,"features":[],"interfaces":[]},
+		{"id":"` + testDev2 + `","name":"ap2","model":"U7","macAddress":"00:11:22:33:44:02","ipAddress":"192.0.2.11",
+		 "state":"OFFLINE","firmwareVersion":"7.0.1","firmwareUpdatable":false,"supported":true,"features":[],"interfaces":[]}]}`
+	client, _, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == DevicesPath(testSiteID) {
+			_, _ = w.Write([]byte(page))
+			return
+		}
+		if !writeFixtureRoutes(w, r, t) {
+			http.NotFound(w, r)
+		}
+	})
+	result, err := client.Snapshot(context.Background(), "edge", Binding{
+		Site: "example.internal", Devices: []string{"ap1", "ap2"},
+	}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 1 || !result.Truncated {
+		t.Fatalf("items=%d truncated=%t omitted=%d", len(result.Items), result.Truncated, result.Omitted)
+	}
+	item := result.Items[0]
+	if item.Attributes["state"] != "offline" || item.Severity != evidence.SeverityError {
+		t.Fatalf("the bound cut the offline device: %+v", item)
 	}
 }
 

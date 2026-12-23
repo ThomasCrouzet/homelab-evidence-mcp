@@ -210,6 +210,41 @@ func TestSnapshotExpiryAndMissingDevice(t *testing.T) {
 	}
 }
 
+// A bound that cuts a snapshot keeps the failed device and drops a healthy one.
+func TestSnapshotBoundKeepsAFailedDevice(t *testing.T) {
+	connected := true
+	disconnected := false
+	body := devicesBody(
+		testDeviceJSON("nhealthy01CNTRL", "n", "h", "u@example.com", &connected, "", "2027-01-01T00:00:00Z", false, true),
+		testDeviceJSON("nhealthy02CNTRL", "n", "h", "u@example.com", &connected, "", "2027-01-01T00:00:00Z", false, true),
+		testDeviceJSON("noffline03CNTRL", "n", "h", "u@example.com", &disconnected, "", "2027-01-01T00:00:00Z", false, true),
+	)
+	client, _ := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(body))
+	})
+	client.MaxItems = 2
+	result, err := client.Snapshot(context.Background(), "tailnet", Binding{
+		Tailnet: "example.ts.net",
+		Devices: []string{"nhealthy01CNTRL", "nhealthy02CNTRL", "noffline03CNTRL"},
+	}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := byNodeID(result.Items, "device")
+	if offline, ok := items["noffline03CNTRL"]; !ok || offline.Severity != evidence.SeverityError {
+		t.Fatalf("the bound cut the failed device: %+v", result.Items)
+	}
+	if healthy, ok := items["nhealthy01CNTRL"]; !ok || healthy.Severity != evidence.SeverityInfo {
+		t.Fatalf("the bound cut the first healthy device: %+v", result.Items)
+	}
+	if len(result.Items) != 2 || !result.Truncated {
+		t.Fatalf("items=%d truncated=%t", len(result.Items), result.Truncated)
+	}
+	if result.Items[0].Attributes["device"] != "nhealthy01CNTRL" {
+		t.Fatalf("the kept items lost the published order: %+v", result.Items)
+	}
+}
+
 func TestSnapshotBoundsRecordsAndReportsTruncation(t *testing.T) {
 	connected := true
 	body := devicesBody(

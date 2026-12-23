@@ -193,6 +193,32 @@ func TestReplayOpnsense26711(t *testing.T) {
 	}
 }
 
+// A bound that cuts a snapshot keeps the failed gateway and drops a healthy item.
+func TestItemBoundKeepsAFailedGateway(t *testing.T) {
+	server := fixtureServer(t)
+	client := newTestClient(t, server)
+	client.MaxItems = 2
+	result, err := client.Read(context.Background(), "gateway-check", Options{Gateways: []string{"WAN_GW", "OTHER_GW"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 2 || !result.Truncated {
+		t.Fatalf("items=%d truncated=%t", len(result.Items), result.Truncated)
+	}
+	found := false
+	for _, item := range result.Items {
+		if item.Attributes["object"] == "OTHER_GW" {
+			found = true
+			if item.Severity != evidence.SeverityError {
+				t.Fatalf("the failed gateway has severity %s", item.Severity)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("the bound cut the failed gateway: %+v", result.Items)
+	}
+}
+
 func TestFirmwareNoneMeanings(t *testing.T) {
 	cases := []struct {
 		name       string

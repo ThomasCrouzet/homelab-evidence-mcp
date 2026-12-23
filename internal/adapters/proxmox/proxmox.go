@@ -354,7 +354,7 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, opts Options) (
 	if c.MaxItems > 0 && c.MaxItems < nodesBound {
 		nodesBound = c.MaxItems
 	}
-	result.Omitted += applyBound(&nodes, nodesBound, &result)
+	result.Omitted += applyBound(&nodes, nodesBound, &result, nodeRowSeverity)
 	guessBound := opts.MaxGuests
 	if guessBound <= 0 {
 		guessBound = defaultGuests
@@ -362,7 +362,7 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, opts Options) (
 	if c.MaxItems > 0 && c.MaxItems < guessBound {
 		guessBound = c.MaxItems
 	}
-	result.Omitted += applyBound(&guests, guessBound, &result)
+	result.Omitted += applyBound(&guests, guessBound, &result, guestRowSeverity)
 	storageBound := opts.MaxStorages
 	if storageBound <= 0 {
 		storageBound = defaultStorages
@@ -370,7 +370,7 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, opts Options) (
 	if c.MaxItems > 0 && c.MaxItems < storageBound {
 		storageBound = c.MaxItems
 	}
-	result.Omitted += applyBound(&storages, storageBound, &result)
+	result.Omitted += applyBound(&storages, storageBound, &result, storageRowSeverity)
 
 	// Optional node status for each configured online node.
 	nodeLoad := map[string]float64{}
@@ -569,23 +569,46 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, opts Options) (
 		items[i].Order = i + 1
 	}
 	if c.MaxItems > 0 && len(items) > c.MaxItems {
-		result.Omitted += len(items) - c.MaxItems
-		result.Truncated = true
-		items = items[:c.MaxItems]
+		kept, cut := keepBySeverity(items, c.MaxItems)
+		result.Omitted += len(items) - len(kept)
+		items = kept
+		result.Truncated = result.Truncated || cut
 	}
 	result.Items = items
 	return result, nil
 }
 
-// applyBound truncates a selected slice to max and records the loss.
-func applyBound[T any](rows *[]T, max int, result *Result) int {
-	if max <= 0 || len(*rows) <= max {
+// applyBound truncates a selected slice to max and records the loss. It keeps
+// the rows whose state is worst first, so a bound never hides a failed row.
+func applyBound[T any](rows *[]T, max int, result *Result, severity func(T) evidence.Severity) int {
+	kept, omitted := keepRows(*rows, max, severity)
+	if omitted == 0 {
 		return 0
 	}
-	omitted := len(*rows) - max
-	*rows = (*rows)[:max]
+	*rows = kept
 	result.Truncated = true
 	return omitted
+}
+
+// nodeRowSeverity gives the severity of one node row before the item exists.
+func nodeRowSeverity(row resourceRow) evidence.Severity {
+	_, severity := nodeState(row.Status)
+	return severity
+}
+
+// guestRowSeverity gives the severity of one guest row before the item exists.
+func guestRowSeverity(row resourceRow) evidence.Severity {
+	_, severity := guestState(row.Status)
+	return severity
+}
+
+// storageRowSeverity gives the severity of one storage row before the adapter
+// reads its detail. Only the row state is available at the row bound.
+func storageRowSeverity(row resourceRow) evidence.Severity {
+	if row.Status == "available" {
+		return evidence.SeverityInfo
+	}
+	return evidence.SeverityUnknown
 }
 
 // missingItem gives the explicit outcome of one expected object that the

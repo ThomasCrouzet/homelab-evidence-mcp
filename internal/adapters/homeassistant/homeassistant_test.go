@@ -170,6 +170,32 @@ func TestSnapshotReadsOnlyTheEntityStateRoute(t *testing.T) {
 	}
 }
 
+// A bound that cuts a snapshot keeps the unavailable entity and drops a healthy one.
+func TestSnapshotBoundKeepsAFailedEntity(t *testing.T) {
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/states/" + fixtureEntity:
+			_, _ = w.Write([]byte(stateBody(fixtureEntity, "21.5")))
+		case "/api/states/binary_sensor.gate":
+			_, _ = w.Write([]byte(stateBody("binary_sensor.gate", "unavailable")))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	binding := Binding{Entities: []string{fixtureEntity, "binary_sensor.gate"}}
+	result, err := srv.client.Snapshot(context.Background(), "boiler", binding, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 1 || !result.Truncated {
+		t.Fatalf("items=%d truncated=%t", len(result.Items), result.Truncated)
+	}
+	item := result.Items[0]
+	if item.Attributes["entity"] != "binary_sensor.gate" || item.Severity != evidence.SeverityError {
+		t.Fatalf("the bound cut the unavailable entity: %+v", item)
+	}
+}
+
 func TestSnapshotAllMissingIsAnExplicitError(t *testing.T) {
 	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

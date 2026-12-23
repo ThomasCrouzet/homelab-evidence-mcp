@@ -164,8 +164,9 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 		result.Items = append(result.Items, c.deviceItem(serviceID, id, record, collected, retrieved))
 	}
 	if len(result.Items) > limit {
-		result.Items = result.Items[:limit]
-		result.Truncated = true
+		var cut bool
+		result.Items, cut = keepBySeverity(result.Items, limit)
+		result.Truncated = cut
 	}
 	for index := range result.Items {
 		result.Items[index].Order = index

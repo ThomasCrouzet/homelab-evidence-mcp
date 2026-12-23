@@ -221,8 +221,9 @@ func (c *Client) Read(ctx context.Context, serviceID string, opts Options) (Resu
 		return Result{}, firstErr
 	}
 	if c.MaxItems > 0 && len(result.Items) > c.MaxItems {
-		result.Items = result.Items[:c.MaxItems]
-		result.Truncated = true
+		var cut bool
+		result.Items, cut = keepBySeverity(result.Items, c.MaxItems)
+		result.Truncated = result.Truncated || cut
 	}
 	for index := range result.Items {
 		result.Items[index].Order = index + 1
