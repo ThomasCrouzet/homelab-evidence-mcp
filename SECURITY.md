@@ -98,7 +98,8 @@ The server and the operator use these controls for secrets:
   `X-HTTP-Method-Override`, `X-Method-Override`, `X-Original-URL`, and
   `X-Rewrite-URL`. It also rejects representation and conditional headers such
   as `Accept-Encoding`, `Range`, `If-None-Match`, and `If-Modified-Since`.
-  A tenant header that does not change the method or target remains valid.
+  A static header value that looks like a literal secret is refused. Only the
+  `X-Scope-OrgID` tenant header accepts a long word-segment tenant name.
 - The server does not accept query strings, fragments, and userinfo in `base_url`.
 - Errors and capabilities do not show tokens, URLs, or destination hostnames.
   They use the logical source name.

@@ -1076,3 +1076,75 @@ func TestParse_ReportsUnknownAuthKeyWithNonScalarValue(t *testing.T) {
 		t.Fatalf("known key with a list value: %v", err)
 	}
 }
+
+// TestParse_TenantExceptionOnlyForScopeOrgID detects a routing-header
+// exception that accepts a secret-like value under another header name.
+func TestParse_TenantExceptionOnlyForScopeOrgID(t *testing.T) {
+	cfg := func(header, value string) []byte {
+		return []byte(`
+version: 1
+sources:
+  loki:
+    kind: loki
+    base_url: https://loki.example.internal
+    headers:
+      ` + header + `: ` + value + `
+`)
+	}
+	for _, header := range []string{"X-Scope-OrgID", "x-scope-orgid"} {
+		if _, err := Parse(cfg(header, "homelab-monitoring-prod")); err != nil {
+			t.Fatalf("%s tenant refused: %v", header, err)
+		}
+	}
+	for _, value := range []string{
+		"homelab-monitoring-prod",
+		"correct-horse-battery-staple",
+		"deadbeef-cafebabe-deadbeef",
+	} {
+		for _, header := range []string{"X-Custom-Header", "X-Tenant-ID"} {
+			_, err := Parse(cfg(header, value))
+			if err == nil || !strings.Contains(err.Error(), "looks like a literal secret") {
+				t.Fatalf("%s with %q: %v", header, value, err)
+			}
+		}
+	}
+}
+
+// TestResolveToken_AcceptsHTABInLegacyToken detects a tab that v0.3.0
+// accepted. Every other control character stays refused.
+func TestResolveToken_AcceptsHTABInLegacyToken(t *testing.T) {
+	const value = "abc	defghijk"
+	t.Setenv("HC_TEST_TOKEN", value)
+	if tok, err := ResolveToken(Source{TokenEnv: "HC_TEST_TOKEN"}); err != nil || tok != value {
+		t.Fatalf("env token with a tab: %q %v", tok, err)
+	}
+	p := filepath.Join(t.TempDir(), "tok")
+	if err := os.WriteFile(p, []byte(value), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if tok, err := ResolveToken(Source{TokenFile: p}); err != nil || tok != value {
+		t.Fatalf("file token with a tab: %q %v", tok, err)
+	}
+	t.Setenv("HC_TEST_TOKEN", value+"\n")
+	if tok, err := ResolveToken(Source{TokenEnv: "HC_TEST_TOKEN"}); err != nil || tok != value {
+		t.Fatalf("env token with a trailing newline: %q %v", tok, err)
+	}
+	for name, bad := range map[string]string{
+		"internal newline": "abc\ndefghijk",
+		"internal return":  "abc\rdefghijk",
+		"internal bell":    "abc\adefghijk",
+		"internal esc":     "abc\x1bdefghijk",
+		"internal del":     "abc\x7fdefghijk",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("HC_TEST_TOKEN", bad)
+			_, err := ResolveToken(Source{TokenEnv: "HC_TEST_TOKEN"})
+			if err == nil || !strings.Contains(err.Error(), "control characters") {
+				t.Fatalf("%s: %v", name, err)
+			}
+			if strings.Contains(err.Error(), "defghijk") {
+				t.Fatalf("the error repeats the value: %v", err)
+			}
+		})
+	}
+}

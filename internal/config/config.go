@@ -852,7 +852,7 @@ func parseSource(name string, fs fileSource, keys func() yamlKeys) (Source, Vali
 		if len(hv) > 4096 || hasControl(hv) {
 			errs = append(errs, keys().headerError(name, hk, "invalid header value"))
 		}
-		if looksLikeSecret(hv) {
+		if looksLikeSecret(hk, hv) {
 			errs = append(errs, keys().headerError(name, hk, "value looks like a literal secret"))
 		}
 	}
@@ -1169,11 +1169,15 @@ var (
 	shortDigitsRe  = regexp.MustCompile(`^[0-9]{1,4}$`)
 )
 
-// looksLikeSecret reports a value that can be a credential. A long value with
-// word segments can be a routing name, for example a tenant identifier.
-func looksLikeSecret(v string) bool {
+// looksLikeSecret reports a value that can be a credential. Only the
+// X-Scope-OrgID header accepts a long value with word segments, such as a
+// tenant identifier.
+func looksLikeSecret(header, v string) bool {
 	if len(v) >= 20 && secretShapeRe.MatchString(v) {
-		return !tenantName(v)
+		if strings.EqualFold(strings.TrimSpace(header), "X-Scope-OrgID") && tenantName(v) {
+			return false
+		}
+		return true
 	}
 	lv := strings.ToLower(v)
 	return strings.HasPrefix(lv, "bearer ") || strings.HasPrefix(lv, "basic ")
@@ -1286,10 +1290,13 @@ func ResolveToken(src Source) (string, error) {
 }
 
 // checkLegacyToken refuses a legacy token that cannot go into a request
-// header. The message does not repeat the value.
+// header. A horizontal tab stays valid, as in v0.3.0. The message does not
+// repeat the value.
 func checkLegacyToken(value, field string) error {
-	if hasControl(value) {
-		return fmt.Errorf("%s: value must not contain control characters", field)
+	for _, r := range value {
+		if unicode.IsControl(r) && r != '	' {
+			return fmt.Errorf("%s: value must not contain control characters", field)
+		}
 	}
 	return nil
 }
