@@ -441,3 +441,18 @@ func TestScrutinyFailedDiskStaysFailed(t *testing.T) {
 		}
 	}
 }
+
+func TestScrutinyHealthSuccessFalseIsPartial(t *testing.T) {
+	server := &testServer{
+		summary: func() (int, string) { return http.StatusOK, fixture(t, "summary-v0.11.0.json") },
+		health:  func() (int, string) { return http.StatusOK, `{"success":false}` },
+	}
+	client := newTestClient(t, server)
+	result, err := client.Read(context.Background(), "nas", Options{Disks: []Disk{disk("001", "disk-a")}})
+	if err != nil {
+		t.Fatalf("health success=false must be partial, not error: %v", err)
+	}
+	if !result.Partial || len(result.Items) != 1 {
+		t.Fatalf("result %+v", result)
+	}
+}
