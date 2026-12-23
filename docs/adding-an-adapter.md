@@ -110,7 +110,8 @@ The examples use the kind `prom`.
    `internal/mcpserver/conformance_case_prom_test.go`. See
    [conformance suite](#conformance-suite).
 
-8. Add the kind to `config.example.yaml`, `README.md`,
+8. Write `docs/sources/prom.md`, with an underscore in the kind name as a
+   hyphen in the file name. Add the kind to `config.example.yaml`, `README.md`,
    `docs/api-compatibility.md`, `docs/configuration-example.md`, and
    `docs/upstream-fixtures.md`. The matrix row in `docs/upstream-fixtures.md`
    needs the lines `Compatibility:`, `Upstream version:`, and `Evidence:`.

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="homelab-evidence-mcp">
+  <rect width="64" height="64" rx="14" fill="#10212b"/>
+  <path d="M18 14v36" fill="none" stroke="#f8fafc" stroke-width="4" stroke-linecap="round"/>
+  <path d="M30 18h18M30 32h12M30 46h18" fill="none" stroke="#f8fafc" stroke-width="4.5" stroke-linecap="round"/>
+  <circle cx="18" cy="18" r="5.5" fill="#2dd4bf"/><circle cx="18" cy="32" r="5.5" fill="#f97066"/><circle cx="18" cy="46" r="5.5" fill="#2dd4bf"/>
+</svg>

@@ -1,0 +1,61 @@
+---
+title: Read-only MCP server for homelab incidents
+description: One redacted incident timeline from 22 homelab sources, such as Gatus, Docker, Loki, Prometheus, Proxmox, and Home Assistant, for any MCP client.
+template: splash
+editUrl: https://github.com/ThomasCrouzet/homelab-evidence-mcp/edit/main/site/src/content/docs/index.mdx
+hero:
+  title: homelab-evidence-mcp
+  tagline: Ask your AI agent what happened in your homelab. It gets one redacted timeline from 22 sources, and it cannot change anything.
+  actions:
+    - text: Get started
+      link: quickstart/
+      icon: right-arrow
+    - text: Releases
+      link: https://github.com/ThomasCrouzet/homelab-evidence-mcp/releases/latest
+      icon: external
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+## What it is
+
+`homelab-evidence-mcp` is one Go binary. An MCP client starts it as a child
+process and talks to it through standard input and output. The server sends only
+HTTP `GET` requests, and only to the addresses in your configuration file. You
+map each service once to its checks, containers, logs, and jobs. One call then
+returns the evidence in time order, with the gaps of each source.
+
+## Quick start
+
+<CardGrid>
+  <Card title="1. Try the demo" icon="rocket">
+    The demo needs Git and Go, and no homelab:
+
+    ```sh
+    git clone https://github.com/ThomasCrouzet/homelab-evidence-mcp.git
+    cd homelab-evidence-mcp
+    go run ./demo
+    ```
+  </Card>
+  <Card title="2. Connect your homelab" icon="setting">
+    [Install the binary](install/), then start from a
+    [configuration template](configuration-templates/). Check the file with
+    `--validate` and the sources with `--doctor`. Then
+    [connect your MCP client](mcp-hosts/).
+  </Card>
+</CardGrid>
+
+## Explore
+
+<CardGrid>
+  <LinkCard title="Sources" description="A configuration example, the narrowest access, and the limits of each source." href="api-compatibility/#behavior-of-each-source" />
+  <LinkCard title="Configuration" description="Every setting, its default, and its range." href="configuration/" />
+  <LinkCard title="Tools" description="The seven read-only tools, their inputs, and their error codes." href="tools/" />
+  <LinkCard title="Incident playbook" description="The first fifteen minutes of an incident." href="playbook/" />
+  <LinkCard title="Doctor command" description="Find out why a source does not answer." href="doctor/" />
+  <LinkCard title="Evidence model" description="Timestamps, order, coverage, and freshness." href="evidence-model/" />
+</CardGrid>
+
+homelab-evidence-mcp is an independent project. It is not affiliated with the
+products that it reads.

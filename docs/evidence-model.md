@@ -1,5 +1,11 @@
 # Evidence model
 
+A timeline uses observation order and keeps contradictory evidence. A source
+failure does not hide the results of other sources. An empty result does not
+prove health.
+
+![Eight source categories feed a service registry and one redacted evidence timeline.](diagrams/evidence-flow.svg)
+
 ## Item fields
 
 Each evidence item has these fields:
