@@ -225,14 +225,14 @@ func TestFirmwareNoneMeanings(t *testing.T) {
 		body       string
 		wantState  string
 		wantSev    evidence.Severity
-		wantCheck  bool
+		wantCheck  any
 		wantVer    string
 		wantReboot any
 	}{
 		{"no check", fixture(t, "firmware-status-no-check-26.7.11.json"), "no_check", evidence.SeverityUnknown, false, "26.7.11", nil},
 		{"no updates", fixture(t, "firmware-status-26.7.11.json"), "none", evidence.SeverityInfo, true, "26.7.11", false},
 		{"update", fixture(t, "firmware-status-update-26.7.11.json"), "update", evidence.SeverityWarning, true, "26.7.10", true},
-		{"mirror error", `{"status":"error","status_msg":"text"}`, "error", evidence.SeverityWarning, false, "", nil},
+		{"mirror error", `{"status":"error","status_msg":"text"}`, "error", evidence.SeverityWarning, nil, "", nil},
 		{"unknown word", `{"status":"other","product":{"product_version":"26.7.11","product_check":{"connection":"ok"}}}`, "unknown", evidence.SeverityUnknown, true, "26.7.11", nil},
 		{"empty check", `{"status":"none","product":{"product_version":"26.7.11","product_check":[]}}`, "no_check", evidence.SeverityUnknown, false, "26.7.11", nil},
 		{"long version", `{"status":"none","product":{"product_version":"` + strings.Repeat("v", 80) + `","product_check":{"connection":"ok"}}}`, "none", evidence.SeverityInfo, true, "", nil},
@@ -249,8 +249,15 @@ func TestFirmwareNoneMeanings(t *testing.T) {
 				t.Fatalf("items=%d", len(result.Items))
 			}
 			item := result.Items[0]
-			if item.Attributes["state"] != test.wantState || item.Severity != test.wantSev || item.Attributes["check_run"] != test.wantCheck {
-				t.Fatalf("state=%v severity=%s check_run=%v", item.Attributes["state"], item.Severity, item.Attributes["check_run"])
+			if item.Attributes["state"] != test.wantState || item.Severity != test.wantSev {
+				t.Fatalf("state=%v severity=%s", item.Attributes["state"], item.Severity)
+			}
+			if test.wantCheck == nil {
+				if value, ok := item.Attributes["check_run"]; ok {
+					t.Fatalf("check_run=%v states whether a check ran without a product", value)
+				}
+			} else if item.Attributes["check_run"] != test.wantCheck {
+				t.Fatalf("check_run=%v, want %v", item.Attributes["check_run"], test.wantCheck)
 			}
 			if test.wantVer == "" {
 				if _, ok := item.Attributes["version"]; ok {

@@ -847,9 +847,9 @@ The Proxmox VE adapter has this behavior:
 - A node whose task route fails makes the read partial and keeps the tasks of
   the other nodes. The read fails when no node answers.
 - The task evidence holds the task type text, the state, and
-  `attributes.current`. It never holds the UPID, the user, the
-  node free text, or the status message. A task identifier becomes a keyed
-  opaque identifier. The type text is redacted and bounded.
+  `attributes.current` when the state is known. It never holds the UPID, the
+  user, the node free text, or the status message. A task identifier becomes a
+  keyed opaque identifier. The type text is redacted and bounded.
 - A task with status `RUNNING` is `running`, `OK` is `ok`, and
   `WARNINGS: <count>` is `warning`. No status and `unexpected status` are
   `unknown`. Any other status is `failed`. The states `warning` and `failed` have

@@ -665,3 +665,38 @@ func TestTaskRetentionDoesNotMoveTheWindowStart(t *testing.T) {
 		}
 	}
 }
+
+// TestTaskUnknownStateOmitsCurrent checks that a task with an unknown state
+// does not state current=false as a fact. A known state keeps the attribute.
+func TestTaskUnknownStateOmitsCurrent(t *testing.T) {
+	start := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	end := start.Add(time.Hour)
+	body := `{"data":[` +
+		taskRowAt("UPID:example-a:31:31:31:vzdump:101:root@pam:", start.Add(10*time.Minute), start.Add(20*time.Minute), "") + `,` +
+		taskRowAt("UPID:example-a:32:32:32:vzdump:101:root@pam:", start.Add(10*time.Minute), start.Add(20*time.Minute), "unexpected status") + `,` +
+		taskRowAt("UPID:example-a:33:33:33:vzdump:101:root@pam:", start.Add(10*time.Minute), start.Add(20*time.Minute), "OK") +
+		`]}`
+	cli, _ := setup(t, map[string]string{"/nodes/example-a/tasks": body})
+	res, err := cli.Tasks(context.Background(), "cluster", baseOptions(), start, end)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 3 {
+		t.Fatalf("items = %d, want 3", len(res.Items))
+	}
+	for index, item := range res.Items {
+		state, _ := item.Attributes["state"].(string)
+		if index < 2 {
+			if state != "unknown" {
+				t.Fatalf("item %d state = %q, want unknown", index, state)
+			}
+			if value, ok := item.Attributes["current"]; ok {
+				t.Fatalf("item %d states current=%v for an unknown state", index, value)
+			}
+			continue
+		}
+		if value, ok := item.Attributes["current"]; !ok || value != false {
+			t.Fatalf("known ok task current = %v, present = %t", value, ok)
+		}
+	}
+}

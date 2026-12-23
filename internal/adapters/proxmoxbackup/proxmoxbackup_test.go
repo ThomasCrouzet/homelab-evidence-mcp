@@ -848,3 +848,37 @@ func TestTaskEndBeforeStartKeepsTheFinalState(t *testing.T) {
 		t.Fatalf("states = %v, want one final status and one unknown", states)
 	}
 }
+
+// TestTaskUnknownStateOmitsCurrent checks that an unknown task state does not
+// state current=false as a fact. A known state keeps the attribute.
+func TestTaskUnknownStateOmitsCurrent(t *testing.T) {
+	usage := fixture(t, "datastore-usage-4.2.15-1.json")
+	admin := fixture(t, "datastore-admin-4.2.15-1.json")
+	end := time.Unix(fixtureT0, 0).UTC()
+	start := end.Add(-time.Hour)
+	body := `{"data":[` +
+		pbsTask("UPID:node-a:0000C31:00000021:00000000:backup:store-a:root@pam:", start.Add(10*time.Minute).Unix(), start.Add(20*time.Minute).Unix(), "unknown") + `,` +
+		pbsTask("UPID:node-a:0000C32:00000022:00000000:backup:store-a:root@pam:", start.Add(10*time.Minute).Unix(), start.Add(20*time.Minute).Unix(), "OK") +
+		`]}`
+	srv := newTestServer(t, fixtureHandler(t, usage, admin, []byte(body)))
+	result, err := srv.client.Window(context.Background(), "backups", "store-a", "node-a", start, end, 100, 100, 720*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 2 {
+		t.Fatalf("items = %d, want 2", len(result.Items))
+	}
+	for _, item := range result.Items {
+		state, _ := item.Attributes["state"].(string)
+		value, ok := item.Attributes["current"]
+		if state == "unknown" {
+			if ok {
+				t.Fatalf("an unknown task states current=%v", value)
+			}
+			continue
+		}
+		if !ok || value != false {
+			t.Fatalf("known ok task current = %v, present = %t", value, ok)
+		}
+	}
+}

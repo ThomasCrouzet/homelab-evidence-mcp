@@ -865,7 +865,9 @@ func (c *Client) Tasks(ctx context.Context, serviceID string, opts Options, star
 			"state":             state,
 			"source_time_known": true,
 			"source_zone_known": true,
-			"current":           state == "running",
+		}
+		if state != "unknown" {
+			attrs["current"] = state == "running"
 		}
 		if entry.beforeStart {
 			attrs["started_before_window"] = true

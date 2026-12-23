@@ -295,7 +295,9 @@ func (c *Client) readFirmware(ctx context.Context, serviceID string) (routeRead,
 	status := strings.ToLower(strings.TrimSpace(raw.Status))
 	version := ""
 	checkRun := false
+	productKnown := false
 	if product := bytes.TrimSpace(raw.Product); len(product) > 0 && !bytes.Equal(product, []byte("null")) {
+		productKnown = true
 		var prod struct {
 			Version string          `json:"product_version"`
 			Check   json.RawMessage `json:"product_check"`
@@ -333,8 +335,10 @@ func (c *Client) readFirmware(ctx context.Context, serviceID string) (routeRead,
 		"object":                     "firmware",
 		"state":                      state,
 		"reported_status":            reportedFirmwareStatus(status),
-		"check_run":                  checkRun,
 		"firmware_check_age_unknown": true,
+	}
+	if productKnown {
+		attrs["check_run"] = checkRun
 	}
 	if version != "" {
 		attrs["version"] = version
