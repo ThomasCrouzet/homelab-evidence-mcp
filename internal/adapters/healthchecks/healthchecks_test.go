@@ -811,3 +811,24 @@ func TestTransitions_AllUnauthorizedKeepsItsReason(t *testing.T) {
 		t.Fatalf("err=%v, want an authentication reason", err)
 	}
 }
+
+// A check with only unique_key has a verified identity.
+func TestStatus_UniqueKeyIsVerifiedIdentity(t *testing.T) {
+	const key = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	cli := setup(t, 200, map[string]any{
+		"checks": []map[string]any{{
+			"name": "backup", "slug": "backup", "status": "down",
+			"unique_key": key,
+		}},
+	})
+	items, err := cli.Status(context.Background(), "backup", Filter{UniqueKey: key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("items=%d", len(items))
+	}
+	if items[0].IdentityUnverified {
+		t.Fatal("a unique_key check has a verified identity")
+	}
+}
