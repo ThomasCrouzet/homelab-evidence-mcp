@@ -597,6 +597,10 @@ func (a *App) toolSearchLogs(ctx context.Context, _ *mcp.CallToolRequest, in sea
 				out.Sources[index].ItemCount = retained[out.Sources[index].Kind]
 			}
 			out.Source = out.Sources[0]
+		} else {
+			// The byte budget removed items, so the single source reports the
+			// items that remain.
+			out.Source.ItemCount = len(out.Items)
 		}
 		if finalizeSearchLogsSize(&out) > out.ByteBudget {
 			return a.toolErrorWithReason("search_logs", svc.ID, "response_budget_exceeded", fmt.Errorf("response budget %d bytes cannot hold the source metadata", out.ByteBudget))
