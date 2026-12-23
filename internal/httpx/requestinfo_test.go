@@ -47,3 +47,41 @@ func TestSnapshotAgeUsesTheOldestCollection(t *testing.T) {
 		t.Fatalf("age = %d, want about 120", age)
 	}
 }
+
+// TestSnapshotAgeKeepsTheOldestRealCollection detects a zero collection time
+// that replaces a real one.
+func TestSnapshotAgeKeepsTheOldestRealCollection(t *testing.T) {
+	real := time.Now().Add(-2 * time.Minute)
+	tests := []struct {
+		name   string
+		record func(*RequestInfo)
+		state  string
+	}{
+		{"hit", func(i *RequestInfo) {
+			i.recordHit(real)
+			i.recordHit(time.Time{})
+		}, "hit"},
+		{"coalesced", func(i *RequestInfo) {
+			i.recordCoalesced(real)
+			i.recordCoalesced(time.Time{})
+		}, "coalesced"},
+		{"mixed", func(i *RequestInfo) {
+			i.recordMissTime(real)
+			i.recordHit(time.Time{})
+			i.recordMiss()
+		}, "mixed"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			info := &RequestInfo{}
+			tc.record(info)
+			state, age := info.Snapshot()
+			if state != tc.state {
+				t.Fatalf("state = %q, want %q", state, tc.state)
+			}
+			if age < 119 || age > 121 {
+				t.Fatalf("age = %d, want about 120", age)
+			}
+		})
+	}
+}

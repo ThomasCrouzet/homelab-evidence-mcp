@@ -52,7 +52,7 @@ func (i *RequestInfo) recordHit(collectedAt time.Time) {
 	defer i.mu.Unlock()
 	i.requests++
 	i.hits++
-	if i.oldestCollected.IsZero() || collectedAt.Before(i.oldestCollected) {
+	if !collectedAt.IsZero() && (i.oldestCollected.IsZero() || collectedAt.Before(i.oldestCollected)) {
 		i.oldestCollected = collectedAt
 	}
 }
@@ -75,7 +75,7 @@ func (i *RequestInfo) recordCoalesced(collectedAt time.Time) {
 	defer i.mu.Unlock()
 	i.requests++
 	i.coalesced++
-	if i.oldestCollected.IsZero() || collectedAt.Before(i.oldestCollected) {
+	if !collectedAt.IsZero() && (i.oldestCollected.IsZero() || collectedAt.Before(i.oldestCollected)) {
 		i.oldestCollected = collectedAt
 	}
 }
@@ -88,7 +88,7 @@ func (i *RequestInfo) recordMissTime(collectedAt time.Time) {
 	}
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	if i.oldestCollected.IsZero() || collectedAt.Before(i.oldestCollected) {
+	if !collectedAt.IsZero() && (i.oldestCollected.IsZero() || collectedAt.Before(i.oldestCollected)) {
 		i.oldestCollected = collectedAt
 	}
 }
