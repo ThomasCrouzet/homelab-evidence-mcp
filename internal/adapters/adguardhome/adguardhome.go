@@ -243,12 +243,20 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, opts Options) (
 	attrs := map[string]any{
 		"source_time_known":  false,
 		"status_present":     haveStatus,
-		"running":            running,
 		"running_known":      runningKnown,
 		"protection":         protection,
-		"protection_enabled": haveStatus && statusBodyValue.ProtectionEnabled != nil && *statusBodyValue.ProtectionEnabled,
 		"statistics_present": haveStats,
-		"statistics_empty":   empty,
+	}
+	// An attribute that the status route carries is absent when that route
+	// failed, because a false value would state a fact that the read lacks.
+	if runningKnown {
+		attrs["running"] = running
+	}
+	if haveStatus && statusBodyValue.ProtectionEnabled != nil {
+		attrs["protection_enabled"] = *statusBodyValue.ProtectionEnabled
+	}
+	if haveStats {
+		attrs["statistics_empty"] = empty
 	}
 	if remaining > 0 {
 		attrs["protection_paused_remaining_ms"] = remaining

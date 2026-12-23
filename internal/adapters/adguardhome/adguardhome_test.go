@@ -394,6 +394,60 @@ func TestWindowInfiniteElapsedStaysEncodable(t *testing.T) {
 	}
 }
 
+// A failed read must not state a status value that it does not know. The
+// known flags stay explicit, and the unknown value has no attribute.
+func TestSnapshotOmitsAnUnknownStatusField(t *testing.T) {
+	noStatus := func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == statusPath {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write([]byte(`{"time_units":"hours","dns_queries":[1],"blocked_filtering":[0]}`))
+	}
+	noStats := func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == statsPath {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write([]byte(`{"protection_enabled":true,"running":true}`))
+	}
+	for name, tc := range map[string]struct {
+		handler http.HandlerFunc
+		absent  []string
+		known   []string
+	}{
+		"status route fails": {
+			handler: noStatus,
+			absent:  []string{"running", "protection_enabled"},
+			known:   []string{"status_present"},
+		},
+		"statistics route fails": {
+			handler: noStats,
+			absent:  []string{"statistics_empty"},
+			known:   []string{"statistics_present"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := newTestServer(t, tc.handler)
+			result, err := server.client.Snapshot(context.Background(), "dns", Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			attrs := result.Items[0].Attributes
+			for _, key := range tc.absent {
+				if value, ok := attrs[key]; ok {
+					t.Fatalf("attribute %s=%v states a value that the read does not know", key, value)
+				}
+			}
+			for _, key := range tc.known {
+				if _, ok := attrs[key]; !ok {
+					t.Fatalf("the absence marker %s is missing from %v", key, attrs)
+				}
+			}
+		})
+	}
+}
+
 func TestSnapshotIncompleteStatusIsPartial(t *testing.T) {
 	for _, body := range []string{`null`, `{}`, `{"running":true}`} {
 		server := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
