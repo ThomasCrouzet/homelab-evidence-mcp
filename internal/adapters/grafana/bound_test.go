@@ -72,3 +72,34 @@ func TestDefaultItemBoundIsTwoHundred(t *testing.T) {
 		t.Fatalf("items %d truncated %t, want the 150 records under the default bound", len(result.Items), result.Truncated)
 	}
 }
+
+// TestWindowItemCutKeepsTheNewestWhenServerOverReturns covers the item cut.
+// A server that returns more records than the requested limit makes the cut
+// run on the item list. The newest annotations must stay.
+func TestWindowItemCutKeepsTheNewestWhenServerOverReturns(t *testing.T) {
+	older := testStart.Add(10 * time.Minute)
+	newer := testStart.Add(20 * time.Minute)
+	newest := testStart.Add(30 * time.Minute)
+	payload := body(
+		record(map[string]any{"id": 1, "time": ms(newest), "tags": []string{"env:prod"}}),
+		record(map[string]any{"id": 2, "time": ms(newer), "tags": []string{"env:prod"}}),
+		record(map[string]any{"id": 3, "time": ms(older), "tags": []string{"env:prod"}}),
+	)
+	client := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(payload))
+	})
+	result, err := client.Window(context.Background(), "app", Binding{Tags: []string{"env:prod"}, Limit: 2}, testStart, testEnd, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 2 || !result.Truncated {
+		t.Fatalf("items %d truncated %t, want the bound of 2", len(result.Items), result.Truncated)
+	}
+	kept := map[time.Time]bool{}
+	for _, item := range result.Items {
+		kept[item.ObservedAt] = true
+	}
+	if !kept[newest] || !kept[newer] || kept[older] {
+		t.Fatalf("kept %v, want the two newest annotations", kept)
+	}
+}
