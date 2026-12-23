@@ -369,6 +369,11 @@ The Alertmanager adapter has this behavior:
 - Only the `alertname` label value enters the evidence. Every other label value
   and name stays out, and `attributes.labels_dropped` counts them. Annotations,
   receivers, the generator URL, the silence comment, and the creator stay out.
+- A silence states `attributes.alertname` only when one matcher names that label
+  with equality. The v2 API omits `isEqual` for an equality matcher. A regex
+  matcher, a negative matcher, or two matchers on the label do not name one
+  alert: the silence then states `attributes.matcher_alertname_kind` equal to
+  `regex`, `negative`, `negative_regex`, or `multiple` and no alert name.
 - A record whose `endsAt` is earlier than the read is not firing. It keeps
   `attributes.ends_at_passed: true`, the severity is `unknown`, and the adapter
   does not claim that the alert resolved.
