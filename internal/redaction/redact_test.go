@@ -974,19 +974,32 @@ func TestApplyRedactsMoreAuthorizationSchemes(t *testing.T) {
 }
 
 // TestScannersReadHostileTextInLinearTime detects a scan that reads the rest of
-// the text again for each field.
+// the text again for each field. It compares two text sizes, because a fixed
+// time limit depends on the host and on the race detector.
 func TestScannersReadHostileTextInLinearTime(t *testing.T) {
 	units := []string{"\"token\":[\nx\n", "\"token\":[\n{\n", "\\\"token\\\":\\\"a\n", `tokens=5,`, `"token":[`, `\"token\":[\"a`, `"token":[1]` + "\n"}
+	scan := func(text string) time.Duration {
+		start := time.Now()
+		scanJSONFields(text, nil)
+		scanKeyValueFields(text, nil)
+		return time.Since(start)
+	}
+	const size = 32 << 10
 	for _, unit := range units {
 		for _, prefix := range []string{"", "\"token\":[\nx\n"} {
-			text := prefix + strings.Repeat(unit, (1<<20)/len(unit))
-			start := time.Now()
-			scanJSONFields(text, nil)
-			scanKeyValueFields(text, nil)
-			// A linear scan takes some milliseconds. A quadratic scan takes
-			// more than 20 seconds.
-			if elapsed := time.Since(start); elapsed > 5*time.Second {
-				t.Errorf("scan of 1 MiB of %q after %q took %s", unit, prefix, elapsed)
+			shortText := prefix + strings.Repeat(unit, size/len(unit))
+			longText := prefix + strings.Repeat(unit, 4*size/len(unit))
+			// Four times the text takes 4 times longer in a linear scan and 16
+			// times longer in a quadratic scan. A busy host can delay one
+			// measurement, so only repeated results are a failure.
+			var short, long time.Duration
+			linear := false
+			for try := 0; try < 5 && !linear; try++ {
+				short, long = scan(shortText), scan(longText)
+				linear = long < 50*time.Millisecond || long < 9*short
+			}
+			if !linear {
+				t.Errorf("scan of %q after %q took %s for %d bytes and %s for %d bytes", unit, prefix, short, size, long, 4*size)
 			}
 		}
 	}
