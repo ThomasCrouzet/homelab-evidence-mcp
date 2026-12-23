@@ -220,9 +220,8 @@ front of it. Put no write route behind that `base_url`. The adapter sends only
 `GET /api/summary` and `GET /api/health`, but the server itself accepts write
 routes from any client that can reach it. The example
 `docs/examples/scrutiny.caddy` publishes those two routes and denies the rest.
-The doctor checks the configured
-`base_url` shape and makes no request. It cannot prove that the exposed server
-is loopback-only or behind a proxy.
+The doctor sends the same two requests for each Scrutiny binding. It cannot
+prove that the exposed server is loopback-only or behind a proxy.
 
 ## Read-only proxy examples
 

@@ -112,7 +112,8 @@ See [tested API contracts](docs/api-compatibility.md) for formats and limits.
 Each item includes its source, opaque `id`, `observed_at`, `retrieved_at`,
 severity, freshness, `redactions_applied`, and truncation state.
 Timelines use observation order and retain contradictory evidence.
-Responses report `ok`, `absent`, `skipped`, `error`, or `timeout` per source.
+Responses report `ok`, `absent`, `skipped`, `error`, `timeout`, or `canceled`
+per source.
 A source failure does not hide results from other sources.
 An empty result does not prove health.
 
@@ -131,10 +132,14 @@ Every tool uses call budgets and emits audit events.
 | `evidence_capabilities` | None | Version, sources, limits, cache statistics |
 | `list_services` | Optional `prefix`, `offset`, `limit` | IDs and coverage |
 | `service_status` | `service_id` | Status snapshot |
-| `incident_context` | `service_id`, optional window, `max_items` | Timeline |
+| `incident_context` | One scope id, window, `max_items`, `compact` | Timeline |
 | `search_logs` | `service_id`, optional filters and window | Log lines |
 | `failed_crons` | Optional `service_id`, window | Current failing checks |
 | `get_evidence` | Opaque `id` from a previous result | Temporary cached item |
+
+The scope id of `incident_context` is `service_id`. With configured hosts or
+dependency groups, it can be `host_id` or `group_id` instead. Set exactly one.
+The other `incident_context` inputs are optional.
 
 A window uses `duration`, such as `1h`, or RFC3339 `start` and `end` values.
 Do not set `start` and `duration` together. A window that starts in the future
@@ -147,6 +152,9 @@ successful `structuredContent`. Its `reason` comes from this closed set:
 
 - `invalid_arguments`: a parameter is missing or malformed. Fix the arguments.
 - `unknown_service`: no configured service has that id. Call `list_services`.
+- `unknown_host`: no configured host has that id. Call `list_services`.
+- `unknown_group`: no configured dependency group has that id. Call
+  `list_services`.
 - `binding_missing`: the service lacks the source that the tool needs. Use
   another tool or correct the configuration.
 - `evidence_not_found`: the evidence id expired or was evicted. Collect the
@@ -173,8 +181,9 @@ It collects Gatus, Docker, Healthchecks, Beszel, Prometheus, Alertmanager,
 metrics endpoints, Kubernetes, Proxmox VE, Proxmox Backup Server, OPNsense,
 AdGuard Home, Home Assistant, Tailscale, UniFi Network, OpenSearch, Uptime Kuma,
 and Scrutiny snapshots.
-Gotify gives stored notification history in `incident_context`. Every Gotify
-source reports `retention_limited: true` and `complete: false`.
+Gotify gives stored notification history in `incident_context`. It reports
+`retention_limited: true` and `complete: false` when the binding sets no
+`retention`, or when the window starts before that retention.
 Grafana gives annotation events in `incident_context`. An alert annotation is
 the history of a state change, not the current alert state.
 OpenSearch is a log source of `search_logs` when its binding names an index
@@ -196,7 +205,9 @@ When a service has two or more log sources, `sources` holds the outcome of
 each one, and `source` repeats the first kind in rank order. A one-source
 service has no `sources` field. `complete` and `source_complete` cover every
 log source: one incomplete source makes them false.
-Every evidence result keeps `complete` equal to `source_complete`.
+An evidence result keeps `complete` equal to `source_complete`. A host or
+dependency-group result is the exception: its `complete` is also false when a
+response limit omits evidence.
 `delivery_complete` and the omission fields describe local output loss only.
 A byte-budget trim does not change source coverage.
 `failed_crons` selects current `down`, `grace`, and `paused` states of
@@ -506,7 +517,7 @@ make test-live     # Opt-in live read-only check with an operator config
 make lint-docs     # Markdown checks
 make lint-private  # Private address scan
 make lint          # gofmt check, go vet, and golangci-lint
-make fuzz          # Short fuzz runs for parsers and every adapter decoder
+make fuzz          # Short fuzz runs for config, redaction, and six adapter decoders
 make bench         # Repeatable evidence, compact, and decoder benchmarks
 make coverage
 make build

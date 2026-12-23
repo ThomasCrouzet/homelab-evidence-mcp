@@ -191,10 +191,11 @@ The Healthchecks adapter has this behavior:
 - Hosted Healthchecks documents flip retention for the current month and the
   two complete preceding months, subject to periodic cleanup. Self-hosted
   deployments and older versions can differ. A transition window that starts
-  before that horizon is not fully provable. Transition results therefore
-  report `unknown_history_coverage`, set `retention_limited: true` when the
-  window reaches before the horizon, and keep `complete: false`. An empty
-  result never proves that no incident occurred.
+  before that horizon is not fully provable. The adapter does not know the
+  horizon of the server. Transition results therefore report
+  `unknown_history_coverage`, or a more specific loss, and keep
+  `complete: false` for every window. An empty result never proves that no
+  incident occurred.
 - `service_status` remains a current snapshot. A historical window in a
   snapshot-only mode gives `unsupported_history` before any GET and does not
   include the current state.
@@ -1341,13 +1342,12 @@ message body holds notification text. The adapter has this behavior:
   the priority, or the title and the body when the binding opts in.
 - A message proves that the server stored it. It does not prove delivery or
   display on a client. Messages can be deleted from the server, so an empty
-  window does not prove that no notification existed. Every Gotify source
-  reports `retention_limited: true` and `complete: false` unless a more
-  specific loss applies. When the binding sets `retention`, a window that
-  starts before `now - retention` also reports `retention_limited`. A window
-  that starts inside the stated retention still reports `retention_limited`,
-  because the server does not enforce a retention value that the adapter can
-  read.
+  window does not prove that no notification existed. Without a binding
+  `retention`, every window reports `retention_limited: true` and
+  `complete: false`. With a `retention`, only a window that starts before
+  `now - retention` does. A window inside the retention can report
+  `complete: true`. The operator states this value, because the adapter cannot
+  read a retention from the server. A more specific loss replaces the reason.
 - The server has no health route with a stable coverage meaning for this
   adapter, so Gotify provides `incident_context` only. It is not part of
   `search_logs`, and `service_status` reports it as `skipped`.

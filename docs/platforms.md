@@ -58,6 +58,8 @@ It does not rebuild a substitute. It covers:
 - A binary and configuration path that contain spaces.
 - stdout JSON-RPC separation from stderr diagnostics.
 - On Unix, rejection of a group-accessible configuration file.
+- On Windows, `--list-templates` and `--init`, with the refusal of an existing
+  file, `--force`, and the user-only access list of the new file.
 
 The suite uses loopback fixtures and synthetic credentials. It needs no live
 homelab and no model provider.

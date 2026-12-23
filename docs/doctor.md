@@ -27,7 +27,8 @@ binding looks wrong.
 ## Output
 
 The human output gives one line per source and one line per service binding.
-Each line includes status, reason, completeness, capabilities, and item count.
+Each line includes status, reason, and completeness. A source line adds the
+capabilities. A binding line adds the item count.
 The JSON output has this shape:
 
 ```json
@@ -36,14 +37,14 @@ The JSON output has this shape:
   "transport": "stdio",
   "readonly": true,
   "services_count": 2,
-  "complete": false,
+  "complete": true,
   "sources": [
     {
       "name": "gatus",
       "kind": "gatus",
       "status": "ok",
       "complete": true,
-      "capabilities": ["service_status", "incident_context"],
+      "capabilities": ["service_status", "incident_context", "historical_results"],
       "bindings": [
         {
           "service_id": "media",
@@ -53,10 +54,11 @@ The JSON output has this shape:
         }
       ]
     }
-  ],
-  "warnings": []
+  ]
 }
 ```
+
+A `warnings` list follows `sources` when the report has a warning.
 
 The report contains logical source names and sanitized errors. It does not
 contain base URLs, tokens, selectors, UUIDs, or notification bodies.
@@ -68,8 +70,8 @@ A binding uses the source outcome status from the
 [evidence model](evidence-model.md#outcome-and-coverage).
 
 - `unbound` means the source has no service binding. No request is made.
-- `partial` means at least one binding matched only part of the request, or one
-  binding failed while another succeeded.
+- `partial` means that the worst binding is incomplete, but no binding failed.
+  A source with one failed binding and one successful binding is `error`.
 - A responsive HTTP server is not enough. A binding that selects no object is
   `partial` or `error` with `unmatched_binding`.
 

@@ -142,9 +142,10 @@ The server and the operator use these controls for secrets:
   failure is shared by the active waiters and does not cause one retry per
   waiter. A canceled waiter returns its own cancellation. The shared response is
   independent of the longer-lived source TTL.
-- The source response cache does not keep response headers. This includes
-  `Set-Cookie` and authentication challenges. It keeps only the ntfy
-  `X-Messages-Truncated` signal as a boolean for cache hits.
+- The source response cache does not keep `Set-Cookie`, authentication
+  challenges, or other response headers. The two exceptions are the
+  `Content-Type` value, up to 256 bytes, and the ntfy `X-Messages-Truncated`
+  signal as a boolean for cache hits.
 - The source response cache checks every storage bypass before freshness. A
   `Cache-Control: no-store`, a `Cache-Control: no-cache`, or a
   `Pragma: no-cache` response is not stored, even when it also has
@@ -168,9 +169,9 @@ The server and the operator use these controls for secrets:
 
 ### Hostile text
 
-The server cleans and redacts Loki lines and ntfy notifications. It uses
-text size limits. It adds `[UNTRUSTED_LOG_DATA]` when the text contains an
-instruction pattern.
+The server cleans and redacts Loki and OpenSearch log lines, and ntfy and Gotify
+notifications. It uses text size limits. It adds `[UNTRUSTED_LOG_DATA]` when the
+text contains an instruction pattern.
 The initial content is hostile data.
 Redaction rules examine the original text. They do not process replacement markers.
 Overlapping or adjacent matches form one redacted region. Empty matches add no text.
@@ -240,8 +241,9 @@ The server uses these controls:
   through 256 MiB. The budget counts cached body bytes, not map overhead,
   active requests, or exact process memory. Each source client keeps its own
   128-entry limit and TTL.
-- An evidence cache limit of 1,000 entries, a TTL, and a serialized-payload
-  byte budget. The byte budget defaults to 8 MiB and cannot exceed 64 MiB.
+- An evidence cache limit of 256 entries by default and 1,000 entries at most, a
+  TTL, and a serialized-payload byte budget. The byte budget defaults to 8 MiB
+  and cannot exceed 64 MiB.
 - The value `evidence_cache_max: 0` deactivates the evidence cache.
 - An item larger than the whole evidence byte budget is not retained.
 - A `max_log_line_bytes` limit for hostile log and notification text. The

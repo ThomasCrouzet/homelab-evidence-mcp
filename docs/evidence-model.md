@@ -41,9 +41,9 @@ Each evidence item has these fields:
 
 ## Timeline order
 
-Items sort by `observed_at`, then source family, then a stable source position,
-then source identity. The random opaque `id` never decides the order of two
-items with equal time. When a limit keeps the newest items, the same rules
+Items sort by `observed_at`, then source family, then service identity, then a
+stable source position, then source identity. The random opaque `id` decides only
+when all these values are equal. When a limit keeps the newest items, the same rules
 decide the boundary. ntfy same-second messages keep the source receipt order.
 
 `service_status` and `failed_crons` report states. When the item limit or the
@@ -135,9 +135,9 @@ The sources set `observed_at` as follows:
 - **Gotify**: `observed_at` contains the message `date` that the server stored.
   A message with an invalid date is not evidence: the adapter counts it in
   `unknown_time_records` and does not put it in a timeline. Collection time is
-  never a substitute source time. Every Gotify source reports
-  `retention_limited: true` and `complete: false` when the read finds no more
-  specific loss, because messages can be deleted.
+  never a substitute source time. The read reports `retention_limited: true` and
+  `complete: false` when the binding sets no `retention`, or when the window
+  starts before that retention. A more specific loss replaces the reason.
 
 When the source response cache supplies a current snapshot, `observed_at`
 keeps its initial time, and `retrieved_at` contains the time of the current
@@ -151,10 +151,13 @@ The server assigns one collection time after it reads a successful response
 body. The direct response and every cache hit use that same time. A refresh
 after the TTL assigns a new collection time.
 
-`incident_context` includes a current Docker, Healthchecks, or Beszel snapshot
-only when its collection time is in the requested window. The check allows a
-30-second tolerance for the request duration. Therefore, a historical window
-does not present the current state as historical data.
+`incident_context` includes a current snapshot only when its collection time is
+in the requested window. This rule applies to the current state from Docker,
+Healthchecks, Beszel, metrics endpoints, OPNsense, AdGuard Home, Home Assistant,
+Tailscale, UniFi Network, and OpenSearch cluster health. The check accepts a
+collection time up to 30 seconds after the window end, because a request takes
+time. Therefore, a historical window does not present the current state as
+historical data.
 The same rule applies when Gatus reports a missing endpoint. A missing Gatus
 endpoint reports `unmatched_binding` in every window. It never reports a
 matched empty history.

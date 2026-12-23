@@ -79,8 +79,8 @@ make build
 - Do not add start, stop, restart, exec, write, or delete operations. The tool
   must stay unable to change the homelab.
 - Keep config and token files owner-only (mode `0600`, user ACL on Windows) and
-  take secrets from `token_env` or `token_file`. A `base_url` cannot hold a
-  query, fragment, or userinfo.
+  take secrets from an `_env` or `_file` field, such as `token_env` or
+  `auth.password_file`. A `base_url` cannot hold a query, fragment, or userinfo.
 - Keep the tag, the Makefile `VERSION` default, `internal/version/version.txt`,
   and the `CHANGELOG.md` section equal. The release workflow rejects a mismatch.
 - Do not use U+2014 in new content.

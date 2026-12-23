@@ -2,7 +2,8 @@
 
 These fixtures are test source. They contain synthetic values. No fixture is a
 captured production payload, and no test contacts a live upstream service.
-The review date is 2026-11-05.
+The review date is 2026-11-05 for Gatus, Docker, Loki, Healthchecks, Beszel, and
+ntfy, and 2026-12-22 for all other adapters.
 
 Verification levels:
 

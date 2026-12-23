@@ -19,7 +19,8 @@ homelab-evidence-mcp --list-templates
 The command prints each template name with one line of description, sorted by
 name. It exits `0`.
 Use `--list-templates` alone. It refuses `--config`, `--validate`, `--doctor`,
-`--json`, `--redact-test`, `--init`, `--output`, and `--force` with exit code `2`.
+`--json`, `--redact-test`, `--redact-cases`, `--redact-rules`, `--init`,
+`--output`, and `--force` with exit code `2`.
 
 ## Create a configuration file
 
@@ -37,8 +38,8 @@ these next steps on standard output:
 - The `--validate` command for the written file. The path has quotes when the
   shell needs them. On Windows, run this command in PowerShell.
 
-`--init` refuses `--config`, `--validate`, `--doctor`, `--json`, and
-`--redact-test` with exit code `2`.
+`--init` refuses `--config`, `--validate`, `--doctor`, `--json`,
+`--redact-test`, `--redact-cases`, and `--redact-rules` with exit code `2`.
 An unknown template exits `2` and lists the valid template names.
 A control character in the `--output` path exits `2`.
 `--output` or `--force` without `--init` exits `2`.
