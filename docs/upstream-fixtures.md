@@ -1,7 +1,8 @@
 # Upstream compatibility matrix
 
 This page records what the project verifies for each adapter. It separates test
-replays from live execution. The review date is 2026-11-05.
+replays from live execution. The review date is 2026-11-05 for Gatus, Docker,
+Loki, Healthchecks, Beszel, and ntfy, and 2026-12-22 for all other adapters.
 
 ## Verification levels
 
@@ -346,8 +347,8 @@ the upstream scope:
   `/application/{id}/message` only.
 
 The server does not refresh, rotate, or create credentials. Provision and rotate
-them outside the server. A restart reads the new value from `token_env` or
-`token_file`.
+them outside the server. A restart reads the new value from the `_env` or `_file`
+field of the source or of its `auth` block.
 
 ## Test execution
 

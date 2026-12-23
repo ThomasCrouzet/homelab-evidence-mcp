@@ -191,10 +191,11 @@ The Healthchecks adapter has this behavior:
 - Hosted Healthchecks documents flip retention for the current month and the
   two complete preceding months, subject to periodic cleanup. Self-hosted
   deployments and older versions can differ. A transition window that starts
-  before that horizon is not fully provable. Transition results therefore
-  report `unknown_history_coverage`, set `retention_limited: true` when the
-  window reaches before the horizon, and keep `complete: false`. An empty
-  result never proves that no incident occurred.
+  before that horizon is not fully provable. The adapter does not know the
+  horizon of the server. Transition results therefore report
+  `unknown_history_coverage`, or a more specific loss, and keep
+  `complete: false` for every window. An empty result never proves that no
+  incident occurred.
 - `service_status` remains a current snapshot. A historical window in a
   snapshot-only mode gives `unsupported_history` before any GET and does not
   include the current state.
@@ -499,8 +500,8 @@ The metrics adapter has this behavior:
   The adapter reads the media type and the version of the response.
 - The adapter refuses `application/vnd.google.protobuf` and
   `application/openmetrics-protobuf` with an explicit error. It also refuses a
-  missing media type, a JSON body, and any version other than `0.0.4` or
-  `1.0.0`.
+  missing media type, a JSON body, and any stated version other than `0.0.4` or
+  `1.0.0`. A media type without a version uses the version of its format.
 - The family allowlist is mandatory. The source configuration must name at
   least one family. The label allowlist is mandatory too, and an empty list
   keeps no label.
@@ -523,7 +524,7 @@ The metrics adapter has this behavior:
 - A sample timestamp follows its format: milliseconds since the Unix epoch in
   Prometheus text 0.0.4, and seconds in OpenMetrics 1.0. The adapter sets
   `observed_at` to the sample time and `attributes.source_time_known` to `true`.
-  A sample without a timestamp uses the read time, and
+  A sample without a timestamp uses the collection time, and
   `attributes.source_time_known` is `false`.
 - The evidence item `kind` is `metric_sample`. The attributes hold `family`,
   `type`, `value`, `value_state`, `value_text`, and the allowed `labels`. JSON has
@@ -534,9 +535,9 @@ The metrics adapter has this behavior:
   `foo_count` next to the gauge `foo` is another family.
 - `attributes.labels_dropped` counts the labels outside the allowlist. Add `le`
   or `quantile` to `labels` to separate the samples of a histogram or a summary.
-- The adapter bounds the families of one body, the labels of one sample, the
-  length of a sample line, the label values, the summary, and the source id. A
-  cut value marks the item `truncated`.
+- The adapter bounds the families of one body, the label values, the summary,
+  and the source id. A cut value marks the item `truncated`. A sample line above
+  64 KiB or with more than 64 labels is a discarded record.
 - A repeated type declaration for one family is a discarded record, and the
   adapter does not keep two types for one family. A duplicate sample line with
   the same name and the same label set is a discarded record.
@@ -614,7 +615,8 @@ logbook entries from Home Assistant Core 2026.12.3. It has this behavior:
   partial, and the source status counts them in `omitted`. Only a local bound
   counts as omitted: the 401 bound, the stop after a failed token probe, the
   local rate limit and the byte limit. A source route that fails, with HTTP 500
-  or another code, does not add to `omitted`, and the read reports its error.
+  or another code, does not add to `omitted`. The read then reports
+  `partial_fetch`, or the route error when it has no item.
 - A token probe that fails for another reason than 401 proves nothing about the
   token. The read keeps its items, stops the requests that can answer 401, and
   reports a partial read. Without an item, the read fails with the probe error.
@@ -915,9 +917,11 @@ explicit missing item with `attributes.found: false` and
 The firmware `status` word is `none`, `error`, `update`, or `upgrade`. The word
 `none` has two meanings. With `product.product_check` null, the adapter reports
 `state: no_check` and severity `unknown`, because no version check has run.
-With a non-null `product.product_check`, it reports `state: none` and severity
-`info`. An `update` or `upgrade` state, and an `error` state, have severity
-`warning`. The firmware evidence is as fresh as the last stored check, and
+An empty `product.product_check` list has the same result. With another value,
+it reports `state: none` and severity `info`. An `update` or `upgrade` state, and
+an `error` state, have severity `warning`. Another word gives `state: unknown`
+and severity `unknown`. The firmware state comes from the last stored check. The
+adapter cannot read the age of that check, so
 `attributes.firmware_check_age_unknown` is `true`.
 
 A gateway state is `none`, `force_down`, `down`, `delay`, `loss`, `delay+loss`,
@@ -926,6 +930,7 @@ and `delay+loss` have severity `warning`. The adapter reads `delay_ms`,
 `loss_percent`, and `stddev_ms` only from a value with a known unit. A `~`
 value is unknown. OPNsense also sends `none` for a gateway that it does not
 monitor. A `none` state without a measurement thus has severity `unknown`.
+With a delay or loss measurement, it has severity `info`.
 
 An interface state is `up`, `not_up`, or `unknown`. A `not_up` interface has
 severity `warning`, or `info` if the configuration disables it. A service with
@@ -945,13 +950,14 @@ collection-derived time quality. A past window answers `unsupported_history`.
 The adapter never calls `/api/core/system/status`, a log route, or a route that
 needs `POST`. A route that fails marks the read partial and keeps the items of
 the other routes. This rule includes HTTP 403, because OPNsense grants a
-privilege for each page. If no route answers, the read fails. HTTP 401 stops
-the read. The adapter compares all the rows with the binding, then bounds the
-items of one read. Each cut reports `truncated`. A list with fewer rows than
-its `total`, or with a row that does not decode, never reports a missing
-object. The adapter drops a version text above 64 characters. The API key is the
-basic-auth user name and the secret is the password. Neither appears in an
-output, an error, or a log.
+privilege for each page. If no route answers, the read fails. HTTP 401, a
+local request limit, and the end of the time budget stop the later routes. The
+adapter compares all the rows with the binding, then bounds the items of one
+read. Each cut reports `truncated`. A list with fewer rows than its `total`, or
+with a row that does not decode, never reports a missing object. The adapter
+drops a version text above 64 characters. The API key is the basic-auth user
+name and the secret is the password. Neither appears in an output, an error, or
+a log.
 
 ## Grafana
 
@@ -985,8 +991,8 @@ Grafana v13.4.0. The adapter has this behavior:
   maps `Normal` to `info`, `Alerting`, `Pending` and `Recovering` to `warning`,
   `Error` to `error`, and `NoData` to `unknown`. An unknown or absent state word
   is not healthy and gives `unknown` with `alert_state_known: false`.
-- The adapter always drops user, login, e-mail, avatar, `data`, and dashboard and
-  panel ids that the binding does not name. Tags attribute holds only the tags
+- The adapter always drops user, login, e-mail, avatar, `data`, and the dashboard
+  and panel ids. Tags attribute holds only the tags
   that the binding names. Annotation text is opt-in with `include_text`, is
   bounded to 512 characters, and passes the redaction engine. A cut sets
   `truncated` on the item.
@@ -1016,7 +1022,9 @@ names follow `tailscale-client-go-v2` v2.13.0. The adapter has this behavior:
   identifiers in `devices`. A named device that the complete list does not
   hold gives an explicit missing item with `attributes.found: false`,
   severity `unknown`, and `freshness: missing`. The read reports
-  `complete: false` with `unmatched_binding`.
+  `complete: false` with `unmatched_binding`. When the list has an unreadable
+  record, the adapter cannot prove that a device is absent. It then gives no
+  missing item and reports `partial_invalid_records`.
 - The adapter drops every identity and free-text field: name, hostname,
   addresses, user, tags, node key, machine key, serial numbers, endpoints,
   distro, and client version. The item holds the configured device
@@ -1032,13 +1040,16 @@ names follow `tailscale-client-go-v2` v2.13.0. The adapter has this behavior:
   gives `state: unknown`. A control connection does not prove that another host
   can reach the device. `lastSeen` is the attribute `last_seen` only, and it
   never changes the state. The vendor example shows it on a connected device.
+  An invalid value gives `last_seen_invalid: true` instead.
 - Key expiry comes only from `expires` and `keyExpiryDisabled`. The adapter
   reports `key_expiry` as `future`, `expired`, `disabled`, or `unknown`.
   `keyExpiryDisabled: true` gives `disabled` and no duration. A future value
   gives `expires_at` and `expires_in_seconds`. A past value gives `expired`
   with severity `warning`. Absent, empty, null, zero, or invalid values give
   `unknown`. An unaccepted `authorized: false` gives severity `warning`;
-  `updateAvailable` and `isExternal` are attributes only.
+  `updateAvailable` and `isExternal` are attributes only. An item has the first
+  severity that applies: `error`, `warning`, `unknown`, then `info`. An unknown
+  key expiry thus gives `unknown` to a connected device.
 - The response body holds the personal data of the whole tailnet, so the
   adapter reads each response with the source cache disabled. The adapter
   compares all the device records with the binding, then bounds the items of
@@ -1122,15 +1133,22 @@ keeps its present output. The adapter has this behavior:
   reports `partial`. The Elasticsearch row is unverified: no live record
   exists. Authentication is `basic` only. An API key needs the Authorization
   `ApiKey` scheme, which the configuration does not support yet.
-- It reads `GET /_cluster/health?level=cluster`. Status `green` is `info`,
-  `yellow` is `warning`, and `red` is `error`. Another status is `unknown`. A
-  health request that times out on the server answers HTTP 408. The read is then
-  an error and gives no state.
+- It reads `GET /_cluster/health` with `level=cluster` and a server timeout of
+  one second. Status `green` is `info`, `yellow` is `warning`, and `red` is
+  `error`. Another status is `unknown` and makes the read partial. A response
+  without a status gives no item and a partial read. A health request that times
+  out on the server answers HTTP 408. The read is then an error and gives no
+  state.
 - With an index list in the binding, it also sends one
-  `GET /{indices}/_search`. The query, the time field, the size, and the
-  `_source` field list come from the binding only. `fields` must contain the
+  `GET /{indices}/_search`. The query, the time field, and the `_source` field
+  list come from the binding only. The adapter adds the time window to the
+  query. The binding `size` is the largest page. A smaller tool limit or evidence
+  limit makes the page smaller. The request asks for one more record to find a
+  cut. `fields` must contain the
   time field and the message field. A dotted field name matches a dotted key and
   nested objects.
+- `max_window` accepts `1m` through `168h` and defaults to `24h`. A wider window
+  is clamped to its end and reports `truncated`.
 - The time field must hold an RFC 3339 text with a zone or an epoch in
   milliseconds. The adapter discards and counts a record with another time.
 - Severity comes from the configured `severity_field` first. The adapter then
@@ -1171,8 +1189,11 @@ It is unverified against a live instance. Field names follow Uptime Kuma
   sends two `GET` requests: `/api/status-page/{slug}` first, then
   `/api/status-page/heartbeat/{slug}`. It sends no Socket.IO stream, no
   `/metrics` route, no badge, and no write request. A status page route returns
-  404 for an unknown slug; the adapter treats a non-200 status as an error and
-  never reads an incident text field.
+  404 for an unknown slug; the adapter treats a non-200 status of the first
+  route as an error and never reads an incident text field. When only the
+  heartbeat route fails, the read is partial, and `service_status` gives each
+  matched monitor an item with `state: unknown` and `route_failed: true`. An
+  authentication failure is always an error.
 - The `slug` key is a safe lowercase page slug. The `monitors` list names
   published monitor ids or monitor names. The adapter matches every configured
   entry against the complete `publicGroupList` before it bounds the items. A
@@ -1183,6 +1204,8 @@ It is unverified against a live instance. Field names follow Uptime Kuma
   `unknown`, and reports `empty_result` with complete coverage. A missing
   heartbeat never reports `down`. A name that two monitors have gives an item
   with `state: ambiguous` and a partial read. Configure the monitor id then.
+  These explicit items are in `service_status` only. `incident_context` reports
+  the same loss in the source status, without an item.
 - The public status page is the default read mode and needs no credential. A
   deployment may put the page behind a reverse proxy with HTTP basic
   authentication or a static header. Configure the matching `basic` or
@@ -1231,7 +1254,7 @@ v0.11.0. The adapter has this behavior:
   the source id is a keyed opaque identifier. The adapter never emits the
   upstream map key, serial number, WWN, device path, host identifier, model,
   or label of the device. It emits only configured labels, closed state words,
-  bounded numbers, and parsed timestamps.
+  true or false flags, bounded numbers, and parsed timestamps.
 - The adapter matches all records of the map, sorts the map keys to count
   discards stably, and keeps the disks with the highest severity when the
   binding exceeds the local item budget. It then emits the configured disks in
@@ -1239,8 +1262,10 @@ v0.11.0. The adapter has this behavior:
   explicit missing item with
   `attributes.state: missing`, `attributes.found: false`, severity `unknown`,
   and `freshness: missing`. The read reports `complete: false` with
-  `unmatched_binding`. An invalid record is discarded and counted; the read
-  reports `complete: false` with `partial_invalid_records`. A binding above
+  `unmatched_binding`. Each invalid record of the summary is discarded and
+  counted, also for a disk outside the binding; the read reports
+  `complete: false` with `partial_invalid_records`. A disk in the binding with
+  an invalid record gives an item with `state: unknown`. A binding above
   the local item budget reports `truncated: true` and `complete: false`.
 - `device_status` is a bit mask. Bit 1 gives `failed_smart: true` and bit 2
   gives `failed_scrutiny: true`; either bit gives `state: failed` with
@@ -1248,7 +1273,8 @@ v0.11.0. The adapter has this behavior:
   it gives `state: override` with severity `warning`. Any other bit sets
   `unknown_status_bits: true`. Without a failure bit, it gives `state:
   unknown` with severity `unknown`. An archived disk gives `state: archived`
-  with severity `info`.
+  with severity `info`, also with a failure bit. `failed_smart` and
+  `failed_scrutiny` then still show the failure.
 - An item is `resource_state` with `attributes.temperature_c` and
   `attributes.power_on_hours` when the sample holds positive values. The
   server omits a zero value. When no failure bit is set, a missing `smart`
@@ -1260,7 +1286,9 @@ v0.11.0. The adapter has this behavior:
   The default is `24h`. An older sample gives `state: stale` with severity
   `warning`, `collector_stale: true`, and `collector_age_seconds`. A future
   collector date gives `state: unknown` with severity `warning` and
-  `collector_date_future: true`. Neither case looks healthy.
+  `collector_date_future: true`. Neither case looks healthy. An archived,
+  failed, unknown, or override state stays, and only the attributes then show
+  the old or future date.
 - The summary response holds serial numbers, device paths, and host
   identifiers, so the adapter reads each response with the source cache
   disabled. The health route has no version or error object. A health 500
@@ -1341,13 +1369,12 @@ message body holds notification text. The adapter has this behavior:
   the priority, or the title and the body when the binding opts in.
 - A message proves that the server stored it. It does not prove delivery or
   display on a client. Messages can be deleted from the server, so an empty
-  window does not prove that no notification existed. Every Gotify source
-  reports `retention_limited: true` and `complete: false` unless a more
-  specific loss applies. When the binding sets `retention`, a window that
-  starts before `now - retention` also reports `retention_limited`. A window
-  that starts inside the stated retention still reports `retention_limited`,
-  because the server does not enforce a retention value that the adapter can
-  read.
+  window does not prove that no notification existed. Without a binding
+  `retention`, every window reports `retention_limited: true` and
+  `complete: false`. With a `retention`, only a window that starts before
+  `now - retention` does. A window inside the retention can report
+  `complete: true`. The operator states this value, because the adapter cannot
+  read a retention from the server. A more specific loss replaces the reason.
 - The server has no health route with a stable coverage meaning for this
   adapter, so Gotify provides `incident_context` only. It is not part of
   `search_logs`, and `service_status` reports it as `skipped`.

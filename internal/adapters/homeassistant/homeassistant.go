@@ -979,6 +979,10 @@ func (c *Client) Window(ctx context.Context, serviceID string, binding Binding, 
 				if firstErr == nil {
 					firstErr = readErr
 				}
+				if errors.Is(err, httpx.ErrBodyTooLarge) {
+					result.UnknownCoverage = true
+					markOmitted(binding.Entities[index:index+1], omitted)
+				}
 				if errors.Is(err, httpx.ErrRateLimitExceeded) {
 					markOmitted(binding.Entities[index:], omitted)
 					break

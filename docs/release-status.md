@@ -9,7 +9,8 @@ Latest release: v0.4.0
 
 The project version comes from `internal/version/version.txt`. The latest
 release is the release that [platform validation](platforms.md) describes. A test
-in `internal/docscheck` fails when these values disagree.
+in `internal/docscheck` fails when a value here differs from its origin. The two
+values can differ from each other between a version change and its release.
 
 ## Latest public release
 
@@ -62,7 +63,7 @@ checksums or provenance attestations.
 | Healthchecks `status_filter` distinction | No | Yes | Yes |
 | Explicit Beszel metric units and pagination coverage | No | Yes | Yes |
 | Upstream cache-directive handling | No | Yes | Yes |
-| Fuzz targets, benchmarks, and opt-in live lane | No | Yes | Yes |
+| Fuzz targets, benchmarks, and opt-in live lane | Partial | Yes | Yes |
 | Sixteen more read-only source kinds | No | No | Yes |
 | Host and dependency-group scopes | No | No | Yes |
 | `--init` and `--list-templates` | No | No | Yes |

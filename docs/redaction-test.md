@@ -118,7 +118,8 @@ A passing case prints one line:
 rules: 2 configured, 9 built-in
 case header-authorization: ok
 case json-password: ok
-summary: 2 cases, 2 passed, 0 failed
+case custom-session-id: ok
+summary: 3 cases, 3 passed, 0 failed
 ```
 
 A failing case prints the ordinal of the assertion and the rule indices that

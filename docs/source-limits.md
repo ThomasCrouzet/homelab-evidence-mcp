@@ -36,6 +36,11 @@ A request that reaches the limit sends nothing upstream. The read reports the
 source outcome with status `error` and reason `request_budget_exceeded`. The
 request does not wait, because a slot can take a full minute to become free.
 
+A Healthchecks read with `history_mode: transitions` sends one request for each
+check. When the limit stops only some of these requests, the read keeps the
+received transitions. It then reports status `ok`, reason
+`request_budget_exceeded`, and `complete: false`.
+
 Before this limit applied to every source kind, only Healthchecks used it. A
 source with more than 100 different requests in one minute now needs a higher
 `max_requests_per_minute`. An example is a doctor run on more than 100 Loki

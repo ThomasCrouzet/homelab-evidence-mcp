@@ -236,6 +236,17 @@ protected access control list with one allow entry for the current user. For a
 file that you write yourself, set the same list. The binary does not examine
 the ACL of the configuration file.
 
+## Scope members and empty bindings
+
+`limits.max_scope_members` accepts `1` through `64` and bounds the member
+services that one host or dependency-group call reads. A missing value and `0`
+both resolve to the effective value `16`. See
+[incident-context.md](incident-context.md#member-and-item-limits).
+
+`limits.warn_empty_bindings` defaults to `true`. The server then writes a
+warning to stderr at start for each service without a source binding, and for a
+configuration without services. Set it to `false` to stop these warnings.
+
 ## Source request rate
 
 `limits.max_source_requests_per_minute` accepts `1` through `1000`.

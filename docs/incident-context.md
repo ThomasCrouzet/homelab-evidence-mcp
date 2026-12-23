@@ -150,8 +150,8 @@ Compact mode uses these steps:
    from a source that still has another selected item. Keep the last selected
    item of each source until no other choice remains.
 
-The selection is deterministic. Equal timestamps use the documented evidence
-order, not opaque identifiers.
+The selection is deterministic. Equal timestamps use the documented
+[timeline order](evidence-model.md#timeline-order).
 
 The server does not group repeated evidence. Grouping can hide a difference
 between observations. Repeated records stay separate until the item or byte
