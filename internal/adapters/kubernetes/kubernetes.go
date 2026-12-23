@@ -41,6 +41,10 @@ const (
 	summaryMax               = 512
 	defaultRetention         = time.Hour
 	defaultMaxItems          = 200
+	// restartWindow bounds the time after a container end that still counts as
+	// a current restart. The default kubelet backoff reaches five minutes, so a
+	// container that ended longer ago and does not wait again is at rest.
+	restartWindow = 10 * time.Minute
 )
 
 // Binding gives the namespace allowlist and the read bounds of one binding.
@@ -505,6 +509,7 @@ func (c *Client) podItem(raw json.RawMessage, serviceID, namespace string, colle
 	for _, status := range pod.Status.ContainerStatuses {
 		restarts += status.RestartCount
 	}
+	restarting := restarts > 0 && restartingNow(pod.Status.ContainerStatuses, ready, collected)
 	failure := failureOf(pod.Status.InitContainerStatuses, pod.Status.ContainerStatuses)
 	terminating := pod.Metadata.DeletionTimestamp != nil && *pod.Metadata.DeletionTimestamp != ""
 	containerCount := len(pod.Status.ContainerStatuses)
@@ -512,7 +517,7 @@ func (c *Client) podItem(raw json.RawMessage, serviceID, namespace string, colle
 		"state":               state,
 		"ready":               ready,
 		"restart_count":       restarts,
-		"restarting":          restarts > 0,
+		"restarting":          restarting,
 		"container_count":     containerCount,
 		"terminating":         terminating,
 		"labels_dropped":      len(pod.Metadata.Labels),
@@ -556,6 +561,33 @@ func (c *Client) podItem(raw json.RawMessage, serviceID, namespace string, colle
 	}, true
 }
 
+// restartingNow reports a restart in progress. A ready pod serves traffic, so a
+// restart of the past is not current. A container that waits for a start is in
+// a restart. Otherwise the last termination time decides, and an unknown time
+// keeps the claim.
+func restartingNow(statuses []containerStatus, ready bool, collected time.Time) bool {
+	if ready {
+		return false
+	}
+	for _, status := range statuses {
+		if status.RestartCount == 0 {
+			continue
+		}
+		if status.State.Waiting != nil {
+			return true
+		}
+		terminated := status.lastTermination()
+		if terminated == nil {
+			continue
+		}
+		finished, known := parseSourceTime(terminated.FinishedAt)
+		if !known || !finished.Add(restartWindow).Before(collected) {
+			return true
+		}
+	}
+	return false
+}
+
 type podRecord struct {
 	Metadata struct {
 		Name              string            `json:"name"`
@@ -591,9 +623,10 @@ type containerStatus struct {
 }
 
 type terminalReason struct {
-	Reason   string `json:"reason"`
-	Message  string `json:"message"`
-	ExitCode int    `json:"exitCode"`
+	Reason     string `json:"reason"`
+	Message    string `json:"message"`
+	ExitCode   int    `json:"exitCode"`
+	FinishedAt string `json:"finishedAt"`
 }
 
 // containerFailure holds the state of the one container that explains the pod.

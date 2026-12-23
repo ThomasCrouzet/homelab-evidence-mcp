@@ -728,6 +728,11 @@ Kubernetes v1.36.8. It has this behavior:
   annotations, container names, or container messages. The pod body can hold
   environment values, so it stays out of the source cache through
   `httpx.WithoutStore`.
+- `attributes.restarting` is true only for a pod that restarted and is not at
+  rest: the pod is not ready, and either a container waits to start again or a
+  container finished within the last ten minutes. The lifetime count stays in
+  `attributes.restart_count`, so a restart of last month keeps the count and
+  does not read as a restart in progress.
 - The attributes `exit_code`, `termination_reason`, `restart_reason`, and
   `waiting_reason` come from one container. A container with a non-zero exit
   code comes first, then a container that waits. `init_container: true` marks an
