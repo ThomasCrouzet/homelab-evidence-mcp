@@ -955,6 +955,10 @@ func TestApplyRedactsMoreAuthorizationSchemes(t *testing.T) {
 	for _, value := range []string{
 		"SharedKey account:MARKER", "SharedKeyLite account:MARKER", "SSWS MARKER", "Bot MARKER",
 		"ApiToken MARKER", "OAuth MARKER", "GoogleLogin auth=MARKER",
+		`Hawk a.b="MARKER", ts="1"`, "MAC a!b=\"MARKER\", mac=\"MARKER\"", "Signature a`b=\"MARKER\"",
+		"Digest\n username=\"MARKER\", realm=\"x\"", "Digest\r\n\tusername=\"MARKER\",\r\n\tresponse=\"MARKER\"",
+		"AWS4-HMAC-SHA256\n Credential=MARKER, Signature=MARKER", "Digest username\n = \"MARKER\", realm=\"x\"",
+		"Digest username=\n \"MARKER\"", "Hawk id\n = \"MARKER\", ts=\"1\"", "Hawk\n id\r\n =\n \"MARKER\"\n , mac=\"MARKER\"",
 		"Hawk account:MARKER", `Hawk id = "MARKER", ts = "1"`, `MAC id ="MARKER", mac="MARKER"`,
 		`OAuth oauth_token = "MARKER", oauth_nonce="MARKER"`, `Signature keyId = "MARKER",signature="MARKER"`,
 		`OAuth oauth_consumer_key="MARKER", oauth_nonce="MARKER"`,
