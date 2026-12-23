@@ -27,6 +27,7 @@ type regexRule struct {
 type Engine struct {
 	exact      []exactRule
 	regexps    []regexRule
+	scanners   []scanRule
 	configured int
 	builtin    int
 }
@@ -63,6 +64,11 @@ func (e *Engine) MatchedRules(s string) []int {
 			}
 		}
 	}
+	for _, rule := range e.scanners {
+		if rule.scan(s, nil) {
+			seen[rule.index] = true
+		}
+	}
 	var out []int
 	for index, hit := range seen {
 		if hit {
@@ -94,32 +100,37 @@ func New(rules []Rule) (*Engine, error) {
 		}
 	}
 	// Built-in patterns remain active. They do not replace a DLP system.
-	builtins := []string{
-		`(?i)(?:\\+"(?:[A-Za-z0-9_-]*(?:password|passwd|pwd|secret|api[_-]?key|authorization|cookie|set-cookie|passphrase|private[_-]?key|signature)[A-Za-z0-9_-]*|[A-Za-z0-9_-]*token)\\+"\s*:\s*\\+".*?\\+"[,}]|"(?:[A-Za-z0-9_-]*(?:password|passwd|pwd|secret|api[_-]?key|authorization|cookie|set-cookie|passphrase|private[_-]?key|signature)[A-Za-z0-9_-]*|[A-Za-z0-9_-]*token)"\s*:\s*"(?:\\.|[^"\\])*")`,
+	builtins := []struct {
+		offset  int
+		pattern string
+	}{
 		// An authorization header carries a scheme word and its credential. A
 		// scheme with a comma list keeps the list on the same line. A bare
 		// bearer or basic credential keeps the older form.
-		`(?i)(?:(?:proxy-)?authorization\s*[:=]\s*(?:digest|aws4-hmac-sha256)\b[^\r\n]*|(?:proxy-)?authorization\s*[:=]\s*(?:token|bearer|basic|apikey|api-key|negotiate|ntlm|pveapitoken|pbsapitoken|splunk|key)\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;"']+)|(?:bearer|basic)\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;"']+))`,
-		`(?i)(?:[A-Za-z0-9_-]*(?:password|passwd|pwd|secret|api[_-]?key|authorization|bearer|passphrase|private[_-]?key)[A-Za-z0-9_-]*\s*[=:]\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\S+)|[A-Za-z0-9_-]*token\s*[=:]\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\S+)|[A-Za-z0-9_-]*signature\s*=\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;&]+)|[?&]sig=\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;&]+))`,
-		`(?i)(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}`,
-		`(?i)sk-[A-Za-z0-9]{20,}`,
-		`(?i)AKIA[0-9A-Z]{16}`,
-		`(?is)-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----.*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----`,
-		`[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}`,
+		{1, `(?i)(?:(?:proxy-)?authorization\s*[:=]\s*(?:digest|aws4-hmac-sha256)\b[^\r\n]*|(?:proxy-)?authorization\s*[:=]\s*(?:token|bearer|basic|apikey|api-key|negotiate|ntlm|pveapitoken|pbsapitoken|splunk|key)\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;"']+)|(?:bearer|basic)\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;"']+))`},
+		{3, `(?i)(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}`},
+		{4, `(?i)sk-[A-Za-z0-9]{20,}`},
+		{5, `(?i)AKIA[0-9A-Z]{16}`},
+		{6, `(?is)-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----.*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----`},
+		{7, `[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}`},
 		// A Cookie or Set-Cookie header value continues to the end of its line.
 		// The pattern requires a name=value pair, so prose such as
 		// "the cookie: tasty" does not match. CR and LF end the header, which
 		// keeps adjacent lines intact.
-		`(?i)\b(set-cookie|cookie)\s*[:=][ \t]*[^=\s;\r\n]+=[^\r\n]*`,
+		{8, `(?i)\b(set-cookie|cookie)\s*[:=][ 	]*[^=\s;\r\n]+=[^\r\n]*`},
 	}
-	for j, p := range builtins {
-		re, err := regexp.Compile(p)
+	for _, b := range builtins {
+		re, err := regexp.Compile(b.pattern)
 		if err != nil {
 			return nil, fmt.Errorf("builtin redaction: %w", err)
 		}
-		e.regexps = append(e.regexps, regexRule{re: re, index: len(rules) + j})
+		e.regexps = append(e.regexps, regexRule{re: re, index: len(rules) + b.offset})
 	}
-	e.builtin = len(builtins)
+	e.scanners = []scanRule{
+		{index: len(rules) + 0, scan: scanJSONFields},
+		{index: len(rules) + 2, scan: scanKeyValueFields},
+	}
+	e.builtin = 9
 	return e, nil
 }
 
@@ -175,6 +186,12 @@ func (e *Engine) Mask(s string) []bool {
 				mark(start, end)
 			}
 		}
+	}
+	for _, rule := range e.scanners {
+		if covered == len(s) {
+			break
+		}
+		rule.scan(s, mark)
 	}
 	return redacted
 }

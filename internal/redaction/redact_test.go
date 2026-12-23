@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestApply_PasswordAndEmail(t *testing.T) {
@@ -536,12 +537,317 @@ func TestApply_PEMDoesNotSwallowRemainder(t *testing.T) {
 	}
 }
 
+func nestedJSONAtLevel(t *testing.T, doc string, level int) string {
+	t.Helper()
+	text := doc
+	for i := 0; i < level; i++ {
+		raw, err := json.Marshal(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text = string(raw)
+	}
+	return text
+}
+
+func TestApply_RedactsEscapedJSONValueWithQuotes(t *testing.T) {
+	e, err := New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{
+		`value",comma MARK_ESC_COMMA`,
+		`value"}brace MARK_ESC_BRACE`,
+		`value",text MARK_ESC_TEXT`,
+	} {
+		doc, err := json.Marshal(map[string]any{"password": value, "ok": true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for level := 1; level <= 3; level++ {
+			text := nestedJSONAtLevel(t, string(doc), level)
+			out, n := e.Apply("prefix " + text + " suffix=kept")
+			if n != 1 {
+				t.Fatalf("level %d value %q: regions=%d out=%q", level, value, n, out)
+			}
+			if strings.Contains(out, "MARK_ESC_") {
+				t.Fatalf("level %d value %q: marker exposed in %q", level, value, out)
+			}
+			if !strings.Contains(out, "suffix=kept") || !strings.Contains(out, "ok") {
+				t.Fatalf("level %d value %q: delimiter or sibling lost in %q", level, value, out)
+			}
+		}
+	}
+}
+
+func TestApply_RedactsTruncatedEscapedJSONValue(t *testing.T) {
+	e, err := New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const marker = "MARK_TRUNCATED_VALUE"
+	doc, err := json.Marshal(map[string]any{"password": "prefix " + marker})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for level := 1; level <= 3; level++ {
+		text := nestedJSONAtLevel(t, string(doc), level)
+		idx := strings.Index(text, marker)
+		if idx < 0 {
+			t.Fatalf("level %d: marker not in %q", level, text)
+		}
+		cut := text[:idx+len(marker)]
+		out, n := e.Apply(cut)
+		if n == 0 || strings.Contains(out, marker) {
+			t.Fatalf("level %d cut value: regions=%d out=%q", level, n, out)
+		}
+		noBrace := nestedJSONAtLevel(t, "{\"password\": \""+marker+"\"", level)
+		out, n = e.Apply(noBrace)
+		if n == 0 || strings.Contains(out, marker) {
+			t.Fatalf("level %d no-brace value: regions=%d out=%q", level, n, out)
+		}
+	}
+}
+
+func TestApply_RedactsAdjacentSecretFieldsAtEveryEscapeLevel(t *testing.T) {
+	e, err := New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const doc = `{"password": "MARK_ADJ_A", "token": "MARK_ADJ_B", "ok": true}`
+	for level := 0; level <= 3; level++ {
+		text := nestedJSONAtLevel(t, doc, level)
+		out, n := e.Apply(text)
+		if n != 2 {
+			t.Fatalf("level %d: regions=%d out=%q", level, n, out)
+		}
+		if strings.Contains(out, "MARK_ADJ_A") || strings.Contains(out, "MARK_ADJ_B") {
+			t.Fatalf("level %d: marker exposed in %q", level, out)
+		}
+		if !strings.Contains(out, ",") || !strings.Contains(out, "ok") {
+			t.Fatalf("level %d: delimiter or sibling lost in %q", level, out)
+		}
+	}
+}
+
+func TestApply_RedactsArraysAndNumbersUnderSecretKeys(t *testing.T) {
+	e, err := New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ in, marker string }{
+		{`{"token": ["MARK_ARR_ONE", "second"]}`, "MARK_ARR_ONE"},
+		{`{"tokens": ["MARK_ARR_TWO", "second"]}`, "MARK_ARR_TWO"},
+		{`{"token": 123456789}`, "123456789"},
+		{`{"api_key": 987654321}`, "987654321"},
+	} {
+		out, n := e.Apply(tc.in)
+		if n != 1 || strings.Contains(out, tc.marker) {
+			t.Fatalf("%s: regions=%d out=%q", tc.in, n, out)
+		}
+	}
+	for level := 1; level <= 3; level++ {
+		arrayDoc := nestedJSONAtLevel(t, `{"token": ["MARK_ARR_ESC", "second"]}`, level)
+		out, n := e.Apply(arrayDoc)
+		if n != 1 || strings.Contains(out, "MARK_ARR_ESC") {
+			t.Fatalf("level %d array: regions=%d out=%q", level, n, out)
+		}
+		numberDoc := nestedJSONAtLevel(t, `{"password": 424242424}`, level)
+		out, n = e.Apply(numberDoc)
+		if n != 1 || strings.Contains(out, "424242424") {
+			t.Fatalf("level %d number: regions=%d out=%q", level, n, out)
+		}
+	}
+	for _, in := range []string{
+		`{"token": true}`,
+		`{"token": false}`,
+		`{"token": null}`,
+		`{"tokens": 500}`,
+		`{"max_tokens": 500}`,
+		`{"total_tokens": 500}`,
+	} {
+		out, n := e.Apply(in)
+		if out != in || n != 0 {
+			t.Fatalf("%s: regions=%d out=%q", in, n, out)
+		}
+	}
+	for _, in := range []string{
+		`{"token": ["MARK_ARR_CUT", "second"`,
+		`{"token": ["MARK_ARR_CUT2", "second"]`,
+	} {
+		out, n := e.Apply(in)
+		if n == 0 || strings.Contains(out, "MARK_ARR_CUT") {
+			t.Fatalf("%s: regions=%d out=%q", in, n, out)
+		}
+	}
+	for level := 1; level <= 3; level++ {
+		cut := nestedJSONAtLevel(t, `{"token": ["MARK_ARR_ESC_CUT", "second"`, level)
+		out, n := e.Apply(cut)
+		if n == 0 || strings.Contains(out, "MARK_ARR_ESC_CUT") {
+			t.Fatalf("level %d truncated array: regions=%d out=%q", level, n, out)
+		}
+	}
+}
+
+func TestApply_KeepsOrdinarySecretWordsAndRedactsLastSegmentWords(t *testing.T) {
+	e, err := New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range []string{
+		"passwordless=true",
+		"password_policy=strong",
+		"secrets=on",
+		"secretary=alice",
+		"authorization_level=admin",
+		"monkey=banana",
+		"tokenizer=gpt4",
+		`{"passwordless": "true"}`,
+		`{"password_policy": "strong"}`,
+		`{"secrets": "on"}`,
+		`{"secretary": "alice"}`,
+		`{"authorization_level": "admin"}`,
+		`{"monkey": "banana"}`,
+		`{"tokenizer": "gpt4"}`,
+		`{"max_tokens": "hidden_count_value"}`,
+	} {
+		out, n := e.Apply(in)
+		if out != in || n != 0 {
+			t.Fatalf("%s: regions=%d out=%q", in, n, out)
+		}
+	}
+	for _, tc := range []struct{ key, value string }{
+		{"secret_access_key", "MARK_KEY_ONE"},
+		{"private_key", "MARK_KEY_TWO"},
+		{"api_key", "MARK_KEY_THREE"},
+		{"clientSecret", "MARK_KEY_FOUR"},
+		{"db_password", "MARK_KEY_FIVE"},
+		{"x-api-key", "MARK_KEY_SIX"},
+		{"password2", "MARK_KEY_SEVEN"},
+		{"mytoken", "MARK_KEY_EIGHT"},
+	} {
+		for _, in := range []string{tc.key + "=" + tc.value, `{"` + tc.key + `": "` + tc.value + `"}`} {
+			out, n := e.Apply(in)
+			if n == 0 || strings.Contains(out, tc.value) {
+				t.Fatalf("%s: regions=%d out=%q", in, n, out)
+			}
+		}
+	}
+}
+
+func TestApply_RedactsSignatureHeaderColon(t *testing.T) {
+	e, err := New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, header := range []string{"X-Amz-Signature", "X-Goog-Signature"} {
+		in := header + ": MARK_SIG_HEADER ok=1"
+		out, n := e.Apply(in)
+		if n == 0 || strings.Contains(out, "MARK_SIG_HEADER") {
+			t.Fatalf("%s: regions=%d out=%q", in, n, out)
+		}
+		if !strings.Contains(out, "ok=1") {
+			t.Fatalf("%s: trailing field lost in %q", in, out)
+		}
+	}
+	const keep = "signature: invalid"
+	if out, n := e.Apply(keep); out != keep || n != 0 {
+		t.Fatalf("signature colon prose: regions=%d out=%q", n, out)
+	}
+}
+
+const fuzzSecretMarker = "ZZ_FUZZ_SECRET_MARKER"
+
+func TestApply_RedactsMarkerAtEveryEscapeLevel(t *testing.T) {
+	e, err := New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for level := 0; level <= 3; level++ {
+		value := `head",} ` + fuzzSecretMarker
+		doc, err := json.Marshal(map[string]string{"password": value})
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := nestedJSONAtLevel(t, string(doc), level)
+		out, n := e.Apply("prefix " + text + " suffix")
+		if n == 0 || strings.Contains(out, fuzzSecretMarker) {
+			t.Fatalf("level %d: regions=%d out=%q", level, n, out)
+		}
+	}
+}
+
+func TestApply_LongInput(t *testing.T) {
+	e, err := New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := strings.Repeat("a", 10000)
+	start := time.Now()
+	out, n := e.Apply(in)
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("long input elapsed=%v", elapsed)
+	}
+	if out != in || n != 0 {
+		t.Fatalf("long ordinary input: regions=%d out=%q", n, out)
+	}
+}
+
+func BenchmarkApplyOrdinary(b *testing.B) {
+	e, err := New(nil)
+	if err != nil {
+		b.Fatal(err)
+	}
+	const unit = "ts=2026-12-23T08:00:00Z level=info msg=\"request done\" method=GET path=/api/v1/items status=500 duration_ms=12 max_tokens=500 token_count=3 token_type=bearer user=alice\n"
+	in := strings.Repeat(unit, 65536/len(unit))
+	b.SetBytes(int64(len(in)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_, _ = e.Apply(in)
+	}
+}
+
+func BenchmarkApplyDense(b *testing.B) {
+	e, err := New(nil)
+	if err != nil {
+		b.Fatal(err)
+	}
+	dense := strings.Repeat("token=abc password=hunter2 status=500 path=/x api_key=zzz", 100) + "\n"
+	in := strings.Repeat(dense, 65536/len(dense))
+	b.SetBytes(int64(len(in)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_, _ = e.Apply(in)
+	}
+}
+
 func FuzzApply(f *testing.F) {
 	f.Add("password=x token=y")
 	f.Add("")
-	f.Add(strings.Repeat("a", 10000))
+	f.Add(`\"password\": \"***\"`)
+	f.Add(`{"password": "***"}`)
 	e, _ := New([]Rule{{Exact: "zz"}})
 	f.Fuzz(func(t *testing.T, s string) {
 		_, _ = e.Apply(s)
+		doc, err := json.Marshal(map[string]string{"password": s + fuzzSecretMarker})
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(doc)
+		for level := 0; level <= 3; level++ {
+			out, _ := e.Apply("prefix " + text + " suffix=kept")
+			if strings.Contains(out, fuzzSecretMarker) {
+				t.Fatalf("level %d: marker exposed for %q in %q", level, s, out)
+			}
+			if level < 3 {
+				raw, err := json.Marshal(text)
+				if err != nil {
+					t.Fatal(err)
+				}
+				text = string(raw)
+			}
+		}
 	})
 }
