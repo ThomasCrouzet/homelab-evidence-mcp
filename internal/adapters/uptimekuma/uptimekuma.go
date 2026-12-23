@@ -204,44 +204,12 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 		result.Items[index].Order = index
 	}
 	var truncated bool
-	result.Items, truncated = boundItems(result.Items, limit)
+	result.Items, truncated = evidence.KeepWorst(result.Items, limit)
 	result.Truncated = truncated
 	for index := range result.Items {
 		result.Items[index].Order = index
 	}
 	return result, nil
-}
-
-// severityRank orders the severities for a snapshot bound. A worse severity
-// goes first, so a failing item survives the item bound.
-func severityRank(severity evidence.Severity) int {
-	switch severity {
-	case evidence.SeverityCritical:
-		return 0
-	case evidence.SeverityError:
-		return 1
-	case evidence.SeverityWarning:
-		return 2
-	case evidence.SeverityUnknown:
-		return 3
-	default:
-		return 4
-	}
-}
-
-// boundItems keeps the worst items of a snapshot read. The kept items return to
-// the published order, so the bound does not change the item order.
-func boundItems(items []evidence.Item, limit int) ([]evidence.Item, bool) {
-	if limit <= 0 || len(items) <= limit {
-		return items, false
-	}
-	ranked := append([]evidence.Item(nil), items...)
-	sort.SliceStable(ranked, func(i, j int) bool {
-		return severityRank(ranked[i].Severity) < severityRank(ranked[j].Severity)
-	})
-	kept := ranked[:limit]
-	sort.SliceStable(kept, func(i, j int) bool { return kept[i].Order < kept[j].Order })
-	return kept, true
 }
 
 // Window reads the heartbeats inside a time window.

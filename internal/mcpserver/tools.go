@@ -295,7 +295,7 @@ func (a *App) toolServiceStatus(ctx context.Context, _ *mcp.CallToolRequest, in 
 		}
 		evidence.AnnotateItemTimes(items)
 		evidence.AnnotateOutcomeTimes(sources, items)
-		items, selectionTruncated := evidence.KeepNewest(items, a.Cfg.Limits.MaxEvidenceItems)
+		items, selectionTruncated := evidence.KeepWorstNewest(items, a.Cfg.Limits.MaxEvidenceItems)
 		if items == nil {
 			items = []evidence.Item{}
 		}
@@ -320,7 +320,7 @@ func (a *App) toolServiceStatus(ctx context.Context, _ *mcp.CallToolRequest, in 
 		}
 		out.ByteBudget = a.Cfg.Limits.MaxIncidentBytes
 		for finalizeServiceStatusSize(&out) > out.ByteBudget && len(out.Items) > 0 {
-			kept, dropped := dropOldest(out.Items, out.ByteSize-out.ByteBudget)
+			kept, dropped := dropMildest(out.Items, out.ByteSize-out.ByteBudget)
 			out.Items = kept
 			out.OmittedItems += dropped
 			out.ByteBudgetTruncated = true
@@ -676,7 +676,7 @@ func (a *App) toolFailedCrons(ctx context.Context, _ *mcp.CallToolRequest, in fa
 		}
 		evidence.AnnotateItemTimes(items)
 		evidence.AnnotateOutcomeTimes(sources, items)
-		items, selectionTruncated := evidence.KeepNewest(items, a.Cfg.Limits.MaxEvidenceItems)
+		items, selectionTruncated := evidence.KeepWorstNewest(items, a.Cfg.Limits.MaxEvidenceItems)
 		if items == nil {
 			items = []evidence.Item{}
 		}
@@ -711,7 +711,7 @@ func (a *App) toolFailedCrons(ctx context.Context, _ *mcp.CallToolRequest, in fa
 			if finalizeFailedCronsSize(&out) <= out.ByteBudget || len(out.Items) == 0 {
 				break
 			}
-			kept, dropped := dropOldest(out.Items, out.ByteSize-out.ByteBudget)
+			kept, dropped := dropMildest(out.Items, out.ByteSize-out.ByteBudget)
 			out.Items = kept
 			out.OmittedItems += dropped
 			out.ByteBudgetTruncated = true

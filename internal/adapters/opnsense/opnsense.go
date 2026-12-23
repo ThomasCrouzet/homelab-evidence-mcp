@@ -222,7 +222,7 @@ func (c *Client) Read(ctx context.Context, serviceID string, opts Options) (Resu
 	}
 	if c.MaxItems > 0 && len(result.Items) > c.MaxItems {
 		var cut bool
-		result.Items, cut = keepBySeverity(result.Items, c.MaxItems)
+		result.Items, cut = evidence.KeepWorst(result.Items, c.MaxItems)
 		result.Truncated = result.Truncated || cut
 	}
 	for index := range result.Items {

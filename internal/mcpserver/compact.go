@@ -160,6 +160,34 @@ func dropOldest(items []evidence.Item, excess int) ([]evidence.Item, int) {
 	return items, dropped
 }
 
+// dropMildest removes items of a sorted list for the excess bytes. It removes
+// the least severe items first, then the oldest, so the byte budget cannot hide
+// a failure behind a healthy item.
+func dropMildest(items []evidence.Item, excess int) ([]evidence.Item, int) {
+	order := make([]int, len(items))
+	for index := range order {
+		order[index] = index
+	}
+	sort.SliceStable(order, func(i, j int) bool {
+		return evidence.SeverityRank(items[order[i]].Severity) < evidence.SeverityRank(items[order[j]].Severity)
+	})
+	next := 0
+	dropped := dropForExcess(excess, func() (evidence.Item, bool) {
+		if next == len(order) {
+			return evidence.Item{}, false
+		}
+		next++
+		return items[order[next-1]], true
+	})
+	keep := order[dropped:]
+	sort.Ints(keep)
+	kept := make([]evidence.Item, 0, len(keep))
+	for _, index := range keep {
+		kept = append(kept, items[index])
+	}
+	return kept, dropped
+}
+
 func dropCandidate(items []evidence.Item) (int, evidence.Item) {
 	counts := map[evidence.SourceKind]int{}
 	for _, item := range items {

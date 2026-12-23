@@ -46,6 +46,11 @@ then source identity. The random opaque `id` never decides the order of two
 items with equal time. When a limit keeps the newest items, the same rules
 decide the boundary. ntfy same-second messages keep the source receipt order.
 
+`service_status` and `failed_crons` report states. When the item limit or the
+byte budget cuts their items, the server keeps the worst severity first
+(`critical`, `error`, `warning`, `unknown`, then `info`), and the newest item
+within one severity. `incident_context` is a timeline and keeps the newest items.
+
 Snapshot sources have no event time, and the server reads them at the same
 time. Adjacent `collection_derived` items less than one second apart sort by
 source family and service, not by `observed_at`. Thus, two runs give the same

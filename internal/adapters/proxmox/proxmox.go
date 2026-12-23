@@ -569,7 +569,7 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, opts Options) (
 		items[i].Order = i + 1
 	}
 	if c.MaxItems > 0 && len(items) > c.MaxItems {
-		kept, cut := keepBySeverity(items, c.MaxItems)
+		kept, cut := evidence.KeepWorst(items, c.MaxItems)
 		result.Omitted += len(items) - len(kept)
 		items = kept
 		result.Truncated = result.Truncated || cut
@@ -581,7 +581,7 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, opts Options) (
 // applyBound truncates a selected slice to max and records the loss. It keeps
 // the rows whose state is worst first, so a bound never hides a failed row.
 func applyBound[T any](rows *[]T, max int, result *Result, severity func(T) evidence.Severity) int {
-	kept, omitted := keepRows(*rows, max, severity)
+	kept, omitted := evidence.KeepWorstRows(*rows, max, severity)
 	if omitted == 0 {
 		return 0
 	}

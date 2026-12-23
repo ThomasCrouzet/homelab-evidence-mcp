@@ -165,7 +165,7 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 	}
 	if len(result.Items) > limit {
 		var cut bool
-		result.Items, cut = keepBySeverity(result.Items, limit)
+		result.Items, cut = evidence.KeepWorst(result.Items, limit)
 		result.Truncated = cut
 	}
 	for index := range result.Items {

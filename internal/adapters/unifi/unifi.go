@@ -581,7 +581,7 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 		}
 	}
 	if len(selections) > limit {
-		kept, omitted := keepRows(selections, limit, deviceSelectionSeverity)
+		kept, omitted := evidence.KeepWorstRows(selections, limit, deviceSelectionSeverity)
 		selections = kept
 		result.Omitted = omitted
 		result.Truncated = true
@@ -963,4 +963,18 @@ func (c *Client) now() time.Time {
 		return c.Now().UTC()
 	}
 	return time.Now().UTC()
+}
+
+// deviceSelectionSeverity gives the severity that the item of one selected
+// device will carry. A device that the list does not prove and a shared name
+// are unknown, because the adapter has no state for them.
+func deviceSelectionSeverity(chosen deviceSelection) evidence.Severity {
+	switch {
+	case chosen.missing, chosen.ambiguous:
+		return evidence.SeverityUnknown
+	case chosen.record.State == nil:
+		return evidence.SeverityUnknown
+	default:
+		return stateSeverity(mapState(*chosen.record.State))
+	}
 }

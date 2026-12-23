@@ -522,7 +522,7 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 	max := c.limit(limit)
 	if len(result.Items) > max {
 		var cut bool
-		result.Items, cut = keepBySeverity(result.Items, max)
+		result.Items, cut = evidence.KeepWorst(result.Items, max)
 		result.Truncated = cut
 	}
 	return result, nil
