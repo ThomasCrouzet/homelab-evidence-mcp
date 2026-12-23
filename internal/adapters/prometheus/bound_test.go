@@ -65,3 +65,55 @@ func TestSnapshotItemCapKeepsAlertState(t *testing.T) {
 		t.Fatalf("first item state %v, want the oldest item after the time order", res.Items[0].Attributes["state"])
 	}
 }
+
+// TestSnapshotItemCapKeepsFiringOverANewerOtherAlert detects a firing class
+// that shares the class of another alert state. The inactive alert is newer, so
+// a cut that does not keep the firing class first drops the firing alert.
+func TestSnapshotItemCapKeepsFiringOverANewerOtherAlert(t *testing.T) {
+	body := vectorBody(sampleRecord(`{"__name__":"up","job":"a"}`, "1", testNow))
+	alerts := fmt.Sprintf(`{"status":"success","data":{"alerts":[
+		{"labels":{"alertname":"ApiDown"},"state":"firing","activeAt":%q,"value":"0"},
+		{"labels":{"alertname":"ApiSlow"},"state":"inactive","activeAt":%q,"value":"0"}
+	]}}`, testNow.Add(-72*time.Hour).Format(time.RFC3339), testNow.Add(-time.Hour).Format(time.RFC3339))
+	ref := testRef()
+	ref.SeriesLimit = 1
+	res, err := snapshotClient(t, body, emptyRules(), alerts).Snapshot(context.Background(), testServiceID, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Truncated {
+		t.Fatal("the item bound cut no item, so the case did not apply")
+	}
+	if len(res.Items) != 1 {
+		t.Fatalf("items %d, want the bound of 1", len(res.Items))
+	}
+	if res.Items[0].Attributes["state"] != "firing" {
+		t.Fatalf("kept state %v, want the firing alert", res.Items[0].Attributes["state"])
+	}
+}
+
+// TestSnapshotItemCapKeepsPendingOverANewerOtherAlert detects a pending class
+// that shares the class of the other alert states. The inactive alert is newer,
+// so a cut that does not keep the pending class first drops the pending alert.
+func TestSnapshotItemCapKeepsPendingOverANewerOtherAlert(t *testing.T) {
+	body := vectorBody(sampleRecord(`{"__name__":"up","job":"a"}`, "1", testNow))
+	alerts := fmt.Sprintf(`{"status":"success","data":{"alerts":[
+		{"labels":{"alertname":"ApiDown"},"state":"pending","activeAt":%q,"value":"0"},
+		{"labels":{"alertname":"ApiSlow"},"state":"inactive","activeAt":%q,"value":"0"}
+	]}}`, testNow.Add(-2*time.Hour).Format(time.RFC3339), testNow.Add(-time.Hour).Format(time.RFC3339))
+	ref := testRef()
+	ref.SeriesLimit = 1
+	res, err := snapshotClient(t, body, emptyRules(), alerts).Snapshot(context.Background(), testServiceID, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Truncated {
+		t.Fatal("the item bound cut no item, so the case did not apply")
+	}
+	if len(res.Items) != 1 {
+		t.Fatalf("items %d, want the bound of 1", len(res.Items))
+	}
+	if res.Items[0].Attributes["state"] != "pending" {
+		t.Fatalf("kept state %v, want the pending alert", res.Items[0].Attributes["state"])
+	}
+}
