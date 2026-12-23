@@ -2,7 +2,7 @@
 
 ## Versions
 
-The project supplies security updates for version 0.3.x.
+The project supplies security updates for version 0.4.x.
 
 ## Vulnerability reports
 

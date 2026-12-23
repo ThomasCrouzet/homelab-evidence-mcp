@@ -6,6 +6,14 @@ This file records project changes. Its format uses
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-23
+
+This release adds sixteen read-only source kinds, host and dependency-group
+scopes, starting configurations, and one `auth` block for each source. It also
+corrects responses that could omit a failure and redacts more secret forms. A
+configuration of version 0.3.0 stays valid. Before the upgrade, read the request
+limits in `Changed`: they now apply to each source.
+
 ### Added
 
 - Add `--init <template> --output <path>` and `--list-templates`. They write a

@@ -37,6 +37,17 @@ Version 0.3 adds:
 - A repository test that rejects a secret reference in a workflow shell line or
   a job environment.
 
+## Version 0.4
+
+Version 0.4 adds:
+
+- Read-only adapters for metrics, alerts, clusters, virtualization, backups,
+  networks, disks, and notifications.
+- Host and dependency-group scopes in `incident_context`.
+- Starting configurations and an offline redaction check.
+- One `auth` block, request limits, and optional retries for each source.
+- Timestamp quality and order confidence in the evidence.
+
 ## Possible evolutions
 
 Possible future changes include:
