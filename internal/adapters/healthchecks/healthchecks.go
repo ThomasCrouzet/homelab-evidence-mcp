@@ -339,9 +339,10 @@ func (c *Client) TransitionsFrom(ctx context.Context, snapshot Snapshot, service
 	}
 	matched = orderChecks(matched)
 	if len(matched) > maxTransitionChecks {
-		result.Omitted = len(matched) - maxTransitionChecks
 		result.Truncated = true
-		matched = boundChecks(matched, maxTransitionChecks)
+		matched, result.Omitted = evidence.KeepWorstRows(matched, maxTransitionChecks, func(ch check) evidence.Severity {
+			return statusSeverity(strings.ToLower(strings.TrimSpace(ch.Status)))
+		})
 	}
 
 	// The flips endpoint takes Unix seconds. The upstream start bound is
@@ -540,21 +541,13 @@ func (c *Client) transitionItem(serviceID string, ch check, at time.Time, up int
 
 func (c *Client) itemFrom(serviceID string, ch check, observedAt, retrievedAt time.Time) evidence.Item {
 	st, statusRedactions := c.Redact.ApplyLower(strings.TrimSpace(ch.Status))
-	var sev evidence.Severity
+	sev := statusSeverity(st)
 	rawSummary := fmt.Sprintf("healthchecks %q status=%s", ch.Name, st)
 	switch st {
-	case "up":
-		sev = evidence.SeverityInfo
 	case "grace":
-		sev = evidence.SeverityWarning
 		rawSummary = fmt.Sprintf("healthchecks %q is in grace", ch.Name)
 	case "down":
-		sev = evidence.SeverityError
 		rawSummary = fmt.Sprintf("healthchecks %q is down", ch.Name)
-	case "paused", "new":
-		sev = evidence.SeverityWarning
-	default:
-		sev = evidence.SeverityUnknown
 	}
 
 	name, nameRedactions, nameCut := redaction.ApplyAndTruncate(c.Redact, ch.Name, 256)
@@ -661,44 +654,18 @@ func orderChecks(checks []check) []check {
 	return ordered
 }
 
-// statusRank orders the current states for the check bound of a history read.
-// A state that needs attention goes first, so the bound keeps it.
-func statusRank(status string) int {
-	switch strings.ToLower(strings.TrimSpace(status)) {
-	case "down":
-		return 0
-	case "grace", "paused", "new":
-		return 1
+// statusSeverity gives the severity of a lower case check status.
+func statusSeverity(status string) evidence.Severity {
+	switch status {
 	case "up":
-		return 3
+		return evidence.SeverityInfo
+	case "grace", "paused", "new":
+		return evidence.SeverityWarning
+	case "down":
+		return evidence.SeverityError
+	default:
+		return evidence.SeverityUnknown
 	}
-	return 2
-}
-
-// boundChecks keeps the checks with the worst current state when the selected
-// checks exceed the bound. The kept checks return to the order of orderChecks.
-func boundChecks(ordered []check, limit int) []check {
-	if limit <= 0 || len(ordered) <= limit {
-		return ordered
-	}
-	positions := make([]int, len(ordered))
-	for index := range positions {
-		positions[index] = index
-	}
-	sort.SliceStable(positions, func(i, j int) bool {
-		left, right := statusRank(ordered[positions[i]].Status), statusRank(ordered[positions[j]].Status)
-		if left != right {
-			return left < right
-		}
-		return positions[i] < positions[j]
-	})
-	kept := append([]int(nil), positions[:limit]...)
-	sort.Ints(kept)
-	out := make([]check, 0, limit)
-	for _, position := range kept {
-		out = append(out, ordered[position])
-	}
-	return out
 }
 
 func safeSourceID(ch check) string {
