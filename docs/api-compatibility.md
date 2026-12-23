@@ -181,7 +181,8 @@ The Healthchecks adapter has this behavior:
   flip exactly on `start` or `end` stays in the result.
 - Transition mode keeps both failure and recovery events, with source
   timestamps, even when the current state is healthy.
-- A selection reads at most 32 checks and 200 flips per check. It reports
+- A selection reads at most 32 checks and 200 flips per check. Checks that are
+  `down`, then `grace`, go first. The other checks keep their order. It reports
   `omitted` and `truncated` when it applies those bounds.
 - A check without a validated `unique_key` is skipped and reported as
   `missing_identity`.
@@ -375,7 +376,7 @@ The Alertmanager adapter has this behavior:
   and name stays out, and `attributes.labels_dropped` counts them. Annotations,
   receivers, the generator URL, the silence comment, and the creator stay out.
 - A silence states `attributes.alertname` only when one matcher names that label
-  with equality. The v2 API omits `isEqual` for an equality matcher. A regex
+  with equality. An absent `isEqual` is an equality. A regex
   matcher, a negative matcher, or two matchers on the label do not name one
   alert: the silence then states `attributes.matcher_alertname_kind` equal to
   `regex`, `negative`, `negative_regex`, or `multiple` and no alert name.

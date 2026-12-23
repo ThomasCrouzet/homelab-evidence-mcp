@@ -212,7 +212,7 @@ func collectHCWindow(ctx context.Context, host registry.Host, serviceID string, 
 				return nil, err
 			}
 			f := healthchecks.FilterFromRef(&ref)
-			// Historical selection must not depend on the current state.
+			// A status filter must not hide a check that recovered.
 			f.Status = ""
 			transition, err = cli.Transitions(ctx, serviceID, f, start, end)
 			return transition.Items, err

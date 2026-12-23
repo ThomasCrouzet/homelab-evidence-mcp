@@ -295,6 +295,7 @@ func (a *App) toolServiceStatus(ctx context.Context, _ *mcp.CallToolRequest, in 
 		}
 		evidence.AnnotateItemTimes(items)
 		evidence.AnnotateOutcomeTimes(sources, items)
+		retrieved := len(items)
 		items, selectionTruncated := evidence.KeepWorstNewest(items, a.Cfg.Limits.MaxEvidenceItems)
 		if items == nil {
 			items = []evidence.Item{}
@@ -313,6 +314,7 @@ func (a *App) toolServiceStatus(ctx context.Context, _ *mcp.CallToolRequest, in 
 			Complete:              complete,
 			SourceComplete:        complete,
 			DeliveryComplete:      !selectionTruncated,
+			OmittedItems:          retrieved - len(items),
 			Truncated:             selectionTruncated || anySourceTruncated(sources),
 			Reason:                coverageReason(configured),
 			RetrievedAt:           time.Now().UTC().Format(time.RFC3339Nano),
@@ -676,6 +678,7 @@ func (a *App) toolFailedCrons(ctx context.Context, _ *mcp.CallToolRequest, in fa
 		}
 		evidence.AnnotateItemTimes(items)
 		evidence.AnnotateOutcomeTimes(sources, items)
+		retrieved := len(items)
 		items, selectionTruncated := evidence.KeepWorstNewest(items, a.Cfg.Limits.MaxEvidenceItems)
 		if items == nil {
 			items = []evidence.Item{}
@@ -693,6 +696,7 @@ func (a *App) toolFailedCrons(ctx context.Context, _ *mcp.CallToolRequest, in fa
 			Complete:         complete,
 			SourceComplete:   complete,
 			DeliveryComplete: !selectionTruncated,
+			OmittedItems:     retrieved - len(items),
 			Truncated:        selectionTruncated || anySourceTruncated(sources),
 			Reason:           coverageReason(configured),
 			Note:             "The checks list API gives only the current down, grace, and paused states. It cannot prove past failures or recoveries. The response does not include ping URLs or API keys.",

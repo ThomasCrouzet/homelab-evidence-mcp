@@ -170,6 +170,8 @@ This file records project changes. Its format uses
   limit and the byte budget kept the newest items, so a response could omit the
   only failed check and keep healthy checks. The worst severity now goes first,
   then the newest item.
+- Count the items that the item limit cuts in `omitted_items` of `service_status`
+  and `failed_crons`. The field counted only the byte budget.
 - Read the history of a failed Healthchecks check before the history of a healthy
   one when a binding selects more checks than the history limit.
 - Report `request_budget_exceeded`, not `upstream_error`, when the request limit

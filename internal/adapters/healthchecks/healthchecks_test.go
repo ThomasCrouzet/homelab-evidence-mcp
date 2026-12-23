@@ -601,6 +601,37 @@ func TestTransitionsBoundKeepsTheFailingCheck(t *testing.T) {
 	}
 }
 
+// TestTransitionsBoundIgnoresAStateWithoutAFailure detects a new or paused check
+// that takes the history slot of a check that failed and then recovered.
+func TestTransitionsBoundIgnoresAStateWithoutAFailure(t *testing.T) {
+	const recoveredKey = "ffffffffffffffffffffffffffffffff"
+	checks := []map[string]any{{
+		"name": "aa-recovered", "slug": "aa-recovered", "status": "up", "tags": "ops", "unique_key": recoveredKey,
+	}}
+	for index := range maxTransitionChecks {
+		name := fmt.Sprintf("idle-%03d", index)
+		checks = append(checks, map[string]any{
+			"name": name, "slug": name, "status": []string{"new", "paused"}[index%2], "tags": "ops",
+			"unique_key": fmt.Sprintf("%032x", index),
+		})
+	}
+	cli := transitionsClient(t, checks, func(key string) (int, string) {
+		if key == recoveredKey {
+			return http.StatusOK, `{"flips":[{"timestamp":"2026-07-25T10:00:00Z","up":0},{"timestamp":"2026-07-25T10:05:00Z","up":1}]}`
+		}
+		return http.StatusOK, `{"flips":[]}`
+	})
+	start := time.Date(2026, 7, 25, 9, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 7, 25, 11, 0, 0, 0, time.UTC)
+	result, err := cli.Transitions(context.Background(), "service", Filter{Tags: []string{"ops"}}, start, end)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Omitted != 1 || !result.Truncated || len(result.Items) != 2 {
+		t.Fatalf("omitted=%d truncated=%v items=%d, want the two transitions of the recovered check", result.Omitted, result.Truncated, len(result.Items))
+	}
+}
+
 func TestStatus_StatusFilterNoMatchIsNotUnmatchedBinding(t *testing.T) {
 	cli := transitionsClient(t, []map[string]any{{
 		"name": "backup", "slug": "backup", "status": "up", "unique_key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",

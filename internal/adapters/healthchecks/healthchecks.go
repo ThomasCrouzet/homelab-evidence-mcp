@@ -340,8 +340,16 @@ func (c *Client) TransitionsFrom(ctx context.Context, snapshot Snapshot, service
 	matched = orderChecks(matched)
 	if len(matched) > maxTransitionChecks {
 		result.Truncated = true
+		// The checks list does not tell which check changed in the window. A
+		// check that fails now goes first. Any other state, such as new or
+		// paused, proves no failure and gets no priority over a recovered check.
 		matched, result.Omitted = evidence.KeepWorstRows(matched, maxTransitionChecks, func(ch check) evidence.Severity {
-			return statusSeverity(strings.ToLower(strings.TrimSpace(ch.Status)))
+			switch st := strings.ToLower(strings.TrimSpace(ch.Status)); st {
+			case "down", "grace":
+				return statusSeverity(st)
+			default:
+				return evidence.SeverityInfo
+			}
 		})
 	}
 

@@ -550,9 +550,8 @@ func droppedLabels(labels map[string]string) int {
 }
 
 // silenceAlert returns the alert name that a silence matches, or the kind of
-// its alert label matcher when no single equality matches one name. The v2 API
-// omits isEqual for an equality matcher, and its compat layer maps the two
-// flags to the four matcher types. Other matcher values stay out.
+// its alert label matcher when no single equality matches one name. The isEqual
+// and isRegex flags give the four matcher types. Other matcher values stay out.
 func (c *Client) silenceAlert(matchers []matcher) (string, string, int, bool) {
 	count := 0
 	var match matcher

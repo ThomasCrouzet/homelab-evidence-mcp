@@ -74,22 +74,25 @@ func TestStateToolsKeepAFailureThroughABound(t *testing.T) {
 				t.Fatalf("service_status: %v %+v", err, res)
 			}
 			status := out.(ServiceStatusOut)
-			requireBoundedFailure(t, "service_status", status.Items, status.Truncated)
+			requireBoundedFailure(t, "service_status", status.Items, status.Truncated, status.OmittedItems)
 
 			res, out, err = app.toolFailedCrons(context.Background(), nil, failedCronsIn{Duration: "1h"})
 			if err != nil || res.IsError {
 				t.Fatalf("failed_crons: %v %+v", err, res)
 			}
 			crons := out.(FailedCronsOut)
-			requireBoundedFailure(t, "failed_crons", crons.Items, crons.Truncated)
+			requireBoundedFailure(t, "failed_crons", crons.Items, crons.Truncated, crons.OmittedItems)
 		})
 	}
 }
 
-func requireBoundedFailure(t *testing.T, tool string, items []evidence.Item, truncated bool) {
+func requireBoundedFailure(t *testing.T, tool string, items []evidence.Item, truncated bool, omitted int) {
 	t.Helper()
 	if !truncated || len(items) == 0 || len(items) >= 60 {
 		t.Fatalf("%s: items=%d truncated=%v, so the bound did not apply", tool, len(items), truncated)
+	}
+	if len(items)+omitted != 60 {
+		t.Errorf("%s: items=%d omitted_items=%d, want a total of 60", tool, len(items), omitted)
 	}
 	for _, item := range items {
 		if item.Severity == evidence.SeverityError {

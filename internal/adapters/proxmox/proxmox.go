@@ -363,14 +363,6 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, opts Options) (
 		guessBound = c.MaxItems
 	}
 	result.Omitted += applyBound(&guests, guessBound, &result, guestRowSeverity)
-	storageBound := opts.MaxStorages
-	if storageBound <= 0 {
-		storageBound = defaultStorages
-	}
-	if c.MaxItems > 0 && c.MaxItems < storageBound {
-		storageBound = c.MaxItems
-	}
-	result.Omitted += applyBound(&storages, storageBound, &result, storageRowSeverity)
 
 	// Optional node status for each configured online node.
 	nodeLoad := map[string]float64{}
@@ -452,6 +444,19 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, opts Options) (
 		}
 		storageDetail[node] = detail
 	}
+
+	// The detail read proves an inactive storage, so the storage bound follows it.
+	storageBound := opts.MaxStorages
+	if storageBound <= 0 {
+		storageBound = defaultStorages
+	}
+	if c.MaxItems > 0 && c.MaxItems < storageBound {
+		storageBound = c.MaxItems
+	}
+	result.Omitted += applyBound(&storages, storageBound, &result, func(row resourceRow) evidence.Severity {
+		_, severity, _, _ := storageState(row, storageDetail[row.Node][row.Storage])
+		return severity
+	})
 
 	// A node name that only the source gives becomes an opaque identifier.
 	nodeID := func(node string) string {
@@ -600,15 +605,6 @@ func nodeRowSeverity(row resourceRow) evidence.Severity {
 func guestRowSeverity(row resourceRow) evidence.Severity {
 	_, severity := guestState(row.Status)
 	return severity
-}
-
-// storageRowSeverity gives the severity of one storage row before the adapter
-// reads its detail. Only the row state is available at the row bound.
-func storageRowSeverity(row resourceRow) evidence.Severity {
-	if row.Status == "available" {
-		return evidence.SeverityInfo
-	}
-	return evidence.SeverityUnknown
 }
 
 // missingItem gives the explicit outcome of one expected object that the
