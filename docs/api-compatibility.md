@@ -718,9 +718,11 @@ Kubernetes v1.36.8. It has this behavior:
   `running`, `succeeded`, `failed`, or `unknown` from `status.phase`. The adapter
   reports readiness, the summed container restart count, a restarting flag, the
   container count, the terminating flag, and dropped label and annotation
-  counts. It does not show pod names, labels, annotations, container names, or
-  container messages. The pod body can hold environment values, so it stays out
-  of the source cache through `httpx.WithoutStore`.
+  counts. A cut of this item set keeps a pod that is not healthy before a
+  healthy pod, and sets `truncated`. It does not show pod names, labels,
+  annotations, container names, or container messages. The pod body can hold
+  environment values, so it stays out of the source cache through
+  `httpx.WithoutStore`.
 - The attributes `exit_code`, `termination_reason`, `restart_reason`, and
   `waiting_reason` come from one container. A container with a non-zero exit
   code comes first, then a container that waits. `init_container: true` marks an

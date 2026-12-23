@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -355,10 +356,55 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, binding Binding
 	if err != nil {
 		return Result{}, err
 	}
-	kept, truncated := evidence.KeepNewest(result.Items, max)
+	kept, truncated := capPods(result.Items, max)
 	result.Truncated = truncated
 	result.Items = kept
 	return result, nil
+}
+
+// podPriority orders the pods of one snapshot for the item bound. A pod that is
+// not healthy comes first. Every pod of one response carries the same read
+// time, so a cut by time alone keeps the last record of the list.
+func podPriority(severity evidence.Severity) int {
+	switch severity {
+	case evidence.SeverityCritical, evidence.SeverityError:
+		return 0
+	case evidence.SeverityWarning:
+		return 1
+	case evidence.SeverityInfo:
+		return 3
+	}
+	return 2
+}
+
+// capPods keeps the pods of the first priority classes when a bound cuts a
+// snapshot. The newest pod wins inside one class. The kept pods keep the order
+// of the lists.
+func capPods(items []evidence.Item, limit int) ([]evidence.Item, bool) {
+	if limit <= 0 || len(items) <= limit {
+		return items, false
+	}
+	order := make([]int, len(items))
+	for index := range order {
+		order[index] = index
+	}
+	sort.SliceStable(order, func(i, j int) bool {
+		first, second := podPriority(items[order[i]].Severity), podPriority(items[order[j]].Severity)
+		if first != second {
+			return first < second
+		}
+		if !items[order[i]].ObservedAt.Equal(items[order[j]].ObservedAt) {
+			return items[order[i]].ObservedAt.After(items[order[j]].ObservedAt)
+		}
+		return order[i] > order[j]
+	})
+	keptIndex := order[:limit]
+	slices.Sort(keptIndex)
+	kept := make([]evidence.Item, 0, limit)
+	for _, index := range keptIndex {
+		kept = append(kept, items[index])
+	}
+	return kept, true
 }
 
 // eachNamespace runs one read for each allowlisted namespace with one shared
