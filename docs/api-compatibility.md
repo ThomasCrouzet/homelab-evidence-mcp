@@ -404,10 +404,12 @@ The Proxmox Backup Server adapter has this behavior:
   from the ACL-filtered usage list gives `unmatched_binding` and is not an empty
   result.
 - A `200` usage row with an `error` string or `avail: -1` is a failed datastore.
-  The adapter keeps the `resource_state` item with severity `error`,
+  The adapter keeps the `resource_state` item with
   `attributes.datastore_error: true`, `complete: false`, and
-  `reason: partial_fetch`. The `-1` sentinel is not a byte count. The source
-  error text stays out of the evidence.
+  `reason: partial_fetch`. Its severity is `error`, except when the row has an
+  `error` string and an active maintenance mode other than `read-only`: that
+  mode blocks the usage read, so the severity is `warning`. The `-1` sentinel
+  is not a byte count. The source error text stays out of the evidence.
 - A removable datastore that is not mounted has severity `warning`. A row
   without a size and without an error has an unknown state, severity `unknown`,
   and `complete: false`. The server sends this row when the token has no audit
@@ -415,7 +417,7 @@ The Proxmox Backup Server adapter has this behavior:
 - A maintenance entry maps to `read-only`, `offline`, `delete`, `unmount`, or
   `s3-refresh` and sets severity `warning`. The upstream set is open, so an
   unknown value becomes `other` and never raw text. A mode that blocks the usage
-  read gives an error row. The severity then stays `warning`, and the read is
+  read gives an error row. The severity is then `warning`, and the read is
   partial. The datastore list body
   contains settings, so it stays out of the source cache through
   `httpx.WithoutStore`. The `comment` field stays out of the evidence.
