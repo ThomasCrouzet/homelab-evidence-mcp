@@ -109,11 +109,15 @@ func (i *RequestInfo) Snapshot() (string, int64) {
 	}
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	age := time.Since(i.oldestCollected)
-	if age < 0 {
-		age = 0
+	// A read without a collection time has no age. The zero time is not an
+	// old snapshot.
+	var ageS int64
+	if !i.oldestCollected.IsZero() {
+		age := time.Since(i.oldestCollected)
+		if age > 0 {
+			ageS = int64(age / time.Second)
+		}
 	}
-	ageS := int64(age / time.Second)
 	switch {
 	case i.requests == 0 && i.disabled:
 		return "disabled", 0
