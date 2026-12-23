@@ -505,6 +505,11 @@ The metrics adapter has this behavior:
 - The adapter reads `# HELP`, `# TYPE`, and `# UNIT` lines as descriptors. An
   OpenMetrics exemplar line is not evidence. An OpenMetrics body must end with
   `# EOF`.
+- An empty body reads as an empty text 0.0.4 result, because that format ends a
+  stream at a line start. The outcome then states `empty_result` and
+  `complete: false`, so an empty read does not look like a healthy read with
+  every series absent. An empty OpenMetrics body is an error, because the format
+  needs the `# EOF` marker, and the error names the empty body.
 - A sample line holds one metric name, an optional label set, one value, and an
   optional timestamp. The value is a decimal number, `+Inf`, `-Inf`, or `NaN`.
   A line that breaks this shape is counted in `discarded` and the source reports

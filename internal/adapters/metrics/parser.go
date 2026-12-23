@@ -94,10 +94,17 @@ func parseBody(body []byte, opts parseOptions) (parseStats, error) {
 	seen := make(map[string]struct{})
 	series := make(map[string]struct{})
 	if len(body) == 0 {
-		if opts.Format == FormatOpenMetrics100 && !opts.BodyTruncated {
-			return stats, errors.New("the OpenMetrics body has no # EOF line")
+		if opts.BodyTruncated {
+			// A cap that hides every byte still reports a cut body.
+			stats.Truncated = true
+			return stats, nil
 		}
-		stats.Truncated = opts.BodyTruncated
+		if opts.Format == FormatOpenMetrics100 {
+			// The text format ends a stream at a line start, so an empty text
+			// body is an empty read. The OpenMetrics format needs the marker,
+			// so an empty OpenMetrics body names its cause.
+			return stats, errors.New("the OpenMetrics body is empty and has no # EOF line")
+		}
 		return stats, nil
 	}
 	if !opts.BodyTruncated && body[len(body)-1] != '\n' {
