@@ -269,6 +269,65 @@ func TestWindowRedactionAndDroppedFields(t *testing.T) {
 	}
 }
 
+// A short page is not the end of the log. Upstream stops a page at
+// maxFileScanEntries, and a reason filter skips records, so the read asks for
+// the next page while the window is open.
+func TestWindowShortPageIsNotTheEndOfTheLog(t *testing.T) {
+	entry := func(at string) string {
+		return `{"time":"` + at + `","question":{"name":"a.example.invalid"},"status":"NOERROR","client":"192.0.2.10","reason":"NotFilteredNotFound"}`
+	}
+	page1 := `{"oldest":"2026-12-21T09:40:00Z","data":[` + entry("2026-12-21T09:50:00Z") + `,` + entry("2026-12-21T09:40:00Z") + `]}`
+	page2 := `{"oldest":"2026-12-21T07:30:00Z","data":[` + entry("2026-12-21T09:20:00Z") + `]}`
+	server := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("older_than") == "2026-12-21T09:40:00Z" {
+			_, _ = w.Write([]byte(page2))
+			return
+		}
+		_, _ = w.Write([]byte(page1))
+	})
+	start := time.Date(2026, 12, 21, 8, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	result, err := server.client.Window(context.Background(), "dns", start, end, 100, Options{QueryLog: true, QueryLogLimit: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(server.uris) != 2 {
+		t.Fatalf("a short page stopped the read: requests=%v", server.uris)
+	}
+	if len(result.Items) != 3 {
+		t.Fatalf("items=%d, want the three records of both pages", len(result.Items))
+	}
+	if result.Truncated {
+		t.Fatalf("a short page is not a truncation: %+v", result)
+	}
+}
+
+// Upstream drops every record at exactly older_than from the next page, so a
+// full page whose oldest time repeats cannot prove a complete read.
+func TestWindowBoundaryTimeRepeats(t *testing.T) {
+	entry := func(at string) string {
+		return `{"time":"` + at + `","question":{"name":"a.example.invalid"},"status":"NOERROR","client":"192.0.2.10","reason":"NotFilteredNotFound"}`
+	}
+	page1 := `{"oldest":"2026-12-21T09:40:00Z","data":[` + entry("2026-12-21T09:40:00Z") + `,` + entry("2026-12-21T09:40:00Z") + `]}`
+	page2 := `{"oldest":"2026-12-21T07:30:00Z","data":[` + entry("2026-12-21T09:00:00Z") + `]}`
+	server := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("older_than") == "2026-12-21T09:40:00Z" {
+			_, _ = w.Write([]byte(page2))
+			return
+		}
+		_, _ = w.Write([]byte(page1))
+	})
+	start := time.Date(2026, 12, 21, 8, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	result, err := server.client.Window(context.Background(), "dns", start, end, 100, Options{QueryLog: true, QueryLogLimit: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 3 || !result.Truncated {
+		t.Fatalf("a shared boundary time must not look complete: items=%d truncated=%t", len(result.Items), result.Truncated)
+	}
+}
+
 func TestWindowReadsAtMostTwoPages(t *testing.T) {
 	body := `{"oldest":"2026-12-21T09:00:00Z","data":[{"time":"2026-12-21T10:00:00+00:00","question":{"name":"a.example.invalid"},"status":"NOERROR","client":"192.0.2.10","reason":"NotFilteredNotFound"}]}`
 	server := newTestServer(t, func(w http.ResponseWriter, _ *http.Request) {
