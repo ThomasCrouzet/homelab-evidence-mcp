@@ -316,7 +316,12 @@ cannot carry a query, a matcher, a step, or a URL.
   incomplete with `unmatched_binding`.
 - Only metrics named in `metrics` produce items. A series whose `__name__` is
   not allowlisted is discarded and counted.
-- Only labels named in `labels` reach the item attributes.
+- Only labels named in `labels` reach the item attributes. `attributes.labels_dropped`
+  counts the other labels of the series, so two series that differ only outside
+  the bound do not read the same.
+- An expression that returns a value without `__name__`, such as `sum(up)`,
+  keeps its item with no `attributes.metric`. The expression is the operator's
+  own request, and the result carries no family to allowlist.
 - `observed_at` of a sample is the evaluation time that Prometheus returns, and
   `attributes.time_basis` is `evaluation`. The scraped sample can be older by the
   lookback delta of the server, so the freshness is `unknown`.

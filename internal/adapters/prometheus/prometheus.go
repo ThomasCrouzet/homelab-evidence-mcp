@@ -481,6 +481,10 @@ func (c *Client) sampleItem(serviceID string, query config.PrometheusQuery, resu
 	if metric != "" {
 		attributes["metric"] = metric
 	}
+	if dropped := droppedLabelCount(metricSet, allowedLabels); dropped > 0 {
+		// Two series can look equal without the labels outside the bound.
+		attributes["labels_dropped"] = dropped
+	}
 	if query.WarningBelow != nil {
 		attributes["warning_below"] = *query.WarningBelow
 	}
@@ -546,6 +550,26 @@ func (c *Client) labelValues(metric map[string]string, allowed []string) map[str
 		out[name] = labelValue{value: text, redactions: redactions, truncated: truncated}
 	}
 	return out
+}
+
+// droppedLabelCount counts the labels that the bound drops. The metric name is
+// not a label of the series text, so it is not counted.
+func droppedLabelCount(metricSet map[string]string, allowed []string) int {
+	if len(metricSet) == 0 {
+		return 0
+	}
+	kept := make(map[string]bool, len(allowed))
+	for _, name := range allowed {
+		kept[name] = true
+	}
+	dropped := 0
+	for name := range metricSet {
+		if name == "__name__" || kept[name] {
+			continue
+		}
+		dropped++
+	}
+	return dropped
 }
 
 func metricName(metric map[string]string, allowed map[string]bool) (string, bool) {
