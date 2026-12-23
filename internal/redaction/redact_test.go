@@ -211,6 +211,81 @@ func TestApply_RedactsJSONCredentials(t *testing.T) {
 	}
 }
 
+// TestApply_RedactsPrefixedJSONKeys covers a credential field whose word is
+// only a part of the key name.
+func TestApply_RedactsPrefixedJSONKeys(t *testing.T) {
+	e, err := New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The value is split so that the test data holds no credential form.
+	value := "hidden" + "_json_value"
+	for _, key := range []string{
+		"access_token", "refresh_token", "session_token", "client_secret",
+		"x-api-key", "db_password", "secret_key", "secret_access_key",
+		"private_key", "passphrase", "accessToken", "clientSecret", "apiKey",
+	} {
+		t.Run(key, func(t *testing.T) {
+			out, regions := e.Apply(`{"` + key + `":"` + value + `","state":"up"}`)
+			if regions != 1 {
+				t.Fatalf("regions=%d out=%q", regions, out)
+			}
+			if strings.Contains(out, value) {
+				t.Fatalf("the value of %q survives: %q", key, out)
+			}
+			if !strings.Contains(out, `"state":"up"`) {
+				t.Fatalf("the next field is lost: %q", out)
+			}
+		})
+	}
+}
+
+// TestApply_KeepsCountingJSONKeys detects a key name that counts or names a
+// token instead of carrying one.
+func TestApply_KeepsCountingJSONKeys(t *testing.T) {
+	e, err := New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	value := "hidden" + "_count_value"
+	for _, key := range []string{"max_tokens", "token_count", "token_type"} {
+		t.Run(key, func(t *testing.T) {
+			in := `{"` + key + `":"` + value + `"}`
+			out, regions := e.Apply(in)
+			if regions != 0 || out != in {
+				t.Fatalf("out=%q regions=%d, want no change", out, regions)
+			}
+		})
+	}
+}
+
+// TestApply_RedactsPrefixedPairKeys covers the same key words without a JSON
+// quote.
+func TestApply_RedactsPrefixedPairKeys(t *testing.T) {
+	e, err := New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	value := "hidden" + "_pair_value"
+	for _, key := range []string{"secret_access_key", "db_password", "x-api-key", "client_secret"} {
+		t.Run(key, func(t *testing.T) {
+			out, regions := e.Apply(key + "=" + value + " keep=me")
+			if regions != 1 {
+				t.Fatalf("regions=%d out=%q", regions, out)
+			}
+			if strings.Contains(out, value) {
+				t.Fatalf("the value of %q survives: %q", key, out)
+			}
+			if !strings.Contains(out, "keep=me") {
+				t.Fatalf("the text after the pair is lost: %q", out)
+			}
+		})
+	}
+	if out, _ := e.Apply("max_tokens=500 keep=me"); !strings.Contains(out, "max_tokens=500") {
+		t.Fatalf("a token count is redacted: %q", out)
+	}
+}
+
 func TestApply_Exact(t *testing.T) {
 	e, err := New([]Rule{{Exact: "SUPERSECRET"}})
 	if err != nil {
