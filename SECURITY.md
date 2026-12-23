@@ -119,10 +119,12 @@ The server and the operator use these controls for secrets:
   Add a configured rule for such a scheme. An unquoted value ends at the first
   space, so the text after that space stays readable.
   When the source cuts a quoted value or an array, the redaction can stop at the
-  line end. The redaction of a cut array includes the next lines that start as a
-  string, an object, or an array, or with a closing delimiter or a comma. A
-  number, `true`, `false`, or `null` on a later line can stay readable. After many
-  cut arrays in one text, the redaction continues to the end of the text.
+  line end. The redaction of a cut array includes the next line when that line
+  starts with `]`, `}`, or a comma. It also includes the next line when the text
+  before it ends with `[`, `{`, a comma, or a colon, and the next line starts a
+  string, an object, or an array. Other lines, such as a line that starts with a
+  number, `true`, `false`, or `null`, can stay readable. After many cut arrays in
+  one text, the redaction continues to the end of the text.
 - Configured authentication tokens are exact redaction rules, including values
   echoed without a label in source responses and cached evidence.
 - MCP error responses use the configured redaction rules.
