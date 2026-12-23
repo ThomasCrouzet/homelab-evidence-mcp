@@ -25,10 +25,22 @@ export class SyncError extends Error {
 
 const FENCE = /^\s*(```|~~~)/;
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
-const LINK = /(!?)\[([^\]]*)\]\(([^)\s]+)((?:\s+"[^"]*")?)\)/g;
+// A code span, or a link. A code span outside a link label stays as it is.
+const CODE_OR_LINK = /(`+)(?!`)[\s\S]*?[^`]\1(?!`)|(!?)\[([^\]]*)\]\(([^)\s]+)((?:\s+"[^"]*")?)\)/g;
 const MAX_DESCRIPTION = 200;
 const MIN_SEO_DESCRIPTION = 50;
 const MAX_SEO_DESCRIPTION = 160;
+// The pages that a machine reader needs to install, configure, and use the
+// server, in the reader order.
+export const LLMS_FULL_SOURCES = [
+  'README.md',
+  'docs/quickstart.md',
+  'docs/install.md',
+  'docs/mcp-hosts.md',
+  'docs/configuration.md',
+  'docs/tools.md',
+  'SECURITY.md',
+];
 // Hand-written files in the content directory. The sync step keeps them.
 const KEEP = new Set(['index.mdx']);
 
@@ -60,6 +72,32 @@ function* scan(text) {
       yield [line, inFence];
     }
   }
+}
+
+// Rewrite each link outside fences and code spans. A link label can wrap, so
+// the unit is a block of consecutive lines, not one line.
+function rewriteLinks(text, rewrite) {
+  const out = [];
+  const block = [];
+  const flush = () => {
+    if (!block.length) return;
+    const joined = block.splice(0).join('\n');
+    out.push(
+      joined.replace(CODE_OR_LINK, (match, ticks, bang, label, target, title) =>
+        ticks ? match : rewrite(match, bang, label, target, title),
+      ),
+    );
+  };
+  for (const [line, fenced] of scan(text)) {
+    if (!fenced && line.trim() !== '') {
+      block.push(line);
+      continue;
+    }
+    flush();
+    out.push(line);
+  }
+  flush();
+  return out.join('\n');
 }
 
 export function headingIds(body) {
@@ -182,27 +220,16 @@ export function convertPage(relPath, text, ctx) {
   };
 
   let previousLevel = 1;
-  const out = [];
   for (const [line, fenced] of scan(rest)) {
-    if (fenced) {
-      out.push(line);
-      continue;
+    const heading = fenced ? null : HEADING.exec(line);
+    if (!heading) continue;
+    const level = heading[1].length;
+    if (level > previousLevel + 1) {
+      fail(`heading level jumps from ${previousLevel} to ${level}: ${heading[2]}`);
     }
-    const heading = HEADING.exec(line);
-    if (heading) {
-      const level = heading[1].length;
-      if (level > previousLevel + 1) {
-        fail(`heading level jumps from ${previousLevel} to ${level}: ${heading[2]}`);
-      }
-      previousLevel = level;
-    }
-    out.push(
-      line
-        .split('`')
-        .map((part, index) => (index % 2 === 0 ? part.replace(LINK, rewrite) : part))
-        .join('`'),
-    );
+    previousLevel = level;
   }
+  const content = rewriteLinks(rest, rewrite);
 
   // An optional entry of site/seo.mjs replaces the title and the description.
   // The H1 text then stays as the sidebar label.
@@ -225,7 +252,7 @@ export function convertPage(relPath, text, ctx) {
     '---',
     '',
   ].join('\n');
-  return { slug, title: pageTitle, description: pageDescription, content: front + out.join('\n'), errors };
+  return { slug, title: pageTitle, description: pageDescription, content: front + content, errors };
 }
 
 function walk(dir, base = dir) {
@@ -308,27 +335,10 @@ function absoluteTarget(sourceRel, target, ctx) {
 // Rewrite inline links outside code spans and fences. The raw sources use
 // relative paths, which do not resolve in a single concatenated file.
 function absoluteLinks(text, sourceRel, ctx) {
-  const out = [];
-  for (const [line, fenced] of scan(text)) {
-    if (fenced) {
-      out.push(line);
-      continue;
-    }
-    out.push(
-      line
-        .split('`')
-        .map((part, index) =>
-          index % 2 === 0
-            ? part.replace(LINK, (match, bang, label, target, title) => {
-                const absolute = absoluteTarget(sourceRel, target, ctx);
-                return absolute === target ? match : `${bang}[${label}](${absolute}${title})`;
-              })
-            : part,
-        )
-        .join('`'),
-    );
-  }
-  return out.join('\n');
+  return rewriteLinks(text, (match, bang, label, target, title) => {
+    const absolute = absoluteTarget(sourceRel, target, ctx);
+    return absolute === target ? match : `${bang}[${label}](${absolute}${title})`;
+  });
 }
 
 // Concatenate the key sources into one plain markdown file for assistants that
@@ -343,7 +353,7 @@ function llmsFullText(entries, ctx) {
     `Source: ${REPO}`,
     `Releases: ${REPO}/releases/latest`,
     '',
-    'This file concatenates the README, the quickstarts, the permission reference, the security model, and the tool inventory. The build generates it from the repository sources. Do not edit it.',
+    'This file concatenates the README, the quickstart, the installation, client, configuration, and tool pages, and the security policy. The build generates it from the repository sources. Do not edit it.',
     '',
   ];
   for (const [rel, text] of entries) {
@@ -351,25 +361,6 @@ function llmsFullText(entries, ctx) {
   }
   return out.join('\n');
 }
-
-// The pages that a machine reader needs to install, configure, and inspect the
-// server. Order follows the reader path. A missing page is skipped here; the
-// sidebar and link checks already reject a missing docs page.
-function llmsFullSources(repoRoot, files) {
-  const paths = [
-    'README.md',
-    'docs/quickstart.md',
-    ...files.filter((file) => file.startsWith('quickstart/') && file.endsWith('.md')).sort(),
-    'docs/agent-hosts.md',
-    'docs/security.md',
-    'docs/architecture.md',
-  ].map((rel) => (rel.startsWith('docs/') || rel === 'README.md' ? rel : `docs/${rel}`));
-  return paths
-    .filter((rel, index) => paths.indexOf(rel) === index)
-    .filter((rel) => existsSync(path.join(repoRoot, rel)))
-    .map((rel) => [rel, readFileSync(path.join(repoRoot, rel), 'utf8')]);
-}
-
 
 export function runSync({ repoRoot, sidebar, seo = {} }) {
   const docsDir = path.join(repoRoot, 'docs');
@@ -413,6 +404,9 @@ export function runSync({ repoRoot, sidebar, seo = {} }) {
   for (const slug of uncoveredSlugs(pages.map((page) => page.slug), sidebar)) {
     errors.push(`docs/${slug}.md is not in the sidebar (site/nav.mjs)`);
   }
+  for (const rel of LLMS_FULL_SOURCES) {
+    if (!ctx.repoExists(rel)) errors.push(`llms-full.txt names a missing file: ${rel}`);
+  }
   if (errors.length) throw new SyncError(errors);
 
   // Remove old generated pages. Keep the hand-written site pages.
@@ -436,7 +430,10 @@ export function runSync({ repoRoot, sidebar, seo = {} }) {
 
   mkdirSync(publicDir, { recursive: true });
   writeFileSync(path.join(publicDir, 'llms.txt'), llmsText(sidebar, pages));
-  const llmsFull = llmsFullText(llmsFullSources(repoRoot, files), ctx);
+  const llmsFull = llmsFullText(
+    LLMS_FULL_SOURCES.map((rel) => [rel, readFileSync(path.join(repoRoot, rel), 'utf8')]),
+    ctx,
+  );
   if (!/^[\x09\x0a\x20-\x7e]*$/.test(llmsFull)) {
     throw new SyncError(['llms-full.txt contains a character outside printable ASCII']);
   }

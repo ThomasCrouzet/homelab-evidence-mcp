@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -9,6 +9,7 @@ import {
   firstParagraph,
   githubSlug,
   headingIds,
+  LLMS_FULL_SOURCES,
   runSync,
   SyncError,
 } from './sync-docs-lib.mjs';
@@ -80,6 +81,15 @@ test('convertPage resolves links from a nested page', () => {
   assert.ok(page.content.includes('[a](/homelab-evidence-mcp/a/#intro)'));
 });
 
+test('convertPage rewrites and checks a link that wraps over two lines', () => {
+  const page = convertPage('sub/c.md', '# C\n\nSee [the first\npage](../a.md#intro) and [`b`](../b.md).\n', context());
+  assert.deepEqual(page.errors, []);
+  assert.ok(page.content.includes('[the first\npage](/homelab-evidence-mcp/a/#intro)'));
+  assert.ok(page.content.includes('[`b`](/homelab-evidence-mcp/b/)'));
+  const bad = convertPage('a.md', '# T\n\nSee [a missing\npage](missing.md).\n', context());
+  assert.ok(bad.errors.some((e) => e.includes('missing.md')));
+});
+
 test('convertPage sends links outside docs to GitHub', () => {
   const src = '# T\n\n[readme](../README.md#quick-start) and [src](../cmd/main.go) and [dir](../examples).\n';
   const page = convertPage('a.md', src, context());
@@ -126,7 +136,10 @@ function fixtureRepo() {
   const root = mkdtempSync(path.join(tmpdir(), 'sync-docs-'));
   mkdirSync(path.join(root, 'docs', 'diagrams'), { recursive: true });
   mkdirSync(path.join(root, 'docs', 'decisions'), { recursive: true });
-  writeFileSync(path.join(root, 'README.md'), '# R\n\nOverview with [one](docs/one.md).\n');
+  writeFileSync(path.join(root, 'README.md'), '# R\n\nOverview with [page\none](docs/one.md).\n');
+  for (const rel of LLMS_FULL_SOURCES.filter((name) => name !== 'README.md')) {
+    writeFileSync(path.join(root, rel), `# ${path.basename(rel, '.md')}\n\nText.\n`);
+  }
   writeFileSync(path.join(root, 'docs', 'one.md'), '# One\n\nFirst page. See [two](decisions/0001-x.md) and [r](../README.md).\n');
   writeFileSync(path.join(root, 'docs', 'decisions', '0001-x.md'), '# 0001 X\n\nDecision text.\n');
   writeFileSync(path.join(root, 'docs', 'diagrams', 'x.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
@@ -137,7 +150,7 @@ function fixtureRepo() {
 }
 
 const nav = [
-  { label: 'Main', items: [{ slug: 'one' }] },
+  { label: 'Main', items: ['one', 'quickstart', 'install', 'mcp-hosts', 'configuration', 'tools'].map((slug) => ({ slug })) },
   { label: 'D', items: [{ label: 'Decisions', autogenerate: { directory: 'decisions' } }] },
 ];
 
@@ -145,7 +158,7 @@ test('runSync writes pages, assets, and llms.txt and keeps the landing page', ()
   const root = fixtureRepo();
   const result = runSync({ repoRoot: root, sidebar: nav });
   const out = path.join(root, 'site', 'src', 'content', 'docs');
-  assert.deepEqual(result.slugs.sort(), ['decisions/0001-x', 'one']);
+  assert.ok(result.slugs.includes('decisions/0001-x') && result.slugs.includes('one'));
   assert.ok(existsSync(path.join(out, 'one.md')));
   assert.ok(existsSync(path.join(out, 'decisions', '0001-x.md')));
   assert.ok(existsSync(path.join(out, 'index.mdx')));
@@ -158,9 +171,15 @@ test('runSync writes pages, assets, and llms.txt and keeps the landing page', ()
   const llmsFull = readFileSync(path.join(root, 'site', 'public', 'llms-full.txt'), 'utf8');
   assert.match(llmsFull, /^# homelab-evidence-mcp full documentation\n\n> /);
   assert.ok(llmsFull.includes('# R'));
-  assert.ok(llmsFull.includes('[one](https://thomascrouzet.github.io/homelab-evidence-mcp/one/)'));
+  assert.ok(llmsFull.includes('[page\none](https://thomascrouzet.github.io/homelab-evidence-mcp/one/)'));
   assert.ok(llmsFull.includes('\n---\n'));
   assert.ok(!/[^\x09\x0a\x20-\x7e]/.test(llmsFull));
+});
+
+test('runSync fails when a source of llms-full.txt is missing', () => {
+  const root = fixtureRepo();
+  rmSync(path.join(root, 'SECURITY.md'));
+  assert.throws(() => runSync({ repoRoot: root, sidebar: nav }), /llms-full.txt names a missing file: SECURITY.md/);
 });
 
 test('runSync fails on a broken link and on an uncovered page', () => {
