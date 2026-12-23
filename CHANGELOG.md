@@ -166,6 +166,16 @@ This file records project changes. Its format uses
 
 ### Fixed
 
+- Keep a failure when a limit cuts `service_status` or `failed_crons`. The item
+  limit and the byte budget kept the newest items, so a response could omit the
+  only failed check and keep healthy checks. The worst severity now goes first,
+  then the newest item.
+- Read the history of a failed Healthchecks check before the history of a healthy
+  one when a binding selects more checks than the history limit.
+- Report `request_budget_exceeded`, not `upstream_error`, when the request limit
+  refuses each Healthchecks history request.
+- Count the lines that `search_logs` gives, not the lines before the byte budget,
+  in `source.item_count`.
 - Keep one order for concurrent snapshot items. Snapshot reads less than one
   second apart sort by source and service, so two runs give the same order.
   `order_confidence` does not change.
