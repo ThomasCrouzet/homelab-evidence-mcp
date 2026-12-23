@@ -5,7 +5,7 @@ commits.
 
 Project version: 0.4.0
 
-Latest release: v0.3.0
+Latest release: v0.4.0
 
 The project version comes from `internal/version/version.txt`. The latest
 release is the release that [platform validation](platforms.md) describes. A test
@@ -13,7 +13,7 @@ in `internal/docscheck` fails when these values disagree.
 
 ## Latest public release
 
-The latest public release is `v0.3.0`, published 2026-11-30. This release is
+The latest public release is `v0.4.0`, published 2026-12-23. This release is
 mutable and its assets have build-provenance attestations.
 
 The earlier `v0.2.0` tag has no GitHub release. Its release gate stopped on a
@@ -23,7 +23,7 @@ publishes the same feature set.
 Use the release when you need a tagged, published version:
 
 ```bash
-go install github.com/ThomasCrouzet/homelab-evidence-mcp/cmd/homelab-evidence-mcp@v0.3.0
+go install github.com/ThomasCrouzet/homelab-evidence-mcp/cmd/homelab-evidence-mcp@v0.4.0
 ```
 
 `@latest` resolves to the newest published module tag. It does not install the
@@ -48,21 +48,28 @@ checksums or provenance attestations.
 
 ## Feature availability
 
-| Capability | v0.1.3 | v0.3.0 |
-| --- | --- | --- |
-| Seven MCP tools over stdio | Yes | Yes |
-| Apple-signed and notarized macOS binaries | No | Yes |
-| `--doctor` and `--doctor --json` | No | Yes |
-| Typed output schemas | No | Yes |
-| Compact `incident_context` | No | Yes |
-| Healthchecks `history_mode: transitions` | No | Yes |
-| Source coverage and omission fields | Partial | Yes |
-| Evidence cache byte budget | No | Yes |
-| Docker `api_version` | No | Yes |
-| Healthchecks `status_filter` distinction | No | Yes |
-| Explicit Beszel metric units and pagination coverage | No | Yes |
-| Upstream cache-directive handling | No | Yes |
-| Fuzz targets, benchmarks, and opt-in live lane | No | Yes |
+| Capability | v0.1.3 | v0.3.0 | v0.4.0 |
+| --- | --- | --- | --- |
+| Seven MCP tools over stdio | Yes | Yes | Yes |
+| Apple-signed and notarized macOS binaries | No | Yes | Yes |
+| `--doctor` and `--doctor --json` | No | Yes | Yes |
+| Typed output schemas | No | Yes | Yes |
+| Compact `incident_context` | No | Yes | Yes |
+| Healthchecks `history_mode: transitions` | No | Yes | Yes |
+| Source coverage and omission fields | Partial | Yes | Yes |
+| Evidence cache byte budget | No | Yes | Yes |
+| Docker `api_version` | No | Yes | Yes |
+| Healthchecks `status_filter` distinction | No | Yes | Yes |
+| Explicit Beszel metric units and pagination coverage | No | Yes | Yes |
+| Upstream cache-directive handling | No | Yes | Yes |
+| Fuzz targets, benchmarks, and opt-in live lane | No | Yes | Yes |
+| Sixteen more read-only source kinds | No | No | Yes |
+| Host and dependency-group scopes | No | No | Yes |
+| `--init` and `--list-templates` | No | No | Yes |
+| `--redact-test` | No | No | Yes |
+| `auth` block for each source | No | No | Yes |
+| Request limits and optional retries for each source | No | No | Yes |
+| Timestamp quality and order confidence | No | No | Yes |
 
 Check the installed binary instead of assuming:
 
