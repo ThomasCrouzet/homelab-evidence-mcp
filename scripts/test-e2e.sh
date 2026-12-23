@@ -2,6 +2,80 @@
 
 set -euo pipefail
 
+# analyze_log gives the started TestStdio tests, their skips, and the skips
+# that the script expects. A go test run exits 0 when no test matches, so the
+# gate reads the log and not only the exit code.
+analyze_log() {
+  local log=$1
+  local started skips expected
+  started=$(grep -cE '^=== RUN   TestStdio' "$log" || true)
+  skips=$(grep -cE '^[[:space:]]*--- SKIP: TestStdio' "$log" || true)
+  expected=$(grep -cE '^[[:space:]]+[^[:space:]]+_test\.go:[0-9]+: (ulimit is not available|captured )' "$log" || true)
+  printf '%s %s %s\n' "$started" "$skips" "$expected"
+}
+
+# log_flags gives no_tests and unexpected_skip for one go test log. The only
+# expected skips are the platform guard for ulimit and the golden capture mode.
+log_flags() {
+  local log=$1
+  local started skips expected no_tests=false unexpected_skip=false
+  read -r started skips expected <<<"$(analyze_log "$log")"
+  if [ "$started" -eq 0 ]; then
+    no_tests=true
+  fi
+  if [ "$skips" -ne "$expected" ]; then
+    unexpected_skip=true
+  fi
+  printf '%s %s\n' "$no_tests" "$unexpected_skip"
+}
+
+self_test() {
+  local dir failures=0 case_log flags
+  dir=$(mktemp -d)
+  self_test_log() {
+    printf '%s\n' "$2" > "$dir/$1.log"
+  }
+  check_log() {
+    local name=$1 want=$2
+    flags=$(log_flags "$dir/$name.log")
+    if [ "$flags" != "$want" ]; then
+      printf 'self-test: %s gave "%s", want "%s"\n' "$name" "$flags" "$want" >&2
+      failures=$((failures + 1))
+    fi
+  }
+  self_test_log empty 'ok  	example/pkg	0.001s [no tests to run]'
+  check_log empty 'true false'
+  self_test_log passed '=== RUN   TestStdioOne
+--- PASS: TestStdioOne (0.01s)'
+  check_log passed 'false false'
+  self_test_log ulimit '=== RUN   TestStdioInitWriteFailure
+    init_stdio_e2e_test.go:363: ulimit is not available
+--- SKIP: TestStdioInitWriteFailure (0.00s)'
+  check_log ulimit 'false false'
+  self_test_log capture '=== RUN   TestStdioIncidentServiceScopeCompatibility
+    scope_stdio_test.go:924: captured testdata/incident_service_base.json from the executable
+--- SKIP: TestStdioIncidentServiceScopeCompatibility (0.04s)'
+  check_log capture 'false false'
+  self_test_log unexpected '=== RUN   TestStdioProxyExamples
+    proxyallowlist_test.go:759: the caddy binary is absent
+--- SKIP: TestStdioProxyExamples (0.00s)'
+  check_log unexpected 'false true'
+  self_test_log silent '=== RUN   TestStdioQuiet
+--- SKIP: TestStdioQuiet (0.00s)'
+  check_log silent 'false true'
+  if [ "$failures" -ne 0 ]; then
+    rm -rf "$dir"
+    return 1
+  fi
+  rm -rf "$dir"
+  printf 'e2e log self-test ok\n'
+}
+
+if [ "${1:-}" = "--self-test" ]; then
+  self_test
+  exit $?
+fi
+
 repo_root=$(git rev-parse --show-toplevel)
 repo_root=$(cd "$repo_root" && pwd -P)
 artifact_dir=${HEM_E2E_ARTIFACT_DIR:-${TMPDIR:-/tmp}/homelab-evidence-mcp-e2e}
@@ -67,6 +141,11 @@ if [ -n "${HEM_E2E_BINARY:-}" ]; then
   export HEM_E2E_BINARY=$binary
   binary_sha256=$(sha256_file "$binary")
   binary_version=$("$binary" --version)
+  source_version=$(tr -d '[:space:]' < internal/version/version.txt)
+  if [ "$binary_version" != "$source_version" ]; then
+    printf 'HEM_E2E_BINARY reports version %s, version.txt holds %s\n' "$binary_version" "$source_version" >&2
+    exit 2
+  fi
   command_text="HEM_E2E_BINARY=$binary GOMAXPROCS=2 GOFLAGS=-p=1 go test -race ./internal/mcpserver -run ^TestStdio -count=1 -v"
 else
   # Build one time. Without this binary, each test links its own copy.
@@ -93,15 +172,29 @@ test_status=${pipeline_status[0]}
 tee_status=${pipeline_status[1]}
 set -e
 
-if [ "$test_status" -eq 0 ] && [ "$tee_status" -eq 0 ]; then
+read -r tests_started skipped_tests expected_skips <<<"$(analyze_log "$log_file")"
+no_tests=false
+unexpected_skip=false
+if [ "$tests_started" -eq 0 ]; then
+  no_tests=true
+fi
+if [ "$skipped_tests" -ne "$expected_skips" ]; then
+  unexpected_skip=true
+fi
+
+if [ "$test_status" -eq 0 ] && [ "$tee_status" -eq 0 ] &&
+  [ "$no_tests" = false ] && [ "$unexpected_skip" = false ]; then
   result=pass
   result_status=0
 else
   result=fail
   if [ "$test_status" -ne 0 ]; then
     result_status=$test_status
-  else
+  elif [ "$tee_status" -ne 0 ]; then
     result_status=$tee_status
+  else
+    # A green go test run that proves nothing is a gate failure.
+    result_status=2
   fi
 fi
 
@@ -117,6 +210,11 @@ fi
   printf 'binary_sha256: %s\n' "$binary_sha256"
   printf 'binary_version: %s\n' "$binary_version"
   printf 'fixtures: internal/mcpserver/*stdio*_test.go; local httptest HTTP services\n'
+  printf 'tests_started: %s\n' "$tests_started"
+  printf 'skipped_tests: %s\n' "$skipped_tests"
+  printf 'expected_skips: %s\n' "$expected_skips"
+  printf 'no_tests: %s\n' "$no_tests"
+  printf 'unexpected_skip: %s\n' "$unexpected_skip"
   printf 'result: %s\n' "$result"
   printf 'test_exit_code: %s\n' "$test_status"
   printf 'tee_exit_code: %s\n' "$tee_status"
