@@ -987,3 +987,33 @@ services: []
 		t.Fatal("token_header override was accepted")
 	}
 }
+
+// TestResolveToken_RejectsControlCharacter detects a legacy token that can
+// never go into a request header. The error must not repeat the value.
+func TestResolveToken_RejectsControlCharacter(t *testing.T) {
+	value := "abc" + "\n" + "defghijk"
+	t.Setenv("HC_TEST_TOKEN", value)
+	_, err := ResolveToken(Source{TokenEnv: "HC_TEST_TOKEN"})
+	if err == nil || !strings.Contains(err.Error(), "control characters") {
+		t.Fatalf("env token with a newline: %v", err)
+	}
+	if strings.Contains(err.Error(), "defghijk") {
+		t.Fatalf("the error repeats the value: %v", err)
+	}
+	p := filepath.Join(t.TempDir(), "tok")
+	if err := os.WriteFile(p, []byte(value+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = ResolveToken(Source{TokenFile: p})
+	if err == nil || !strings.Contains(err.Error(), "control characters") {
+		t.Fatalf("file token with a newline: %v", err)
+	}
+	if strings.Contains(err.Error(), "defghijk") {
+		t.Fatalf("the error repeats the value: %v", err)
+	}
+	// A short token keeps working. Existing configurations stay valid.
+	t.Setenv("HC_TEST_TOKEN", "abc")
+	if tok, err := ResolveToken(Source{TokenEnv: "HC_TEST_TOKEN"}); err != nil || tok != "abc" {
+		t.Fatalf("short token: %q %v", tok, err)
+	}
+}

@@ -1235,6 +1235,9 @@ func ResolveToken(src Source) (string, error) {
 		if isTemplatePlaceholder(v) {
 			return "", fmt.Errorf("token_env: value is a template placeholder")
 		}
+		if err := checkLegacyToken(v, "token_env"); err != nil {
+			return "", err
+		}
 		return v, nil
 	}
 	if src.TokenFile != "" {
@@ -1245,9 +1248,21 @@ func ResolveToken(src Source) (string, error) {
 		if isTemplatePlaceholder(v) {
 			return "", fmt.Errorf("token_file: value is a template placeholder")
 		}
+		if err := checkLegacyToken(v, "token_file"); err != nil {
+			return "", err
+		}
 		return v, nil
 	}
 	return "", nil
+}
+
+// checkLegacyToken refuses a legacy token that cannot go into a request
+// header. The message does not repeat the value.
+func checkLegacyToken(value, field string) error {
+	if hasControl(value) {
+		return fmt.Errorf("%s: value must not contain control characters", field)
+	}
+	return nil
 }
 
 // AuthHeaders makes static headers and optional authentication.
