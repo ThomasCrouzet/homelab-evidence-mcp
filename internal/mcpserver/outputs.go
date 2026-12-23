@@ -183,6 +183,21 @@ func mustOutputSchema[T any]() *jsonschema.Schema {
 	return schema
 }
 
+// reasonCodes lists every reason that an outcome of a successful response can
+// report. The enum and the reason codes in the adapters stay in step through
+// the reason code test.
+var reasonCodes = []string{
+	"empty_result", "no_binding", "unmatched_binding", "unsupported_history",
+	"partial_invalid_records", "truncated", "timeout", "canceled",
+	"upstream_error", "authentication_failed", "not_queried_by_tool",
+	"unknown_history_coverage", "partial_fetch", "missing_identity",
+	"omitted_checks", "ambiguous_binding", "outside_registry_scope",
+	"retention_limited", "status_filter_no_match", "identity_unverified",
+	"request_budget_exceeded", "source_concurrency_limited", "retry_exhausted",
+	"no_bound_sources", "mixed_page_age", "pagination_overlap",
+	"pagination_unverified", "invalid_binding", "invalid_window",
+}
+
 // applyStatusEnum marks the source outcome status as a closed vocabulary.
 func applyStatusEnum(schema *jsonschema.Schema) {
 	if schema == nil {
@@ -193,16 +208,7 @@ func applyStatusEnum(schema *jsonschema.Schema) {
 		case "status":
 			property.Enum = stringEnum("ok", "error", "skipped", "timeout", "absent", "canceled")
 		case "reason":
-			property.Enum = stringEnum("", "empty_result", "no_binding", "unmatched_binding",
-				"unsupported_history", "partial_invalid_records", "truncated",
-				"timeout", "canceled", "upstream_error", "authentication_failed",
-				"not_queried_by_tool", "unknown_history_coverage", "partial_fetch",
-				"missing_identity", "omitted_checks", "ambiguous_binding",
-				"outside_registry_scope", "retention_limited",
-				"status_filter_no_match", "identity_unverified", "request_budget_exceeded",
-				"source_concurrency_limited", "retry_exhausted",
-				"no_bound_sources", "mixed_page_age", "pagination_overlap",
-				"pagination_unverified")
+			property.Enum = stringEnum(append([]string{""}, reasonCodes...)...)
 		case "cache_state":
 			property.Enum = stringEnum("", "hit", "miss", "mixed", "coalesced", "disabled")
 		}
