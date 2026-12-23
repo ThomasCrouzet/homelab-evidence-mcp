@@ -775,3 +775,39 @@ func TestReadsKeepTheSharedSnapshotOrder(t *testing.T) {
 		t.Fatalf("first snapshot check=%q, want bravo", first)
 	}
 }
+
+// A refusal by the request budget must reach the caller with its reason. The
+// caller maps this error to request_budget_exceeded.
+func TestTransitions_BudgetRefusalKeepsItsReason(t *testing.T) {
+	cli := transitionsClient(t, []map[string]any{{
+		"name": "backup", "slug": "backup", "status": "up",
+		"unique_key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	}}, func(string) (int, string) { return http.StatusOK, `{"flips":[]}` })
+	if err := cli.HTTP.SetSourceLimits(cli.DestName, httpx.SourceLimits{MaxRequestsPerMinute: 1}); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 7, 25, 9, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 7, 25, 11, 0, 0, 0, time.UTC)
+	result, err := cli.Transitions(context.Background(), "svc", Filter{Name: "backup"}, start, end)
+	if !errors.Is(err, httpx.ErrRateLimitExceeded) {
+		t.Fatalf("err=%v, want ErrRateLimitExceeded; result=%+v", err, result)
+	}
+	if result.Budget != 1 || result.Requests != 1 || len(result.Items) != 0 {
+		t.Fatalf("result=%+v", result)
+	}
+}
+
+// A history read that every check refuses with 401 must keep the
+// authentication reason.
+func TestTransitions_AllUnauthorizedKeepsItsReason(t *testing.T) {
+	cli := transitionsClient(t, []map[string]any{{
+		"name": "backup", "slug": "backup", "status": "up",
+		"unique_key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	}}, func(string) (int, string) { return http.StatusUnauthorized, `{}` })
+	start := time.Date(2026, 7, 25, 9, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 7, 25, 11, 0, 0, 0, time.UTC)
+	_, err := cli.Transitions(context.Background(), "svc", Filter{Name: "backup"}, start, end)
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "authentication") {
+		t.Fatalf("err=%v, want an authentication reason", err)
+	}
+}

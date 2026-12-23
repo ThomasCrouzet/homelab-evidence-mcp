@@ -475,6 +475,11 @@ func (c *Client) TransitionsFrom(ctx context.Context, snapshot Snapshot, service
 		if result.Unauthorized > 0 {
 			return result, fmt.Errorf("healthchecks authentication failed")
 		}
+		// A refusal by the request budget is a local limit, not an upstream
+		// fault. Keep the reason so the caller can report the budget.
+		if result.Budget > 0 {
+			return result, fmt.Errorf("healthchecks history requests refused by the request budget: %w", httpx.ErrRateLimitExceeded)
+		}
 		if result.Exhausted > 0 {
 			return result, fmt.Errorf("healthchecks history requests failed: %w", httpx.ErrRetryPolicyExhausted)
 		}
