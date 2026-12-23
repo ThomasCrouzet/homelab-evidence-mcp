@@ -464,6 +464,32 @@ func TestMuteTimeIntervalIsNotASilence(t *testing.T) {
 	}
 }
 
+// TestUnknownStatesAreStated covers the default branch of the state maps. A
+// value outside the documented set must read unknown and must not look
+// healthy.
+func TestUnknownStatesAreStated(t *testing.T) {
+	alerts := `[{"labels":{"alertname":"Future"},"startsAt":"2026-12-22T09:00:00Z","fingerprint":"ff","status":{"state":"mystery"}}]`
+	silences := `[{"id":"99999999-9999-4999-8999-999999999999","startsAt":"2026-12-22T07:00:00Z",` +
+		`"endsAt":"2026-12-22T14:00:00Z","status":{"state":"mystery"},` +
+		`"matchers":[{"name":"alertname","value":"Future","isRegex":false,"isEqual":true}]}]`
+	cli := setup(t, routes(statusBody, alerts, silences))
+	res, err := cli.Snapshot(context.Background(), "svc", Filters{}, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 2 {
+		t.Fatalf("items = %d, want the alert and the silence", len(res.Items))
+	}
+	for _, item := range res.Items {
+		if item.Attributes["state"] != "unknown" {
+			t.Fatalf("state = %v, want unknown", item.Attributes["state"])
+		}
+		if item.Severity != evidence.SeverityUnknown {
+			t.Fatalf("severity = %s, want unknown", item.Severity)
+		}
+	}
+}
+
 // TestStatusNeedsAClusterState detects a JSON body of another service that
 // passes the API v2 check. An empty alert list would then look healthy.
 func TestStatusNeedsAClusterState(t *testing.T) {

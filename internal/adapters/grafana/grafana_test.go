@@ -147,8 +147,8 @@ func TestWindowQueriesScopeAndBuildsEvent(t *testing.T) {
 	if item.Order != 0 {
 		t.Fatalf("order %d", item.Order)
 	}
-	if !strings.Contains(item.Summary, "history") && strings.Contains(item.Summary, "current state") {
-		t.Fatalf("summary %q", item.Summary)
+	if strings.Contains(item.Summary, "history") || strings.Contains(item.Summary, "current state") {
+		t.Fatalf("summary %q of a plain annotation claims alert state history", item.Summary)
 	}
 }
 

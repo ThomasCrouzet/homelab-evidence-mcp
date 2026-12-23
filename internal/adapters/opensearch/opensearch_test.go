@@ -645,6 +645,20 @@ func TestSearchSeverityFieldNeedsTheAllowlist(t *testing.T) {
 	}
 }
 
+// TestSearchUnknownTotalRelationIsAnError covers the default branch of the
+// total relation switch. A relation outside eq and gte must not look complete.
+func TestSearchUnknownTotalRelationIsAnError(t *testing.T) {
+	end := time.Date(2026, 12, 21, 11, 0, 0, 0, time.UTC)
+	body := `{"timed_out":false,"_shards":{"total":1,"successful":1,"skipped":0,"failed":0},` +
+		`"hits":{"total":{"value":1,"relation":"all"},"hits":[]}}`
+	server := &testServer{bodies: map[string]string{"/app-logs/_search": body}}
+	binding := Binding{Indices: []string{"app-logs"}, Query: "a", TimeField: "t", MessageField: "m", Fields: []string{"t", "m"}}
+	_, err := newTestClient(t, server).Window(context.Background(), Options{Binding: binding, Start: end.Add(-time.Hour), End: end})
+	if err == nil || !strings.Contains(err.Error(), "total relation") {
+		t.Fatalf("err %v, want an unknown total relation error", err)
+	}
+}
+
 // TestSearchMessageFieldIsNotASeverityField detects a severity read of the
 // message field when the binding names it as the severity field. The message
 // stays the log line, even when it looks like a level name.
