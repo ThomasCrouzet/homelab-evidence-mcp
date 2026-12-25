@@ -112,4 +112,9 @@ export const seo = {
     description:
       'Read the monitor heartbeats of one public Uptime Kuma status page.',
   },
+  'why-did-my-service-go-down': {
+    title: 'Why did my self-hosted service go down?',
+    description:
+      'Find why a Docker or systemd service went down: exit codes, logs, memory kills, full disks, and a timeline of facts.',
+  },
 };

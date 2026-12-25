@@ -25,6 +25,7 @@ export const sidebar = [
     items: [
       { slug: 'tools' },
       { slug: 'playbook' },
+      { slug: 'why-did-my-service-go-down' },
       { slug: 'incident-context' },
       { slug: 'evidence-model' },
       { slug: 'tool-output-schemas' },
