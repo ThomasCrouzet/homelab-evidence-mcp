@@ -82,6 +82,18 @@ artifact_dir=${HEM_E2E_ARTIFACT_DIR:-${TMPDIR:-/tmp}/homelab-evidence-mcp-e2e}
 mkdir -p "$artifact_dir"
 artifact_dir=$(cd "$artifact_dir" && pwd -P)
 
+build_dir=""
+test_build_dir=""
+cleanup() {
+  if [ -n "$build_dir" ]; then
+    rm -rf "$build_dir"
+  fi
+  if [ -n "$test_build_dir" ]; then
+    rm -rf "$test_build_dir"
+  fi
+}
+trap cleanup EXIT
+
 case "$artifact_dir" in
   "$repo_root"|"$repo_root"/*)
     printf 'HEM_E2E_ARTIFACT_DIR must be outside the repository.\n' >&2
@@ -146,11 +158,10 @@ if [ -n "${HEM_E2E_BINARY:-}" ]; then
     printf 'HEM_E2E_BINARY reports version %s, version.txt holds %s\n' "$binary_version" "$source_version" >&2
     exit 2
   fi
-  command_text="HEM_E2E_BINARY=$binary GOMAXPROCS=2 GOFLAGS=-p=1 go test -race ./internal/mcpserver -run ^TestStdio -count=1 -v"
+  command_text="HEM_E2E_BINARY=$binary GOMAXPROCS=2 go test -race ./internal/mcpserver -run ^TestStdio over 3 processes"
 else
   # Build one time. Without this binary, each test links its own copy.
   build_dir=$(mktemp -d)
-  trap 'rm -rf "$build_dir"' EXIT
   HEM_E2E_BINARY="$build_dir/homelab-evidence-mcp"
   if [ "$(go env GOOS)" = windows ]; then
     HEM_E2E_BINARY="$HEM_E2E_BINARY.exe"
@@ -160,40 +171,106 @@ else
   binary=built-from-source-with-race
   binary_sha256=$(sha256_file "$HEM_E2E_BINARY")
   binary_version=source-default-version
-  command_text="GOMAXPROCS=2 GOFLAGS=-p=1 go test -race ./internal/mcpserver -run ^TestStdio -count=1 -v"
+  command_text="GOMAXPROCS=2 go test -race ./internal/mcpserver -run ^TestStdio over 3 processes"
 fi
 
+# Compile the test binary once, list the stdio tests, and run them in 3
+# processes. Separate processes keep the package-global state isolated.
+test_build_dir=$(mktemp -d)
+test_binary="$test_build_dir/mcpserver.test"
+GOMAXPROCS=2 GOFLAGS=-p=1 go test -race -c -o "$test_binary" ./internal/mcpserver
+
+mapfile -t listed_tests < <(
+  cd "$repo_root/internal/mcpserver"
+  "$test_binary" -test.list '^TestStdio' | grep '^TestStdio' | LC_ALL=C sort
+)
+tests_listed=${#listed_tests[@]}
+groups=3
+if [ "$tests_listed" -lt "$groups" ]; then
+  groups=$tests_listed
+fi
+
+group_pattern=()
+group_logs=()
+for ((g = 0; g < groups; g++)); do
+  group_pattern+=("")
+  group_logs+=("$log_file.part-$((g + 1))")
+done
+for ((i = 0; i < tests_listed; i++)); do
+  g=$((i % groups))
+  if [ -z "${group_pattern[$g]}" ]; then
+    group_pattern[$g]=${listed_tests[$i]}
+  else
+    group_pattern[$g]="${group_pattern[$g]}|${listed_tests[$i]}"
+  fi
+done
+
 set +e
-GOMAXPROCS=2 GOFLAGS=-p=1 \
-  go test -race ./internal/mcpserver -run '^TestStdio' -count=1 -v 2>&1 |
-  tee "$log_file"
-pipeline_status=("${PIPESTATUS[@]}")
-test_status=${pipeline_status[0]}
-tee_status=${pipeline_status[1]}
+pids=()
+group_statuses=()
+for ((g = 0; g < groups; g++)); do
+  (cd "$repo_root/internal/mcpserver" &&
+    GOMAXPROCS=2 "$test_binary" -test.timeout=10m -test.count=1 -test.v \
+      -test.run "^(${group_pattern[$g]})$") >"${group_logs[$g]}" 2>&1 &
+  pids+=($!)
+done
+for pid in "${pids[@]}"; do
+  wait "$pid"
+  group_statuses+=($?)
+done
 set -e
 
+test_status=0
+for status in "${group_statuses[@]}"; do
+  if [ "$test_status" -eq 0 ] && [ "$status" -ne 0 ]; then
+    test_status=$status
+  fi
+done
+
+: >"$log_file"
+for group_log in "${group_logs[@]}"; do
+  if [ -f "$group_log" ]; then
+    cat "$group_log" >>"$log_file"
+  fi
+done
+
 read -r tests_started skipped_tests expected_skips <<<"$(analyze_log "$log_file")"
+mapfile -t started_tests < <(
+  sed -n 's/^=== RUN   \(TestStdio[^/]*\)$/\1/p' "$log_file" | LC_ALL=C sort -u
+)
+tests_started_top_level=${#started_tests[@]}
 no_tests=false
 unexpected_skip=false
+names_mismatch=false
 if [ "$tests_started" -eq 0 ]; then
   no_tests=true
 fi
 if [ "$skipped_tests" -ne "$expected_skips" ]; then
   unexpected_skip=true
 fi
+if [ "$tests_started_top_level" -ne "$tests_listed" ]; then
+  names_mismatch=true
+else
+  for ((i = 0; i < tests_listed; i++)); do
+    if [ "${started_tests[$i]}" != "${listed_tests[$i]}" ]; then
+      names_mismatch=true
+      break
+    fi
+  done
+fi
 
-if [ "$test_status" -eq 0 ] && [ "$tee_status" -eq 0 ] &&
-  [ "$no_tests" = false ] && [ "$unexpected_skip" = false ]; then
+if [ "$test_status" -eq 0 ] &&
+  [ "$no_tests" = false ] && [ "$unexpected_skip" = false ] &&
+  [ "$names_mismatch" = false ]; then
   result=pass
   result_status=0
 else
   result=fail
   if [ "$test_status" -ne 0 ]; then
     result_status=$test_status
-  elif [ "$tee_status" -ne 0 ]; then
-    result_status=$tee_status
   else
-    # A green go test run that proves nothing is a gate failure.
+    # A green run that proves nothing, or runs another set than the list, is
+    # a gate failure.
     result_status=2
   fi
 fi
@@ -210,14 +287,17 @@ fi
   printf 'binary_sha256: %s\n' "$binary_sha256"
   printf 'binary_version: %s\n' "$binary_version"
   printf 'fixtures: internal/mcpserver/*stdio*_test.go; local httptest HTTP services\n'
+  printf 'tests_listed: %s\n' "$tests_listed"
   printf 'tests_started: %s\n' "$tests_started"
+  printf 'tests_started_top_level: %s\n' "$tests_started_top_level"
   printf 'skipped_tests: %s\n' "$skipped_tests"
   printf 'expected_skips: %s\n' "$expected_skips"
   printf 'no_tests: %s\n' "$no_tests"
   printf 'unexpected_skip: %s\n' "$unexpected_skip"
+  printf 'names_mismatch: %s\n' "$names_mismatch"
   printf 'result: %s\n' "$result"
   printf 'test_exit_code: %s\n' "$test_status"
-  printf 'tee_exit_code: %s\n' "$tee_status"
+  printf 'group_exit_codes: %s\n' "${group_statuses[*]}"
   printf 'result_exit_code: %s\n' "$result_status"
   printf 'log: %s\n' "$log_file"
 } > "$metadata_file"
