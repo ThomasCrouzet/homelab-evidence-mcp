@@ -193,6 +193,9 @@ It contains sources `gatus`, `prometheus`, and `alertmanager`, and the service
   receivers, the generator URL, the silence comment, and the creator stay out of
   the evidence. Every windowed read reports `retention_limited`, because the
   API cannot return a resolved alert.
+- **Exporter profiles:** For a ZFS storage or a NUT UPS exporter, see the
+  evidence profiles in [the metrics source page](sources/metrics.md#evidence-profiles).
+  They give starting allowlists for the same fixed `GET /metrics` read.
 
 ### `proxmox`
 

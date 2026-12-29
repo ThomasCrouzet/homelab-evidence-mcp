@@ -8,6 +8,16 @@ This file records project changes. Its format uses
 
 ### Added
 
+- Add a NUT UPS evidence profile for the `metrics` adapter. The profile
+  documents one fixed `GET /metrics` exporter pattern and a starting family
+  and label allowlist for battery, runtime, load, and UPS status samples.
+  Synthetic fixtures cover a normal, a low-battery, an unavailable, and a
+  malformed page. See `docs/sources/metrics.md`.
+- Add a ZFS storage evidence profile for the `metrics` adapter. The profile
+  documents one fixed `GET /metrics` exporter pattern and a starting family
+  and label allowlist for pool health, capacity, scrub state, and vdev error
+  samples. Synthetic fixtures cover a healthy, a degraded, an offline, and a
+  scrubbing pool, and a malformed page. See `docs/sources/metrics.md`.
 - Add three static investigation prompts: `investigate_service`,
   `triage_failed_crons`, and `explain_coverage_gaps`. A client that supports
   prompts can discover them with `prompts/list` and call them with
@@ -64,6 +74,19 @@ This file records project changes. Its format uses
 
 ### Fixed
 
+- Correct the NUT UPS evidence profile. The setup paragraph now names
+  `--nut.vars_enable`, because the default list of nut_exporter v3.3.0 omits
+  `battery.charge.low`, `battery.runtime`, and `battery.runtime.low`, so the
+  default setup never exports three of the six documented families. The page
+  states that a family the exporter does not export stays absent with no
+  warning. Both profile examples now use `http://`, because neither exporter
+  serves TLS by default. The fixtures carry the complete pool and vdev state
+  sets that the ZFS exporter writes, and the input voltage family uses the
+  name `network_ups_tools_input_voltage` that the NUT exporter writes. The
+  profile allowlists move to `internal/adapters/metrics/profiles.go` as the
+  single source of truth. New tests compare the documented allowlists with
+  the profile allowlists, check that each documented family occurs in a
+  fixture, and replay both profiles through the stdio executable.
 - Count a Home Assistant entity in `omitted` when its logbook response is above
   the byte limit. The read was already partial, but the count did not show the
   entity.

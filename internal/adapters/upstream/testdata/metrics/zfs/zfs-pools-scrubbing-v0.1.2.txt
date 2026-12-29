@@ -1,0 +1,39 @@
+# HELP zfs_up Whether ZFS answered the last round of each command in full.
+# TYPE zfs_up gauge
+zfs_up 1
+# HELP zfs_pool_state 1 for the pool health, 0 for each other state.
+# TYPE zfs_pool_state gauge
+zfs_pool_state{pool="tank",state="ONLINE"} 1
+zfs_pool_state{pool="tank",state="DEGRADED"} 0
+zfs_pool_state{pool="tank",state="FAULTED"} 0
+zfs_pool_state{pool="tank",state="OFFLINE"} 0
+zfs_pool_state{pool="tank",state="REMOVED"} 0
+zfs_pool_state{pool="tank",state="UNAVAIL"} 0
+zfs_pool_state{pool="tank",state="SUSPENDED"} 0
+# HELP zfs_pool_scrub_state 1 for the scrub state, 0 for each other state.
+# TYPE zfs_pool_scrub_state gauge
+zfs_pool_scrub_state{pool="tank",state="SCANNING"} 1
+zfs_pool_scrub_state{pool="tank",state="PAUSED"} 0
+zfs_pool_scrub_state{pool="tank",state="FINISHED"} 0
+zfs_pool_scrub_state{pool="tank",state="CANCELED"} 0
+# HELP zfs_pool_scrub_start_timestamp_seconds When the running scrub started.
+# TYPE zfs_pool_scrub_start_timestamp_seconds gauge
+zfs_pool_scrub_start_timestamp_seconds{pool="tank"} 1767225600
+# HELP zfs_pool_scrub_done_ratio How far the running scrub is, from 0 to 1.
+# TYPE zfs_pool_scrub_done_ratio gauge
+zfs_pool_scrub_done_ratio{pool="tank"} 0.42
+# HELP zfs_pool_scrub_to_examine_bytes How much the running scrub has to look through.
+# TYPE zfs_pool_scrub_to_examine_bytes gauge
+zfs_pool_scrub_to_examine_bytes{pool="tank"} 6000000000000
+# HELP zfs_pool_scrub_examined_bytes How much the running scrub has looked through.
+# TYPE zfs_pool_scrub_examined_bytes gauge
+zfs_pool_scrub_examined_bytes{pool="tank"} 2520000000000
+# HELP zfs_pool_scrub_errors Errors the running scrub came across.
+# TYPE zfs_pool_scrub_errors gauge
+zfs_pool_scrub_errors{pool="tank"} 0
+# HELP zfs_pool_scrub_rate_bytes_per_second How fast the running scrub reads. Outside the profile allowlist.
+# TYPE zfs_pool_scrub_rate_bytes_per_second gauge
+zfs_pool_scrub_rate_bytes_per_second{pool="tank"} 157286400
+# HELP zfs_pool_scrub_remaining_seconds How long the running scrub has left. Outside the profile allowlist.
+# TYPE zfs_pool_scrub_remaining_seconds gauge
+zfs_pool_scrub_remaining_seconds{pool="tank"} 22089

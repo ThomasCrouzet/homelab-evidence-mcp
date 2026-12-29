@@ -3,7 +3,9 @@
 These fixtures are test source. They contain synthetic values. No fixture is a
 captured production payload, and no test contacts a live upstream service.
 The review date is 2026-11-05 for Gatus, Docker, Loki, Healthchecks, Beszel, and
-ntfy, and 2026-12-22 for all other adapters.
+ntfy, 2026-12-22 for all other adapters, and 2026-12-29 for the metrics profile
+fixtures. The `# HELP` lines of the metrics profile fixtures are paraphrases of
+the upstream description strings, not byte-for-byte copies.
 
 Verification levels:
 
@@ -79,6 +81,43 @@ Verification levels:
   Level: synthetic-contract. Covers a counter, a gauge, a histogram with three
   buckets and `+Inf`, a summary with two quantiles, build information, and a
   label set. No sample has a timestamp, because a scrape carries no event time.
+- `metrics/zfs/zfs-pools-healthy-v0.1.2.txt`: katbyte/zfs-exporter v0.1.2
+  `GET /metrics` page, as the readings document of that release tag describes
+  it. Level: documented-replay. Covers an online pool, a finished scrub
+  without errors, the capacity readings, and the vdev state. The values are
+  synthetic. The disk identity and build information lines stay outside the
+  profile allowlist.
+- `metrics/zfs/zfs-pools-degraded-v0.1.2.txt`: same exporter and tag. Level:
+  documented-replay. Covers a degraded pool and vdev, checksum errors, and
+  data errors.
+- `metrics/zfs/zfs-pools-offline-v0.1.2.txt`: same exporter and tag. Level:
+  documented-replay. Covers an offline pool with `zfs_up` 0 and no scrub
+  readings, because the pool never scrubbed.
+- `metrics/zfs/zfs-pools-scrubbing-v0.1.2.txt`: same exporter and tag. Level:
+  documented-replay. Covers a running scrub with its progress readings and no
+  end reading.
+- `metrics/zfs/zfs-pools-malformed-v0.1.2.txt`: the page shape of the same
+  exporter. Level: synthetic-contract. Covers four sample lines that break the
+  text format grammar next to three valid lines.
+- `metrics/nut/nut-ups-normal-v3.3.0.txt`: DRuggeri/nut_exporter v3.3.0
+  telemetry page, as the README and the collector source of that release tag
+  describe it. Level: documented-replay. Covers an online, charging UPS with
+  the default status flags and the battery, runtime, and load readings. The
+  values are synthetic. The device information and input voltage lines stay
+  outside the profile allowlist. The page assumes a `--nut.vars_enable` list
+  that names `battery.charge`, `battery.charge.low`, `battery.runtime`,
+  `battery.runtime.low`, `ups.load`, and `ups.status`, because the default
+  list of the exporter omits `battery.charge.low`, `battery.runtime`, and
+  `battery.runtime.low`.
+- `metrics/nut/nut-ups-low-battery-v3.3.0.txt`: same exporter and tag. Level:
+  documented-replay. Covers an on-battery UPS with the low battery flag set.
+- `metrics/nut/nut-ups-unavailable-v3.3.0.txt`: the answer of the same
+  exporter when the NUT server is unreachable. Level: synthetic-contract.
+  The test serves the body with HTTP 500, as the exporter handler answers on
+  a collection failure. The error text is synthetic.
+- `metrics/nut/nut-ups-malformed-v3.3.0.txt`: the page shape of the same
+  exporter. Level: synthetic-contract. Covers four sample lines that break
+  the text format grammar next to two valid lines.
 - `proxmox-backup/datastore-usage-4.2.15-1.json`: Proxmox Backup Server
   4.2.15-1 `GET /status/datastore-usage`. Level: documented-replay. Covers the
   configured datastore, a second datastore under `s3`, and an estimate.

@@ -2,7 +2,8 @@
 
 This page records what the project verifies for each adapter. It separates test
 replays from live execution. The review date is 2026-11-05 for Gatus, Docker,
-Loki, Healthchecks, Beszel, and ntfy, and 2026-12-22 for all other adapters.
+Loki, Healthchecks, Beszel, and ntfy, 2026-12-22 for all other adapters, and
+2026-12-29 for the metrics profile fixtures.
 
 ## Verification levels
 
@@ -97,7 +98,11 @@ release that the live check used.
   Upstream version: Prometheus text format 0.0.4 and OpenMetrics v1.0.0
   Evidence: documented replay of
   `internal/adapters/upstream/testdata/metrics/openmetrics-v1.0.0-counter-unit.txt`,
-  with synthetic coverage of a Prometheus text 0.0.4 scrape in the same directory
+  with synthetic coverage of a Prometheus text 0.0.4 scrape in the same directory,
+  and documented replays of the ZFS storage profile fixtures under
+  `internal/adapters/upstream/testdata/metrics/zfs/` (katbyte/zfs-exporter v0.1.2)
+  and of the NUT UPS profile fixtures under
+  `internal/adapters/upstream/testdata/metrics/nut/` (DRuggeri/nut_exporter v3.3.0)
   Access path: `GET /metrics` on one fixed URL for each source, with an optional
   token
   Gap: no live exporter check and no token-scope check
