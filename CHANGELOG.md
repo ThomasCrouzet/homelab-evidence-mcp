@@ -45,6 +45,22 @@ This file records project changes. Its format uses
 - Add the redaction benchmarks to `make bench`. They cover long UTF-8 input,
   many exact rules, many regular expressions, overlapping matches, and short
   fields.
+- Add benchmarks for the byte-budget trimming of `incident_context` to
+  `make bench`. They cover the compact and the default selection, service and
+  host scopes, small byte budgets, and the cache-hit and cache-miss reads of
+  the source cache. The trim benchmarks run 1000 items against a 16384-byte
+  response budget. Each runs three rows: log lines of 200 bytes, of the
+  default 2048 bytes of `limits.max_log_line_bytes`, and of its maximum of
+  16384 bytes. On an Apple M4 with go1.26.12, `make bench` records one
+  compact call at about 43 ms, 108 ms, and 772 ms for the three rows. The
+  slowest default row takes about 615 ms. The compact calls allocate about
+  26 MB, 109 MB, and 846 MB per row. The slowest row stays near one second
+  per call, below the default total timeout of 10 s. The configuration bounds
+  the item count at 1000 and the line size at 16384 bytes, so the trimming
+  code stays unchanged. The fixed-point byte accounting and the selection
+  rules keep their exact behavior.
+- Add tests for the digit growth of `byte_size`, for equal timestamps in the
+  compact selection, and for the omitted source report of a trimmed response.
 
 ### Fixed
 
