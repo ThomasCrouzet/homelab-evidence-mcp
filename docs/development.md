@@ -6,6 +6,7 @@ Run these commands from the repository root:
 make test          # Race tests, then executable stdio E2E tests
 make test-e2e      # Real binary against local HTTP fixtures
 make test-quick    # Tests without race detection or executable E2E
+make test-adapter KIND=gatus  # One kind: package, conformance, stdio tests
 make test-live     # Opt-in live read-only check with an operator config
 make lint-docs     # Markdown checks
 make lint-private  # Private address scan
@@ -15,6 +16,15 @@ make bench         # Repeatable evidence, redaction, budget, decoder benchmarks
 make coverage
 make build
 ```
+
+`make test-adapter` runs the package tests of one adapter, its conformance
+cases, and the stdio tests that configure a source of the kind. It uses local
+fixtures and needs no credential. It does not replace `make test`: the fast
+command selects tests by kind name in the test source files, so it can miss a
+test that reads the kind without a `kind:` line in its file. The full target
+remains the gate before a commit. Set `HEM_E2E_KIND` to filter the executable
+E2E runner to one kind without the other phases. An unknown kind exits 2
+with the list of valid kinds, before the runner builds.
 
 `make lint-docs` needs Node.js 22 or later and `npx`.
 It downloads markdownlint-cli2 on first use.

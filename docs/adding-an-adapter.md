@@ -206,6 +206,28 @@ make lint-private
 make test
 ```
 
+## Fast per-adapter tests
+
+While you work on one kind, `make test-adapter KIND=<kind>` runs three
+phases: the package tests of `internal/adapters/<dir>`, the conformance cases
+of the kind (`TestAdapterConformance/<kind>`), and the stdio tests whose
+source file configures a source of the kind. The command uses local fixtures
+and needs no credential.
+
+The fast command has limits. It selects stdio tests by a `kind:` line in the
+test source file, so a test that reads the kind without that line does not
+run. It runs one kind, not the interactions between kinds. An unexpected skip
+fails the run. The runner records the skipped tests and the expected skips in
+its metadata. Run `make test` before you commit: it runs every package and
+the full executable E2E suite.
+
+The script `scripts/test-adapter.sh` holds the kind list. The tests
+`TestTestAdapterScriptListsEveryKind` and
+`TestTestAdapterScriptMapsKindToItsAdapter` refuse a drift between this list
+and the source kind catalog. An unknown kind exits 2 with the list of valid
+kinds. The executable E2E runner reads the same list and refuses an unknown
+`HEM_E2E_KIND` before it builds.
+
 ## Conformance suite
 
 The suite is `TestAdapterConformance` in

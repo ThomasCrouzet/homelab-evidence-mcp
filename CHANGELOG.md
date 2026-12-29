@@ -8,6 +8,12 @@ This file records project changes. Its format uses
 
 ### Added
 
+- Add `make test-adapter KIND=<kind>` for a fast per-adapter test run. The
+  command runs the package tests of one adapter, its conformance cases, and
+  the stdio tests that configure a source of the kind. The executable E2E
+  runner accepts `HEM_E2E_KIND` to select one kind. An unknown kind exits 2
+  before any build, with the list of valid kinds. The command does not
+  replace `make test`.
 - Add a NUT UPS evidence profile for the `metrics` adapter. The profile
   documents one fixed `GET /metrics` exporter pattern and a starting family
   and label allowlist for battery, runtime, load, and UPS status samples.
