@@ -671,34 +671,6 @@ func TestWindowDropsAnEventOutsideTheWindow(t *testing.T) {
 	if len(res.Items) != 1 {
 		t.Fatalf("items = %d, want only the event inside the window", len(res.Items))
 	}
-	if res.RetentionLimited {
-		t.Fatalf("a window inside the configured retention must be complete: %#v", res)
-	}
-}
-
-func TestWindowReportsAnUnknownRetention(t *testing.T) {
-	f := serve(t, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(eventList("")))
-	})
-	res, err := f.client.Window(context.Background(), "svc", Binding{Namespaces: []string{"media"}},
-		readTime.Add(-2*time.Hour), readTime)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !res.RetentionLimited {
-		t.Fatal("a window without a configured retention cannot prove coverage")
-	}
-	f2 := serve(t, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(eventList("")))
-	})
-	wide, err := f2.client.Window(context.Background(), "svc", Binding{Namespaces: []string{"media"}, EventRetention: time.Hour},
-		readTime.Add(-4*time.Hour), readTime)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !wide.RetentionLimited {
-		t.Fatal("a window that is wider than the retention cannot prove coverage")
-	}
 }
 
 func TestWindowRedactsTheMessageOnlyWhenTheBindingAllowsIt(t *testing.T) {

@@ -304,6 +304,8 @@ services:
       loki:
         source: loki
         selector: '{container="caddy"}'
+        # Set the retention that the operator states for the server.
+        # retention: 24h
       healthchecks:
         source: healthchecks
         check_tags: [proxy]

@@ -92,8 +92,15 @@ func deliveryWarnings(bundle *evidence.Bundle, maxItems int) []string {
 		// The warning must not quote byte_size. That field is measured from the
 		// payload that contains this warning, so a quoted value would be stale
 		// and would contradict the final fixed-point accounting.
-		warnings = append(warnings, fmt.Sprintf(
-			"byte budget omitted retrieved evidence; budget=%d", bundle.ByteBudget))
+		if bundle.OmittedItems > 0 {
+			warnings = append(warnings, fmt.Sprintf(
+				"byte budget omitted retrieved evidence; budget=%d", bundle.ByteBudget))
+		} else {
+			// The trim dropped full source outcomes and no item. A scope
+			// response counts them in scope.omitted_source_outcomes.
+			warnings = append(warnings, fmt.Sprintf(
+				"byte budget omitted source outcomes; budget=%d", bundle.ByteBudget))
+		}
 	}
 
 	// Flag critical or error evidence that remains in the final result.
@@ -131,7 +138,9 @@ func factualSummary(catalog *registry.Catalog, serviceID string, start, end time
 		switch source.Status {
 		case "ok":
 			ok++
-			if !source.Complete {
+			// A source with unknown coverage cannot prove an interval, so it
+			// counts as incomplete even when the read itself completed.
+			if !source.Complete || source.CoverageUnknown {
 				incomplete++
 			}
 		case "error", "timeout", "canceled":

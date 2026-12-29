@@ -40,9 +40,6 @@ type Result struct {
 	Truncated bool
 	// Partial reports an upstream warning or info that limits the result.
 	Partial bool
-	// RetentionLimited reports a window that starts before the configured
-	// retention.
-	RetentionLimited bool
 	// MissingRules counts the configured rules that the server does not have.
 	MissingRules int
 }
@@ -106,14 +103,12 @@ func (c *Client) Snapshot(ctx context.Context, serviceID string, ref config.Prom
 	return out, nil
 }
 
-// Window reads every configured range query.
+// Window reads every configured range query. The retention verdict is not
+// evaluated here: the mcpserver collector evaluates it at the collection time
+// of the read, so a source cache hit keeps the verdict of the original
+// collection.
 func (c *Client) Window(ctx context.Context, serviceID string, ref config.PrometheusRef, start, end time.Time, limit int) (Result, error) {
 	var out Result
-	// The server answers a window before its retention with an empty matrix and
-	// no error. The age of the window start decides, not the window length.
-	if ref.Retention > 0 && c.now().Sub(start) > ref.Retention {
-		out.RetentionLimited = true
-	}
 	if limit <= 0 {
 		limit = ref.SeriesLimit * ref.SampleLimit
 	}

@@ -354,6 +354,7 @@ services:
       loki:
         source: loki
         selector: '{app="x",host="y"} |= "error"'
+        retention: 24h
 `)
 	if _, err := Parse(good); err != nil {
 		t.Fatalf("good selector: %v", err)

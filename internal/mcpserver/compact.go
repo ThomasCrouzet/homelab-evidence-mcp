@@ -70,9 +70,10 @@ func compactIncident(cat *registry.Catalog, bundle evidence.Bundle, maxItems, by
 }
 
 // finalizeIncidentResponse sets the delivery flag, drops retained items until
-// the finalized envelope fits the budget, and fails closed when the source
-// metadata alone cannot fit. Every field that changes with an omission is
-// measured again before the next decision.
+// the finalized envelope fits the budget, drops full source outcomes when the
+// items are gone, and fails closed when the remaining source metadata alone
+// cannot fit. Every field that changes with an omission is measured again
+// before the next decision.
 func finalizeIncidentResponse(cat *registry.Catalog, bundle *evidence.Bundle, maxItems int) error {
 	bundle.DeliveryComplete = !bundle.SelectionTruncated && !bundle.ByteBudgetTruncated
 	RebuildCompactDerived(cat, bundle, maxItems)
@@ -85,6 +86,12 @@ func finalizeIncidentResponse(cat *registry.Catalog, bundle *evidence.Bundle, ma
 			bundle.Items = append(bundle.Items[:drop], bundle.Items[drop+1:]...)
 			return item, true
 		})
+		bundle.ByteBudgetTruncated = true
+		bundle.Truncated = true
+		bundle.DeliveryComplete = false
+		RebuildCompactDerived(cat, bundle, maxItems)
+	}
+	for bundle.ByteSize > bundle.ByteBudget && dropSourceOutcome(bundle) {
 		bundle.ByteBudgetTruncated = true
 		bundle.Truncated = true
 		bundle.DeliveryComplete = false

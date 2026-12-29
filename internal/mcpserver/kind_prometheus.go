@@ -76,6 +76,25 @@ func collectPrometheusWindow(ctx context.Context, host registry.Host, serviceID 
 		return result.Items, err
 	})
 	applyPrometheusResult(&outcome, result)
+	// The server answers a window before its retention with an empty matrix and
+	// no error. The age of the window start decides, not the window length. The
+	// verdict is evaluated at the collection time of the read, not at the wall
+	// clock of this call, so a source cache hit keeps the verdict of the
+	// original collection. A more specific loss that applyPrometheusResult
+	// already named keeps its reason.
+	if outcome.Status == "ok" && ref.Retention > 0 && !start.IsZero() {
+		collectedAt := outcome.CollectedAt
+		if collectedAt.IsZero() {
+			collectedAt = time.Now().UTC()
+		}
+		if collectedAt.Sub(start) > ref.Retention {
+			outcome.RetentionLimited = true
+			outcome.Complete = false
+			if outcome.Reason == "" {
+				outcome.Reason = "retention_limited"
+			}
+		}
+	}
 	markEmpty(&outcome)
 	return outcome, items
 }
@@ -108,13 +127,6 @@ func applyPrometheusResult(outcome *evidence.SourceOutcome, result prometheus.Re
 		outcome.Complete = false
 		if outcome.Reason == "" {
 			outcome.Reason = "partial_fetch"
-		}
-	}
-	if result.RetentionLimited {
-		outcome.RetentionLimited = true
-		outcome.Complete = false
-		if outcome.Reason == "" {
-			outcome.Reason = "retention_limited"
 		}
 	}
 }

@@ -445,23 +445,6 @@ func TestWindowSampleLimit(t *testing.T) {
 	}
 }
 
-func TestWindowRetentionBound(t *testing.T) {
-	start := testNow.Add(-10 * time.Hour)
-	body := fmt.Sprintf(`{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"up","job":"api"},"values":[[%d,"1"]]}]}}`, start.Unix())
-	cli := newClient(t, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(body))
-	})
-	ref := testRef()
-	ref.Retention = time.Hour
-	res, err := cli.Window(context.Background(), testServiceID, ref, start, testNow, 100)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !res.RetentionLimited {
-		t.Fatal("a window above the retention is not reported")
-	}
-}
-
 func TestWindowItemCap(t *testing.T) {
 	start := testNow.Add(-time.Hour)
 	var series []string

@@ -63,7 +63,7 @@ services:
   - id: schema-service
     sources:
       gatus: { source: gatus, endpoint_key: schema-app }
-      loki: { source: loki, selector: '{container="schema-app"}' }
+      loki: { source: loki, selector: '{container="schema-app"}', retention: 24h }
 `
 	if err := os.WriteFile(configPath, []byte(configText), 0o600); err != nil {
 		t.Fatal(err)

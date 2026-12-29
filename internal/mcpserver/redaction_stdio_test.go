@@ -111,6 +111,7 @@ services:
       loki:
         source: loki
         selector: '{service=""}'
+        retention: 24h
 %s`, upstream.URL, redactConfig.String())
 			if err := os.WriteFile(configPath, []byte(configText), 0o600); err != nil {
 				t.Fatal(err)

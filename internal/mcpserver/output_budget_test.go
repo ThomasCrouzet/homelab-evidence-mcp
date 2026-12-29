@@ -34,7 +34,7 @@ sources:
 services:
   - id: logs
     sources:
-      loki: { source: loki, selector: '{container="app"}' }
+      loki: { source: loki, selector: '{container="app"}', retention: 24h }
 `, lokiURL)
 	cfg, err := config.Parse([]byte(raw))
 	if err != nil {

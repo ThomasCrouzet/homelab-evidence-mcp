@@ -587,6 +587,7 @@ services:
       loki:
         source: loki-e2e
         selector: '{container="e2e-app"}'
+        retention: 24h
       healthchecks:
         source: healthchecks-e2e
         check_tags: [e2e]

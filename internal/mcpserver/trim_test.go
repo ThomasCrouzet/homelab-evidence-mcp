@@ -96,3 +96,72 @@ func TestTrimNeedsFewPasses(t *testing.T) {
 		t.Fatalf("passes=%d, want 20 or fewer", passes)
 	}
 }
+
+// This test detects a byte budget that fails when the source metadata alone
+// exceeds it, instead of dropping full source outcomes first. A complete
+// outcome goes first and a failed one goes last, because a failure has the
+// most detail.
+func TestTrimDropsSourceOutcomesBeforeFailing(t *testing.T) {
+	newBundle := func(budget int) evidence.Bundle {
+		return evidence.Bundle{
+			ServiceID:  "app",
+			ByteBudget: budget,
+			Sources: []evidence.SourceOutcome{
+				{Kind: evidence.SourceNtfy, SourceName: "ntfy", Status: "ok", Complete: true, ItemCount: 1},
+				{Kind: evidence.SourceLoki, SourceName: "loki", Status: "ok", Complete: true, ItemCount: 1},
+				{Kind: evidence.SourceGatus, SourceName: "gatus", Status: "ok", Complete: false, Reason: "retention_limited", ItemCount: 1},
+			},
+		}
+	}
+
+	// Measure the metadata with all outcomes and with one outcome dropped.
+	full := newBundle(1 << 20)
+	RebuildCompactDerived(builtinCatalog(), &full, 0)
+	fullSize := full.ByteSize
+
+	oneDropped := newBundle(1 << 20)
+	oneDropped.Sources = oneDropped.Sources[1:]
+	RebuildCompactDerived(builtinCatalog(), &oneDropped, 0)
+	droppedSize := oneDropped.ByteSize
+
+	if fullSize <= droppedSize {
+		t.Fatalf("a dropped outcome costs no bytes: full=%d dropped=%d", fullSize, droppedSize)
+	}
+
+	// A budget between the two sizes must drop an outcome and succeed.
+	budget := droppedSize + (fullSize-droppedSize)/2
+	bundle := newBundle(budget)
+	if err := finalizeIncidentResponse(builtinCatalog(), &bundle, 0); err != nil {
+		t.Fatalf("budget %d (full=%d dropped=%d): %v", budget, fullSize, droppedSize, err)
+	}
+	if bundle.ByteSize > budget {
+		t.Fatalf("byte_size=%d exceeds budget=%d", bundle.ByteSize, budget)
+	}
+	if !bundle.ByteBudgetTruncated {
+		t.Fatalf("byte_budget_truncated is false, want true after dropping")
+	}
+	if len(bundle.Sources) >= 3 {
+		t.Fatalf("sources=%d, want fewer than 3 after dropping", len(bundle.Sources))
+	}
+	// The trim dropped full outcomes and no item, so the warning names the
+	// outcomes and does not claim omitted evidence.
+	joined := strings.Join(bundle.Warnings, "\n")
+	if !strings.Contains(joined, "byte budget omitted source outcomes") {
+		t.Fatalf("warnings=%q, want the source outcome warning", joined)
+	}
+	if strings.Contains(joined, "byte budget omitted retrieved evidence") {
+		t.Fatalf("warnings=%q, must not claim omitted evidence when no item was dropped", joined)
+	}
+
+	// A budget below the size of one outcome must still fail closed. The
+	// function drops every outcome first, so the budget must also fit the
+	// empty bundle fields.
+	empty := newBundle(1 << 20)
+	empty.Sources = nil
+	RebuildCompactDerived(builtinCatalog(), &empty, 0)
+	tooSmall := newBundle(empty.ByteSize - 1)
+	tooSmall.Sources = tooSmall.Sources[:1]
+	if err := finalizeIncidentResponse(builtinCatalog(), &tooSmall, 0); err == nil {
+		t.Fatalf("budget %d below the empty bundle (%d bytes) must fail", empty.ByteSize-1, empty.ByteSize)
+	}
+}

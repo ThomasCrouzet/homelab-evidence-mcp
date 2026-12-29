@@ -131,14 +131,15 @@ func (a *App) RunSource(ctx context.Context, sourceName string, kind evidence.So
 		return outcome, items
 	}
 	return evidence.SourceOutcome{
-		SourceName: sourceName,
-		Kind:       kind,
-		Status:     "ok",
-		ItemCount:  len(items),
-		Complete:   true,
-		CacheState: cacheState,
-		CacheAgeS:  cacheAge,
-		DurationMS: time.Since(t0).Milliseconds(),
+		SourceName:  sourceName,
+		Kind:        kind,
+		Status:      "ok",
+		ItemCount:   len(items),
+		Complete:    true,
+		CacheState:  cacheState,
+		CacheAgeS:   cacheAge,
+		CollectedAt: info.OldestCollected(),
+		DurationMS:  time.Since(t0).Milliseconds(),
 	}, items
 }
 
@@ -169,6 +170,14 @@ func NewApp(cfg *config.Config, log *slog.Logger, aud *audit.Logger) (*App, erro
 }
 
 func newApp(catalog *registry.Catalog, cfg *config.Config, log *slog.Logger, aud *audit.Logger) (*App, error) {
+	return newAppWithClock(catalog, cfg, log, aud, nil)
+}
+
+// newAppWithClock builds the app with the clock that the source clients use
+// for collection times and cache ages. A nil clock keeps the wall clock. A
+// test sets the clock to advance it by hand instead of sleeping, so a cache
+// hit keeps the verdict of the original collection without a real wait.
+func newAppWithClock(catalog *registry.Catalog, cfg *config.Config, log *slog.Logger, aud *audit.Logger, now func() time.Time) (*App, error) {
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	}
@@ -211,6 +220,7 @@ func newApp(catalog *registry.Catalog, cfg *config.Config, log *slog.Logger, aud
 		CacheTTL:    cfg.Limits.SourceCacheTTL,
 		CacheBudget: sourceBudget,
 		RootCAs:     roots,
+		Now:         now,
 	})
 	reported := catalog.Reported(cfg.Sources)
 	app := &App{
@@ -264,6 +274,7 @@ func newApp(catalog *registry.Catalog, cfg *config.Config, log *slog.Logger, aud
 				RootCAs:      sourceRoots,
 				Certificates: clientCerts,
 				AllowedCIDRs: src.AllowedCIDRs,
+				Now:          now,
 			})
 			app.SourceClients = append(app.SourceClients, client)
 		}

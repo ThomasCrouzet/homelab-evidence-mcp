@@ -61,6 +61,7 @@ services:
       loki:
         source: loki
         selector: '{container="media"}'
+        retention: 24h
       healthchecks:
         source: healthchecks
         check_tags: [media]

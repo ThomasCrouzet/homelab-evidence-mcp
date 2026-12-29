@@ -209,6 +209,17 @@ func applyStatusEnum(schema *jsonschema.Schema) {
 			property.Enum = stringEnum("ok", "error", "skipped", "timeout", "absent", "canceled")
 		case "reason":
 			property.Enum = stringEnum(append([]string{""}, reasonCodes...)...)
+		case "coverage_reason":
+			property.Enum = stringEnum("",
+				evidence.CoverageReasonSourceFailed,
+				evidence.CoverageReasonUnsupportedHistory,
+				evidence.CoverageReasonRetentionLimited,
+				evidence.CoverageReasonUnknownHistory,
+				evidence.CoverageReasonTruncated,
+				evidence.CoverageReasonMissingTimestamps,
+				evidence.CoverageReasonEmptyResult,
+				evidence.CoverageReasonSourcePartial,
+				evidence.CoverageReasonDistinctInstants)
 		case "cache_state":
 			property.Enum = stringEnum("", "hit", "miss", "mixed", "coalesced", "disabled")
 		}

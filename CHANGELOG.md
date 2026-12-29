@@ -42,6 +42,12 @@ This file records project changes. Its format uses
   source kind or evidence kind without a schema fails closed. Cache reads and
   compaction keep the same decisions. See `docs/attribute-schemas.md`.
 - Add a documentation site with search, built from `docs/`.
+- Add `covered_start`, `covered_end`, `coverage_unknown`, and `coverage_reason`
+  to source outcomes. They state the part of the requested window that each
+  source proves it observed. A partial or empty read reports unknown coverage
+  and never proves health. See `docs/evidence-model.md`.
+- Add an optional `retention` field to the Loki binding. It states the
+  operator-known retention span of the Loki server. See `docs/sources/loki.md`.
 - Add optional per-source `client_cert_file` and `client_key_file` keys for
   mTLS. The binary refuses a symbolic link and an unsafe key file permission at
   startup, and it keeps the pair on a dedicated client of that source. TLS
@@ -55,6 +61,13 @@ This file records project changes. Its format uses
   access, and the limits. A test loads each example.
 - Correct the README, the security policy, and the guides against the code of
   version 0.4.0.
+- Clamp the proven `covered_end` of a windowed read to the latest read time of
+  the matched records. A requested end in the future cannot become a proven
+  coverage end.
+- A windowed Loki read of a binding without `retention` now reports
+  `complete: false` with `unknown_history_coverage`. A window that starts
+  before the stated retention reports `retention_limited`. This changes the
+  wire result of every existing Loki deployment.
 - Reduce hot-path allocations in the redaction engine. The secret-key checks
   fold case without an allocation. `SanitizeControl` returns clean text
   without a copy. Benchmarks measure the change against a recorded baseline.
@@ -96,6 +109,33 @@ This file records project changes. Its format uses
 - Count a Home Assistant entity in `omitted` when its logbook response is above
   the byte limit. The read was already partial, but the count did not show the
   entity.
+- State unknown coverage for a windowed read that serves a current snapshot.
+  The read does not enumerate the requested window, so a source date on its
+  records proves no part of it. Only a collection-derived instant proves.
+- Give the cause of a partial read priority over `missing_timestamps` in
+  `coverage_reason`, as `docs/evidence-model.md` states.
+- Report `coverage_unknown` with `empty_result` for a complete read that names
+  an empty result, even when a placeholder item carries a collection-derived
+  time. The placeholder states the absence of records, not an observed instant.
+- Drop a full source outcome when the byte budget cannot hold the source
+  metadata of a service response, as the scope path already does. The response
+  fails closed only when even the empty bundle exceeds the budget.
+- Add the duration pattern to the `retention` field of the Loki binding in
+  `config.schema.json`. Its description states the 1h through 8760h range,
+  which the binary enforces.
+- Evaluate the Loki retention verdict at the collection time of the read. A
+  source cache hit keeps the verdict of the original collection, so two
+  identical calls report the same coverage facts.
+- Evaluate the Prometheus and Kubernetes retention verdict at the collection
+  time of the read, as the Loki read already does. A source cache hit keeps
+  the verdict of the original collection for these kinds too.
+- Count a source with unknown coverage as incomplete in the aggregate
+  factual summary, so an empty result never looks healthy in the summary text.
+- Give `retention_limited` priority over `missing_timestamps` for a snapshot
+  window read whose records carry no usable time, as `docs/evidence-model.md`
+  states.
+- Name the dropped source outcomes in the byte budget warning when the trim
+  drops no item.
 - Show the full permitted keys list of a configuration block in a startup
   error. The operator-facing message cut the list at 300 runes, which hid keys
   such as `auth`.

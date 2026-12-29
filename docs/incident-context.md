@@ -110,7 +110,9 @@ A member row holds these fields:
   response holds every retrieved item of the member.
 - `sources`: a compact reference to each source outcome, with `kind`, `status`,
   `reason`, and the retrieved `item_count`. The top-level `sources` list holds
-  the full outcome with the same `service_id` and `kind`.
+  the full outcome with the same `service_id` and `kind`. The full outcome also
+  carries the coverage fields. See
+  [coverage intervals](evidence-model.md#coverage-intervals).
 - `absent_sources`: the source kinds without a binding. The top-level `sources`
   list does not repeat them.
 
@@ -201,7 +203,7 @@ minimum.
 - `truncated`: source or timeline truncation, including selection and byte loss.
 
 `warnings` and source outcomes still describe source limits, discarded records,
-and incomplete coverage.
+incomplete coverage, and the coverage state of each source.
 
 ## References
 

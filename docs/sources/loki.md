@@ -33,6 +33,9 @@ services:
       loki:
         source: loki
         selector: '{container="caddy"}'
+        # Set the retention that the operator states for the server.
+        # Without it, a windowed read reports unknown_history_coverage.
+        # retention: 24h
 ```
 
 Then run `--validate` to check the file and `--doctor` to check the source. See
@@ -81,3 +84,12 @@ The Loki adapter has this behavior:
 - The adapter ignores timestamps that are not in the window.
 - The adapter uses the limit again if the server exceeds it.
 - Status 429 gives an explicit error.
+- Loki does not document its retention. Without a binding `retention`, every
+  windowed read reports `unknown_history_coverage` and `complete: false`.
+  With a `retention` of 1h through 8760h, a window that starts before the
+  collection time of the read minus `retention` reports `retention_limited: true`
+  and `complete: false`. A source cache hit keeps the verdict of the original
+  collection. A window inside the stated retention can report `complete: true`.
+  The operator states this value, because the adapter cannot read a retention
+  from the server. A more specific loss, such as a truncation or a discarded
+  record, replaces the reason.

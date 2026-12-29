@@ -14,8 +14,10 @@ func init() {
 		return `{"status":"success","data":{"resultType":"streams","result":[{"stream":{"job":"example"},"values":[` + values + `]}]}}`
 	}
 	registerConformanceCase(conformanceCase{
-		Kind:       evidence.SourceLoki,
-		Binding:    func(source string) config.Binding { return config.LokiRef{Source: source, Selector: `{job="example"}`} },
+		Kind: evidence.SourceLoki,
+		Binding: func(source string) config.Binding {
+			return config.LokiRef{Source: source, Selector: `{job="example"}`, Retention: 8760 * time.Hour}
+		},
 		Path:       "/loki/api/v1/query_range",
 		Fixture:    conformanceFixture("loki/query-range-v3.7.9.json"),
 		Text:       func(value string) string { return streams(`["1792490700000000000","` + value + `"]`) },

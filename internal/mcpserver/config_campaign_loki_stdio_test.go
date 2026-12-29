@@ -26,7 +26,7 @@ sources:
 services:
   - id: svc
     sources:
-      loki: { source: loki, selector: '%s' }
+      loki: { source: loki, selector: '%s', retention: 24h }
 `, selector)
 	}
 

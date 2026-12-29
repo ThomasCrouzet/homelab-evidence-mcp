@@ -92,12 +92,14 @@ func scopeMembersConfig(limits, sources string, bindings ...string) string {
 	keys := map[string]string{"ntfy": "topic", "gatus": "endpoint_key", "loki": "selector"}
 	for index, binding := range bindings {
 		kind, identity, _ := strings.Cut(binding, " ")
+		extra := ""
 		if kind == "loki" {
 			identity = fmt.Sprintf(`'{app="%s"}'`, identity)
+			extra = ", retention: 24h"
 		}
 		id := fmt.Sprintf("m%d", index)
 		members = append(members, id)
-		fmt.Fprintf(&text, "  - id: %s\n    sources:\n      %s: {source: %s-main, %s: %s}\n", id, kind, kind, keys[kind], identity)
+		fmt.Fprintf(&text, "  - id: %s\n    sources:\n      %s: {source: %s-main, %s: %s%s}\n", id, kind, kind, keys[kind], identity, extra)
 	}
 	fmt.Fprintf(&text, "hosts:\n  - {id: h, members: [%s]}\n", strings.Join(members, ", "))
 	return text.String()

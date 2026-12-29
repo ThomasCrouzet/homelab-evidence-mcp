@@ -90,6 +90,12 @@ func TestStdioDoctorHealthyBindingIsComplete(t *testing.T) {
 		"loki": {"loki", `selector: '{container="app"}'`, "application/json",
 			fmt.Sprintf(`{"status":"success","data":{"resultType":"streams","result":[{"stream":{"container":"app"},"values":[["%d","b"],["%d","a"]]}]}}`,
 				now.UnixNano(), now.UnixNano()-1000)},
+		// One line fits the diagnostic limit of one, so no truncation masks the
+		// history coverage. The doctor clears the unknown history coverage of a
+		// binding without retention, because it is not a diagnostic fault.
+		"loki without retention": {"loki", `selector: '{container="app"}'`, "application/json",
+			fmt.Sprintf(`{"status":"success","data":{"resultType":"streams","result":[{"stream":{"container":"app"},"values":[["%d","a"]]}]}}`,
+				now.UnixNano())},
 		"gotify": {"gotify", "application_id: 7", "application/json",
 			fmt.Sprintf(gotifyPage, 0, "", date, date)},
 		"gotify with older messages": {"gotify", "application_id: 7, retention: 24h", "application/json",
