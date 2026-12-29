@@ -118,6 +118,20 @@
             "maxLength": 4096,
             "description": "Add extra CA trust for this source only. It replaces the global tls.ca_file for this source. TLS hostname verification stays active."
           },
+          "client_cert_file": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^[^\\x00-\\x1F\\x7F-\\x9F]*[^\\s\\x00-\\x1F\\x7F-\\x9F][^\\x00-\\x1F\\x7F-\\x9F]*$",
+            "description": "Use a PEM certificate chain file for mTLS to this source only. Set client_key_file with it. The file must be a regular file and not a symbolic link. TLS server verification stays active."
+          },
+          "client_key_file": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^[^\\x00-\\x1F\\x7F-\\x9F]*[^\\s\\x00-\\x1F\\x7F-\\x9F][^\\x00-\\x1F\\x7F-\\x9F]*$",
+            "description": "Use the PEM private key file that matches client_cert_file. Set client_cert_file with it. On Unix, let only the owner access the file. Use mode 0600. On Windows, use a user-only ACL. The binary refuses a symbolic link and unsafe permissions at startup."
+          },
           "allowed_cidrs": {
             "type": "array",
             "maxItems": 32,
@@ -291,6 +305,16 @@
           {
             "not": { "required": ["auth", "token_header"] },
             "description": "Do not set auth together with token_header. Use one method."
+          },
+          {
+            "if": { "required": ["client_cert_file"] },
+            "then": { "required": ["client_key_file"] },
+            "description": "Set client_key_file together with client_cert_file."
+          },
+          {
+            "if": { "required": ["client_key_file"] },
+            "then": { "required": ["client_cert_file"] },
+            "description": "Set client_cert_file together with client_key_file."
           }
         ]
       }

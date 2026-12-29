@@ -52,6 +52,9 @@ Read-only operation has these controls:
 - An optional `tls.ca_file` adds CA certificates to the system trust store.
 - An optional per-source `ca_file` replaces the global pool for that source
   only. It does not broaden trust for other destinations.
+- An optional per-source `client_cert_file` and `client_key_file` pair presents
+  a client certificate for that source only. It does not broaden trust for
+  other sources.
 - Budgets set maximum call counts, concurrency, and response volumes.
 - The Docker Unix socket is not compatible with the server.
 
@@ -86,6 +89,9 @@ The server and the operator use these controls for secrets:
 - On Unix, the binary does not accept token files with access for a group or other
   users. Use mode `0600`.
 - The binary does not accept a symbolic link as `token_file`.
+- The binary does not accept a symbolic link as `client_key_file` or
+  `client_cert_file`. It refuses a key file with access for a group or other
+  users, and it applies the same Windows ACL rules as a token file.
 - On Windows, use a user-only ACL. Token file ACLs are checked for the owner,
   SYSTEM, and Administrators; other identities are rejected. The audit file
   ACL is not examined.

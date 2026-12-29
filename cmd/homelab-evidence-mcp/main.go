@@ -229,7 +229,9 @@ func sanitizeStartupError(err error) string {
 		message, _ = engine.Apply(message)
 	}
 	message = startupPathRe.ReplaceAllString(message, "${1}[path]")
-	message, _ = redaction.Truncate(message, 300)
+	// The cap matches the YAML error bound of internal/config, so a YAML
+	// error keeps the permitted keys list of the largest block.
+	message, _ = redaction.Truncate(message, 2000)
 	return message
 }
 

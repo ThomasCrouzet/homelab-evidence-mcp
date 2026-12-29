@@ -152,6 +152,11 @@ type Source struct {
 	Retry RetryPolicy
 	// CAFile adds trust only for this source. It replaces the global pool.
 	CAFile string
+	// ClientCertFile and ClientKeyFile hold the optional mTLS client
+	// certificate pair of this source. Both are set or neither is. The pair
+	// applies to a dedicated client of this source only.
+	ClientCertFile string
+	ClientKeyFile  string
 	// AllowedCIDRs limits dial-time resolved addresses for this source.
 	AllowedCIDRs []*net.IPNet
 	TokenEnv     string
@@ -273,6 +278,8 @@ type fileSource struct {
 	BaseURL               string            `yaml:"base_url"`
 	APIVersion            string            `yaml:"api_version"`
 	CAFile                string            `yaml:"ca_file"`
+	ClientCertFile        string            `yaml:"client_cert_file"`
+	ClientKeyFile         string            `yaml:"client_key_file"`
 	AllowedCIDRs          []string          `yaml:"allowed_cidrs"`
 	TokenEnv              string            `yaml:"token_env"`
 	TokenFile             string            `yaml:"token_file"`
@@ -771,6 +778,24 @@ func parseSource(name string, fs fileSource, keys func() yamlKeys) (Source, Vali
 			errs = append(errs, ValidationError{"sources." + name + ".ca_file", "must be a valid path of at most 4096 characters"})
 		}
 	}
+	// The mTLS pair uses the raw value for the shape checks, like the auth
+	// block file references, so the schema pattern gives the same verdict.
+	certFile := strings.TrimSpace(fs.ClientCertFile)
+	keyFile := strings.TrimSpace(fs.ClientKeyFile)
+	for _, f := range []struct{ key, raw, trimmed string }{
+		{"client_cert_file", fs.ClientCertFile, certFile},
+		{"client_key_file", fs.ClientKeyFile, keyFile},
+	} {
+		if f.raw != "" && f.trimmed == "" {
+			errs = append(errs, ValidationError{"sources." + name + "." + f.key, "must not be blank"})
+		}
+		if f.raw != "" && (len([]rune(f.raw)) > 4096 || hasControl(f.raw)) {
+			errs = append(errs, ValidationError{"sources." + name + "." + f.key, "must be a valid path of at most 4096 characters"})
+		}
+	}
+	if (certFile == "") != (keyFile == "") {
+		errs = append(errs, ValidationError{"sources." + name, "set both client_cert_file and client_key_file or neither"})
+	}
 	var allowedCIDRs []*net.IPNet
 	if len(fs.AllowedCIDRs) > 32 {
 		errs = append(errs, ValidationError{"sources." + name + ".allowed_cidrs", "must contain at most 32 networks"})
@@ -907,6 +932,8 @@ func parseSource(name string, fs fileSource, keys func() yamlKeys) (Source, Vali
 		MaxConcurrentRequests: inFlight,
 		Retry:                 retry,
 		CAFile:                strings.TrimSpace(fs.CAFile),
+		ClientCertFile:        certFile,
+		ClientKeyFile:         keyFile,
 		AllowedCIDRs:          allowedCIDRs,
 		TokenEnv:              fs.TokenEnv,
 		TokenFile:             tokenFile,
@@ -1368,7 +1395,7 @@ func readSecretFile(path string) (string, error) {
 	if insecureUnixPermissions(st.Mode()) {
 		return "", errors.New("token file is group or world accessible")
 	}
-	if err := checkCredentialFileACL(path); err != nil {
+	if err := checkCredentialFileACL(path, "token file"); err != nil {
 		return "", err
 	}
 	b, err := io.ReadAll(io.LimitReader(f, (4<<10)+1))

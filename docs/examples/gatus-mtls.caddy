@@ -1,0 +1,69 @@
+# Read-only GET proxy for Gatus with mTLS.
+#
+# A reverse proxy can require a client certificate and allow only the GET
+# routes that the adapter sends. This file serves one GET route over HTTPS on
+# a local port, requires one pinned client certificate, and denies every
+# other method and path.
+#
+# Replace GATUS_UPSTREAM with the Gatus listener, for example
+# gatus.example.internal:8080. It is not a real host name.
+#
+# The site address uses the name localhost, not an IP literal. Caddy matches
+# the client authentication policy on the TLS server name, and clients send
+# no server name for an IP literal. The name localhost resolves to the
+# loopback interface on every host. Keep the port reachable from the MCP host
+# only, with a firewall rule or a bind directive.
+#
+# Create a dedicated server certificate for this proxy. It must hold the name
+# localhost in its DNS subject alternative names, because the adapter verifies
+# the host of base_url against the certificate. Save the certificate chain in
+# PROXY_CERT_FILE and its private key in PROXY_KEY_FILE. Give the key file
+# mode 0600.
+#
+# Create a dedicated certificate authority for the adapter client, and sign
+# only one client certificate with it. Save the authority certificate in
+# CLIENT_CA_FILE and the client certificate in CLIENT_CERT_FILE. The proxy
+# verifies the chain against that authority and accepts only the one pinned
+# certificate, so rotate the certificate and both files together. The adapter
+# configuration holds the same pair in client_cert_file and client_key_file.
+# Give the client key file mode 0600 also.
+#
+# The Gatus listener must accept connections from this proxy only. The route
+# allowlist limits what a stolen certificate can read. The proxy asks for the
+# pinned certificate from every client that reaches this port, so a process
+# without that certificate cannot read the route.
+#
+# Adapter configuration: base_url https://localhost:8443 with client_cert_file,
+# client_key_file, and a ca_file that trusts the proxy certificate.
+# Reference: https://caddyserver.com/docs/caddyfile/directives/tls
+
+{
+	admin off
+	auto_https off
+}
+
+https://localhost:8443 {
+	tls PROXY_CERT_FILE PROXY_KEY_FILE {
+		client_auth {
+			mode require_and_verify
+			trust_pool file CLIENT_CA_FILE
+			verifier leaf {
+				file CLIENT_CERT_FILE
+			}
+		}
+	}
+
+	# GET /api/v1/endpoints/statuses
+	@route_1 {
+		method GET
+		path /api/v1/endpoints/statuses
+	}
+	handle @route_1 {
+		reverse_proxy GATUS_UPSTREAM
+	}
+
+	# Every other method and path.
+	handle {
+		respond "denied" 403
+	}
+}

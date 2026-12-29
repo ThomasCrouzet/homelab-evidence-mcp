@@ -3,6 +3,7 @@ package mcpserver
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -60,7 +61,8 @@ type App struct {
 	Cfg      *config.Config
 	Registry *registry.Registry
 	HTTP     *httpx.LockedClient
-	// SourceClients holds clients with per-source CA trust or address policy.
+	// SourceClients holds clients with per-source CA trust, address policy, or
+	// a client certificate.
 	SourceClients []*httpx.LockedClient
 	// SourceCacheBudget is shared by every source client in this App.
 	SourceCacheBudget *httpx.CacheBudget
@@ -230,10 +232,21 @@ func newApp(catalog *registry.Catalog, cfg *config.Config, log *slog.Logger, aud
 		if !ok {
 			return nil, fmt.Errorf("source %s: unknown source kind %s", name, src.Kind)
 		}
+		// A client certificate applies to one dedicated client of this source
+		// only, so it cannot broaden the trust of another source.
+		var clientCerts []tls.Certificate
+		if src.ClientCertFile != "" {
+			pair, certErr := config.LoadClientCertificate(src.ClientCertFile, src.ClientKeyFile)
+			if certErr != nil {
+				return nil, fmt.Errorf("source %s: %w", name, certErr)
+			}
+			clientCerts = []tls.Certificate{pair}
+		}
 		client := hc
-		if src.CAFile != "" || len(src.AllowedCIDRs) > 0 {
+		if src.CAFile != "" || len(src.AllowedCIDRs) > 0 || len(clientCerts) > 0 {
 			// The isolated client inherits the global extra trust. A source
-			// ca_file replaces that trust for this source only.
+			// ca_file replaces that trust for this source only. A client
+			// certificate stays on this client only.
 			sourceRoots := roots
 			if src.CAFile != "" {
 				var rootsErr error
@@ -249,6 +262,7 @@ func newApp(catalog *registry.Catalog, cfg *config.Config, log *slog.Logger, aud
 				CacheTTL:     cfg.Limits.SourceCacheTTL,
 				CacheBudget:  sourceBudget,
 				RootCAs:      sourceRoots,
+				Certificates: clientCerts,
 				AllowedCIDRs: src.AllowedCIDRs,
 			})
 			app.SourceClients = append(app.SourceClients, client)

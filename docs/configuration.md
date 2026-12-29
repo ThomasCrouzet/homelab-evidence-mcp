@@ -83,6 +83,9 @@ Destinations stay fixed after startup. Redirects are refused.
 The HTTP client ignores `HTTP_PROXY` and `HTTPS_PROXY`.
 Tool calls cannot supply URLs, container names, selectors, or topics.
 TLS verification remains active; `tls.ca_file` adds trusted CA certificates.
+A source `client_cert_file` and `client_key_file` pair presents a client
+certificate to that source only. See
+[authentication.md](authentication.md#client-certificates-mtls).
 
 Use owner-only configuration and token files, with mode `0600` on Unix.
 Use user-only access control lists on Windows. `--init` sets this list on the

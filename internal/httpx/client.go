@@ -135,6 +135,10 @@ type Options struct {
 	// RootCAs contains the trust pool with additional certificates. TLS certificate verification is always active.
 	// The client does not give a skip-verify option.
 	RootCAs *x509.CertPool
+	// Certificates holds an optional client certificate chain for mTLS. It
+	// applies to every destination of this client, so a source that needs one
+	// gets a dedicated client. TLS server verification stays active.
+	Certificates []tls.Certificate
 	// Now supplies the clock for snapshot collection times and for the sliding
 	// request window. Nil uses time.Now.
 	Now func() time.Time
@@ -213,10 +217,11 @@ func NewLockedClient(opts Options) *LockedClient {
 		IdleConnTimeout:     60 * time.Second,
 		ForceAttemptHTTP2:   true,
 	}
-	if opts.RootCAs != nil {
+	if opts.RootCAs != nil || len(opts.Certificates) > 0 {
 		transport.TLSClientConfig = &tls.Config{
-			RootCAs:    opts.RootCAs,
-			MinVersion: tls.VersionTLS12,
+			RootCAs:      opts.RootCAs,
+			Certificates: opts.Certificates,
+			MinVersion:   tls.VersionTLS12,
 		}
 	}
 	lc = &LockedClient{

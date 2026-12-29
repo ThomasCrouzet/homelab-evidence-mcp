@@ -212,6 +212,98 @@ and a redirect.
   `TestHeaderFingerprint_DistinguishesSecretValues`. The client deactivates the
   cache when it cannot read the random key.
 
+## Client certificates (mTLS)
+
+A source can present a client certificate to a reverse proxy that requires
+mTLS. Two optional source keys configure the pair:
+
+```yaml
+sources:
+  gatus:
+    kind: gatus
+    base_url: https://proxy.example.internal
+    ca_file: /etc/homelab-evidence/proxy-ca.pem
+    client_cert_file: /etc/homelab-evidence/client.pem
+    client_key_file: /etc/homelab-evidence/client-key.pem
+```
+
+Set both `client_cert_file` and `client_key_file`, or neither. The certificate
+file holds a PEM certificate chain of at most 1 MiB. The key file holds the
+matching PEM private key of at most 64 KiB. Both files must be regular files,
+not symbolic links. The binary refuses a pair that does not match.
+
+The key file needs the same protection as a token file. On Unix, use mode
+`0600` or tighter. On Windows, use a user-only ACL. The binary refuses a key
+file that a group or other users can access. The certificate file is public
+material, so it needs no owner-only mode.
+
+The pair applies to one dedicated HTTP client of this source only. Another
+source sends no certificate, whether it uses the shared client or its own
+dedicated client. One source certificate does not broaden the trust of another
+source. TLS server verification stays active, and the source `ca_file` trusts
+the proxy certificate.
+
+Startup loads the pair before it makes the client of that source. A bad file
+stops startup, so no upstream request can occur. The errors name the field and
+the problem. They never contain key material, and the startup sanitizer
+replaces local paths. Tests: `TestLoadClientCertificate_KeyPermissions`,
+`TestClientCertStartupFailuresSanitized`, and
+`TestPerSourceClientCertIsScoped`.
+
+The private key never enters a request header, a log line, an audit event, a
+tool result, or a cache key. The TLS handshake proves the key without it. The
+built-in redaction rules also remove a PEM private key block from evidence
+text. `TestStdioMtlsClientCert` searches stdout, stderr, the audit file, and
+the error outputs for key material. `TestLockedClientMtlsPermittedRead` proves
+a permitted read. `TestLockedClientMtlsMissingCertRejected` and
+`TestLockedClientMtlsUntrustedCertRejected` prove that the server rejects a
+missing or untrusted client certificate.
+`TestLockedClientMtlsServerVerificationActive` proves that the client still
+verifies the server certificate.
+
+`config.schema.json` gives the same rules to an editor. One difference favors
+the schema: the runtime reads a null value as an absent key, like the other
+source file fields, and the schema rejects the null type. Test:
+`TestClientCert_SchemaRuntimeParity`. The binary stays authoritative, so run
+`--validate` before you start a server.
+
+### Least-privilege reverse-proxy example
+
+A reverse proxy can require mTLS and allow only the GET routes that the
+adapter sends. The example `docs/examples/gatus-mtls.caddy` serves a Gatus
+source on a local port. It requires one pinned client certificate, and it
+allows one GET route and denies everything else.
+
+The example uses the name `localhost`, not an IP literal. Caddy matches the
+client authentication policy on the TLS server name, and clients send no
+server name for an IP literal. An IP literal site would skip the client
+authentication policy and refuse the request.
+
+Create a dedicated server certificate for the proxy, and give its key file
+mode `0600`. The server certificate must hold the host of `base_url` in its
+subject alternative names, because the adapter verifies that host against the
+certificate. For this example the certificate needs the DNS name `localhost`.
+A certificate that holds only a different name is refused. Create a dedicated
+certificate authority for the adapter client, and sign only one client
+certificate with it. Give the client key file mode `0600` also. The proxy
+verifies the chain against that authority and accepts only the one pinned
+certificate, so rotate the certificate and the proxy files together. The Gatus
+port must accept connections from this proxy only. The route allowlist limits
+what a stolen certificate can read. The adapter configuration uses
+`base_url https://localhost:8443` with the same client certificate pair and a
+`ca_file` that trusts the proxy certificate.
+
+The example pins one exact client certificate with the leaf verifier. A CA
+pool alone would trust every certificate that the authority signs. Reference:
+<https://caddyserver.com/docs/caddyfile/directives/tls>.
+
+Tests: `TestProxyExamplesMatchAdapterRequests` compares the route list of the
+example with the requests that the adapter sends, and
+`TestProxyExamplesDenyWritesAndUnlistedPaths` runs the Caddy binary on it. The
+second test proves three cases. The pinned certificate reads the route. A
+client without a certificate is refused. A different certificate of the same
+authority is refused.
+
 ## Unauthenticated sources
 
 The Scrutiny server has no authentication and no read-only account. Bind its

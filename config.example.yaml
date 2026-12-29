@@ -56,6 +56,11 @@ sources:
     # Optional per-source CA bundle. It replaces the global tls.ca_file for
     # this source only. TLS hostname verification stays active.
     # ca_file: /etc/homelab-evidence/gatus-ca.pem
+    # Optional mTLS client certificate pair for this source only. Set both
+    # files or neither. Give the key file mode 0600. The pair applies to this
+    # source only. See docs/authentication.md.
+    # client_cert_file: /etc/homelab-evidence/client.pem
+    # client_key_file: /etc/homelab-evidence/client-key.pem
     # The client keeps path prefixes.
     # For example, use https://proxy.example/gatus.
     # Optional per-source address policy. Every dial must resolve inside one

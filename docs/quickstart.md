@@ -508,7 +508,7 @@ sources:
 
 ```text
 error: .: yaml parse error: yaml: unmarshal errors:
-  line 8: unknown key in sources.gatus-main; permitted keys: kind, base_url, api_version, ca_file, allowed_cidrs, token_env, token_file, token_header, headers, max_requests_per_minute, max_concurrent_requests, retry, auth
+  line 8: unknown key in sources.gatus-main; permitted keys: kind, base_url, api_version, ca_file, client_cert_file, client_key_file, allowed_cidrs, token_env, token_file, token_header, headers, max_requests_per_minute, max_concurrent_requests, retry, auth
 ```
 
 An unknown key is an error, not a warning. Move the key to the binding.
