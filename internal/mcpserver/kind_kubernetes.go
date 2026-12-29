@@ -13,6 +13,7 @@ import (
 func kubernetesKind() registry.Kind {
 	return registry.Kind{
 		Name:              kubernetes.Kind,
+		AttributeSchemas:  kubernetesAttributeSchemas(),
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityWarning, evidence.SeverityError},
 		Capabilities:      []string{"service_status", "incident_context", "pods", "events"},

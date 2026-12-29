@@ -15,6 +15,7 @@ import (
 func uptimeKumaKind() registry.Kind {
 	return registry.Kind{
 		Name:              uptimekuma.Kind,
+		AttributeSchemas:  uptimeKumaAttributeSchemas(),
 		InstanceClock:     true,
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityWarning},

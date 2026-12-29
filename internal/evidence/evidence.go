@@ -75,7 +75,11 @@ type Item struct {
 	Attributes        map[string]any `json:"attributes,omitempty"`
 	Truncated         bool           `json:"truncated"`
 	RedactionsApplied int            `json:"redactions_applied"`
-	Freshness         Freshness      `json:"freshness"`
+	// AttributesOmitted counts the attribute keys that the structured
+	// allowlist omitted before the item entered the cache. The count never
+	// names a key or a value.
+	AttributesOmitted int       `json:"attributes_omitted,omitempty"`
+	Freshness         Freshness `json:"freshness"`
 	// SourceFreshness keeps the source-derived age after a cache delivery
 	// changes Freshness to cached.
 	SourceFreshness Freshness `json:"source_freshness,omitempty"`

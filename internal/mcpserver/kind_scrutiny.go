@@ -15,6 +15,7 @@ import (
 func scrutinyKind() registry.Kind {
 	return registry.Kind{
 		Name:              scrutiny.Kind,
+		AttributeSchemas:  scrutinyAttributeSchemas(),
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityWarning, evidence.SeverityUnknown},
 		Capabilities:      []string{"service_status", "incident_context", "resource_state", "drive_health", "smart", "snapshot_only"},

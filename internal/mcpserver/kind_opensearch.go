@@ -141,6 +141,7 @@ func opensearchKind() registry.Kind {
 	}
 	return registry.Kind{
 		Name:              opensearch.Kind,
+		AttributeSchemas:  opensearchAttributeSchemas(),
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext, registry.ToolSearchLogs},
 		SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityWarning, evidence.SeverityCritical},
 		Capabilities:      []string{"service_status", "incident_context", "search_logs", "cluster_health", "fixed_search", "resource_state"},

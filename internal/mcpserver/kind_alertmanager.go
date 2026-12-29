@@ -13,6 +13,7 @@ import (
 func alertmanagerKind() registry.Kind {
 	return registry.Kind{
 		Name:              alertmanager.Kind,
+		AttributeSchemas:  alertmanagerAttributeSchemas(),
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityWarning},
 		Capabilities:      []string{"service_status", "incident_context", "alert_states", "silences"},

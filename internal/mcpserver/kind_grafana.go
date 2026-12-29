@@ -14,6 +14,7 @@ import (
 func grafanaKind() registry.Kind {
 	return registry.Kind{
 		Name:              grafana.Kind,
+		AttributeSchemas:  grafanaAttributeSchemas(),
 		Tools:             []registry.Tool{registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityWarning, evidence.SeverityError},
 		Capabilities:      []string{"incident_context", "events", "alert_state_history"},

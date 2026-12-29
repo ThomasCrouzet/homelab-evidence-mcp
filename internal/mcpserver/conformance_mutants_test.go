@@ -223,12 +223,16 @@ func (c *mutantClient) read(ctx context.Context, serviceID string, limit int) (m
 		if source == "" {
 			source = "mutant"
 		}
+		attrs := map[string]any{"source_time_known": !c.has("source time not declared"), "owner": owner}
+		if c.has("undeclared attribute") {
+			attrs["undeclared"] = "value"
+		}
 		result.items = append(result.items, evidence.Item{ID: id, ServiceID: serviceID,
 			Source: source, SourceID: "state", Kind: evidence.KindMetricSample, ObservedAt: at, RetrievedAt: retrieved,
 			Severity: evidence.SeverityInfo, Summary: text, Freshness: evidence.FreshnessLive, Truncated: cut || ownerCut,
 			RedactionsApplied: redactions + ownerRedactions,
 			Order:             len(result.items),
-			Attributes:        map[string]any{"source_time_known": !c.has("source time not declared"), "owner": owner}})
+			Attributes:        attrs})
 	}
 	if len(result.items) > limit && !c.has("no record bound") {
 		result.items = result.items[:limit]
@@ -264,12 +268,26 @@ func mutantRead(name string, defects ...string) func(ctx context.Context, host r
 	}
 }
 
+// mutantAttributeSchemas gives the attribute contract of the mutant items.
+func mutantAttributeSchemas() map[evidence.Kind]evidence.AttributeSchema {
+	return map[evidence.Kind]evidence.AttributeSchema{
+		evidence.KindMetricSample: {
+			Version: evidence.AttributeSchemaVersion,
+			Rules: map[string]evidence.AttrRule{
+				"source_time_known": {Shape: evidence.ShapeBool},
+				"owner":             {Shape: evidence.ShapeString, Upstream: true},
+			},
+		},
+	}
+}
+
 // mutantKind describes the synthetic kind of the mutant table.
 func mutantKind(defects ...string) registry.Kind {
 	read := mutantRead("mutant", defects...)
 	return registry.Kind{
-		Name:  "mutant",
-		Tools: []registry.Tool{registry.ToolSearchLogs},
+		Name:             "mutant",
+		AttributeSchemas: mutantAttributeSchemas(),
+		Tools:            []registry.Tool{registry.ToolSearchLogs},
 		Binding: config.BindingCodec{Kind: "mutant", Rank: 71, NewFileBinding: func() any { return &struct{}{} },
 			Validate: func(any, string, map[string]config.Source) (config.Binding, config.ValidationErrors) { return nil, nil }},
 		NewAdapter: func(env registry.AdapterEnv) (any, error) { return &mutantClient{env: env, defects: defects}, nil },
@@ -289,8 +307,9 @@ func (b mutantScopeBinding) SourceName() string { return b.source }
 func mutantScopeKind(defects ...string) registry.Kind {
 	read := mutantRead("mutantscope", defects...)
 	return registry.Kind{
-		Name:  "mutantscope",
-		Tools: []registry.Tool{registry.ToolIncidentContext},
+		Name:             "mutantscope",
+		AttributeSchemas: mutantAttributeSchemas(),
+		Tools:            []registry.Tool{registry.ToolIncidentContext},
 		Binding: config.BindingCodec{Kind: "mutantscope", Rank: 72, NewFileBinding: func() any { return &struct{}{} },
 			Validate: func(any, string, map[string]config.Source) (config.Binding, config.ValidationErrors) { return nil, nil }},
 		NewAdapter: func(env registry.AdapterEnv) (any, error) {
@@ -375,6 +394,7 @@ func TestConformanceChecksRejectBadAdapters(t *testing.T) {
 		{"fixture", "undeclared endpoint", "does not declare the endpoint", func(c *conformanceCase) { c.Routes = nil }},
 		{"fixture", "unused endpoint", "no request uses", func(c *conformanceCase) { c.Routes["/v1/unused"] = "{}" }},
 		{"fixture", "old reason", "case reason", func(c *conformanceCase) { c.MayBeIncompleteReason = "the source is a cache" }},
+		{"fixture", "undeclared attribute", "the schema does not declare every key", nil},
 		{"source-time", "read time as source time", "observed_at", nil},
 		{"source-time", "source time as read time", "retrieved_at", nil},
 		{"source-time", "source time not declared", "time quality", nil},

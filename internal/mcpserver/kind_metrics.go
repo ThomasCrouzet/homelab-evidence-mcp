@@ -22,6 +22,7 @@ func metricsKind() registry.Kind {
 	}
 	return registry.Kind{
 		Name:              metrics.Kind,
+		AttributeSchemas:  metricsAttributeSchemas(),
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityWarning},
 		Capabilities:      []string{"service_status", "incident_context"},

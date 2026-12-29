@@ -31,6 +31,7 @@ func opnsenseKind() registry.Kind {
 	}
 	return registry.Kind{
 		Name:              opnsense.Kind,
+		AttributeSchemas:  opnsenseAttributeSchemas(),
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityWarning},
 		Capabilities:      []string{"service_status", "incident_context", "resource_state", "firmware", "gateways", "interfaces", "services", "snapshot_only"},

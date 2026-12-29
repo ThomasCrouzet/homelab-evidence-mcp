@@ -24,10 +24,16 @@ Each evidence item has these fields:
 - `window_start` and `window_end` give the requested window when applicable.
 - `summary` is a short readable fact.
 - `severity` is `info`, `warning`, `error`, `critical`, or `unknown`.
-- `attributes` contains permitted fields with a defined structure.
+- `attributes` contains permitted fields with a defined structure. Each source
+  kind declares its permitted keys, value shapes, and provenance in a
+  versioned attribute schema. The server enforces the schema at collection,
+  before the cache. See [attribute schemas](attribute-schemas.md).
 - `truncated` shows that the server truncated the item.
 - `redactions_applied` gives the number of redacted text regions.
   Overlapping or adjacent rule matches form one region.
+- `attributes_omitted` counts the attribute keys that the structured
+  allowlist omitted. It is absent when the count is zero. The count never
+  names an omitted key or value.
 - `untrusted` is `true` for evidence whose text and attributes come from an
   upstream source. The marker is structural; it does not depend on keyword
   detection. It does not guarantee that every MCP host ignores hostile text.
@@ -63,9 +69,13 @@ source family and service, not by `observed_at`. Thus, two runs give the same
 order. This order is not evidence that one state came first.
 
 Before emission, the server cleans and redacts source identifiers, summaries,
-and text attributes. It uses size limits for these values. Numeric fields and
-closed vocabularies keep their structure. The server derives the Loki
-`source_id` from a bounded process-local HMAC of the complete stream label map.
+and text attributes. It uses size limits for these values. Before the cache,
+the server also applies the attribute schema of each source kind and evidence
+kind. Unknown keys and wrong shapes are omitted and counted in
+`attributes_omitted`. See [attribute schemas](attribute-schemas.md).
+Numeric fields and closed vocabularies keep their structure. The server
+derives the Loki `source_id` from a bounded process-local HMAC of the
+complete stream label map.
 Allowlisted labels stay in readable attributes. ntfy keeps the message body
 with a size limit in
 `attributes.message`.

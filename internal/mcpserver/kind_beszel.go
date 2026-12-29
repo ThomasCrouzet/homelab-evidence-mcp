@@ -13,6 +13,7 @@ import (
 func beszelKind() registry.Kind {
 	return registry.Kind{
 		Name:              evidence.SourceBeszel,
+		AttributeSchemas:  beszelAttributeSchemas(),
 		AlwaysReported:    true,
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityWarning},

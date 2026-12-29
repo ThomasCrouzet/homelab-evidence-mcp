@@ -13,6 +13,7 @@ import (
 func proxmoxKind() registry.Kind {
 	return registry.Kind{
 		Name:              proxmox.Kind,
+		AttributeSchemas:  proxmoxAttributeSchemas(),
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityWarning},
 		Capabilities:      []string{"service_status", "incident_context", "resource_state", "task_history"},

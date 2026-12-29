@@ -13,6 +13,7 @@ import (
 func adguardHomeKind() registry.Kind {
 	return registry.Kind{
 		Name:              adguardhome.Kind,
+		AttributeSchemas:  adguardHomeAttributeSchemas(),
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityWarning},
 		Capabilities:      []string{"service_status", "incident_context", "dns_status", "dns_stats", "query_log"},

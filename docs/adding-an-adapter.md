@@ -10,8 +10,8 @@ conformance case file. See [conformance suite](#conformance-suite).
 - `config.BindingCodec` decodes and validates the service binding. Each kind
   registers its codec in its own file.
 - `registry.Kind` describes one source kind. It holds the name, the tools, the
-  counted severities, the capability words, the codec, the client constructor,
-  and the read functions.
+  counted severities, the capability words, the attribute schemas, the codec,
+  the client constructor, and the read functions.
 - `registry.Catalog` holds the descriptors in rank order. `Catalog.Validate`
   reports every incomplete or duplicate descriptor.
 - `builtinKinds` in `internal/mcpserver/kinds.go` lists the descriptors. The
@@ -69,6 +69,11 @@ The examples use the kind `prom`.
    returns a `registry.Kind` with these fields:
 
    - `Name`: the constant from step 1.
+   - `AttributeSchemas`: the permitted attribute keys of each evidence kind
+     that the adapter emits. Give each key its value shape and its provenance.
+     See [attribute schemas](attribute-schemas.md). The allowlist omits and
+     counts each attribute that this map does not declare. For a prefix rule,
+     allowlist the dynamic part of the key before the adapter builds it.
    - `Tools`: the tools that read the kind.
    - `SummarySeverities`: the severities that `factual_summary` counts.
    - `Capabilities`: the doctor capability words.
@@ -169,7 +174,7 @@ See [timestamp quality](evidence-model.md#timestamp-quality).
 
 - `Catalog.Validate` refuses a duplicate kind and a name that does not match
   `^[a-z][a-z0-9_]{0,63}$`. It also refuses a missing tool, capability word,
-  severity, codec, rank, or client constructor.
+  severity, codec, rank, attribute schema, or client constructor.
 - It refuses a tool without its read functions, and a kind that the doctor
   cannot check.
 - It refuses a kind without a feature word. Each kind gives its own kind name,
@@ -417,7 +422,16 @@ func (c *exampleClient) read(ctx context.Context, serviceID, target string) ([]e
 // exampleKind describes the example kind.
 func exampleKind() registry.Kind {
 	return registry.Kind{
-		Name:              "example",
+		Name: "example",
+		AttributeSchemas: map[evidence.Kind]evidence.AttributeSchema{
+			evidence.KindMetricSample: {
+				Version: evidence.AttributeSchemaVersion,
+				Rules: map[string]evidence.AttrRule{
+					"source_time_known": {Shape: evidence.ShapeBool},
+					"source_zone_known": {Shape: evidence.ShapeBool},
+				},
+			},
+		},
 		Tools:             []registry.Tool{registry.ToolServiceStatus},
 		SummarySeverities: []evidence.Severity{evidence.SeverityInfo, evidence.SeverityWarning},
 		Capabilities:      []string{"state"},
