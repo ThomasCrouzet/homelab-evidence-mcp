@@ -11,7 +11,7 @@ make lint-docs     # Markdown checks
 make lint-private  # Private address scan
 make lint          # gofmt check, go vet, and golangci-lint
 make fuzz          # Short fuzz runs for config, redaction, and six adapter decoders
-make bench         # Repeatable evidence, compact, and decoder benchmarks
+make bench         # Repeatable evidence, redaction, compact, and decoder benchmarks
 make coverage
 make build
 ```

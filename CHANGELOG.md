@@ -18,6 +18,12 @@ This file records project changes. Its format uses
   access, and the limits. A test loads each example.
 - Correct the README, the security policy, and the guides against the code of
   version 0.4.0.
+- Reduce hot-path allocations in the redaction engine. The secret-key checks
+  fold case without an allocation. `SanitizeControl` returns clean text
+  without a copy. Benchmarks measure the change against a recorded baseline.
+- Add the redaction benchmarks to `make bench`. They cover long UTF-8 input,
+  many exact rules, many regular expressions, overlapping matches, and short
+  fields.
 
 ### Fixed
 
