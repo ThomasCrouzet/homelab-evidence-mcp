@@ -8,6 +8,17 @@ This file records project changes. Its format uses
 
 ### Added
 
+- Add three static investigation prompts: `investigate_service`,
+  `triage_failed_crons`, and `explain_coverage_gaps`. A client that supports
+  prompts can discover them with `prompts/list` and call them with
+  `prompts/get` over stdio. A client without prompt support keeps the existing
+  tool behavior. Each prompt returns static text that requires the client to
+  inspect source outcomes, warnings, freshness, and omission fields before a
+  conclusion, and to keep partial coverage and missing data visible. The texts
+  contain no destination, credential, service topology, or evidence payload,
+  and they never interpolate a caller argument. The prompts do not replace
+  host-side prompt-injection defenses. See `docs/tools.md` and
+  `docs/mcp-hosts.md`.
 - Enforce a versioned attribute schema for each source kind and evidence kind.
   The server omits undocumented attribute keys and wrong value shapes at
   collection, before the evidence cache, and counts the omissions in the new

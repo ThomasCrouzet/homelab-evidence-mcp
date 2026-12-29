@@ -20,7 +20,8 @@ make build
 It downloads markdownlint-cli2 on first use.
 `make lint` needs golangci-lint 2.15.0 and defaults to Go toolchain 1.26.12.
 Tests use local fixtures without live homelab credentials.
-The executable E2E suite covers all seven tools and every adapter.
+The executable E2E suite covers all seven tools, the three prompts, and
+every adapter.
 Versioned upstream fixtures and their verification levels are in
 [upstream fixtures](upstream-fixtures.md).
 It saves logs and revision, working-tree, fixture, environment, and result
