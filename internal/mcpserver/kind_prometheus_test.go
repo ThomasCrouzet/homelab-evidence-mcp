@@ -15,7 +15,6 @@ func TestPrometheusLossIsNeverComplete(t *testing.T) {
 		"unmatched_binding":       {MissingRules: 1},
 		"truncated":               {Truncated: true},
 		"partial_fetch":           {Partial: true},
-		"retention_limited":       {RetentionLimited: true},
 	} {
 		outcome := evidence.SourceOutcome{Status: "ok", Complete: true}
 		applyPrometheusResult(&outcome, result)

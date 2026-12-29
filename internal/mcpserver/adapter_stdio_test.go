@@ -163,7 +163,7 @@ services:
     display_name: Fixture
     sources:
       gatus: { source: gatus, endpoint_key: missing-endpoint }
-      loki: { source: loki, selector: '{app="fixture"}' }
+      loki: { source: loki, selector: '{app="fixture"}', retention: 24h }
       ntfy: { source: ntfy, topic: secret-topic }
       beszel: { source: beszel, system_name: page-two-host }
   - id: incomplete

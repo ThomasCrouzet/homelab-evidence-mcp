@@ -130,7 +130,7 @@ services:
   - id: timeline
     sources:
       gatus: { source: gatus, endpoint_key: same-second }
-      loki: { source: loki, selector: '{container="timeline-app"}' }
+      loki: { source: loki, selector: '{container="timeline-app"}', retention: 24h }
   - id: ahead
     sources:
       gatus: { source: gatus, endpoint_key: ahead-clock }
@@ -339,7 +339,7 @@ services:
   - id: busy
     sources:
       gatus: { source: gatus, endpoint_key: busy }
-      loki: { source: loki, selector: '{container="app"}' }
+      loki: { source: loki, selector: '{container="app"}', retention: 24h }
       healthchecks: { source: hc, check_name: job }
   - id: ahead
     sources:

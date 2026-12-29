@@ -31,7 +31,7 @@ sources:
 services:
   - id: svc
     sources:
-      loki: { source: loki, selector: '%s' }
+      loki: { source: loki, selector: '%s', retention: 24h }
 `, selector)
 	}
 
@@ -109,7 +109,7 @@ sources:
 services:
   - id: api
     sources:
-      loki: { source: loki, selector: '{container="frontend",note="x}y",container="backend"}' }
+      loki: { source: loki, selector: '{container="frontend",note="x}y",container="backend"}', retention: 24h }
 `, loki.URL)
 	if err := os.WriteFile(configPath, []byte(configText), 0o600); err != nil {
 		t.Fatal(err)

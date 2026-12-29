@@ -133,6 +133,25 @@ type SourceOutcome struct {
 	// RetentionLimited reports that the source keeps a bounded history and the
 	// adapter cannot prove full coverage of the requested window.
 	RetentionLimited bool `json:"retention_limited,omitempty"`
+	// CoveredStart and CoveredEnd bound the part of the requested window that
+	// the source proves it observed. They stay absent when the source cannot
+	// prove an interval. See AnnotateOutcomeCoverage.
+	CoveredStart *time.Time `json:"covered_start,omitempty"`
+	CoveredEnd   *time.Time `json:"covered_end,omitempty"`
+	// CoverageUnknown reports that the source cannot prove an interval of the
+	// requested window. CoverageReason gives the stable cause.
+	CoverageUnknown bool   `json:"coverage_unknown,omitempty"`
+	CoverageReason  string `json:"coverage_reason,omitempty"`
+	// SnapshotWindow marks a windowed read that served the current snapshot of
+	// the source instead of enumerating the requested window. The window
+	// collectors set it, and AnnotateOutcomeCoverage reads it. It stays out of
+	// the wire format.
+	SnapshotWindow bool `json:"-"`
+	// CollectedAt is the collection time of the oldest response the read
+	// served. RunSource sets it from the source cache record. A collector
+	// evaluates a time-dependent verdict at this time, so a cache hit keeps
+	// the verdict of the original collection. It stays out of the wire format.
+	CollectedAt time.Time `json:"-"`
 	// UnknownTimeRecords counts records without a usable source time.
 	UnknownTimeRecords int `json:"unknown_time_records,omitempty"`
 	// TimestampQuality gives the weakest timestamp quality of the collected

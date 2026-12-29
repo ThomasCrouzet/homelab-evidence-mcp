@@ -39,6 +39,9 @@ services:
       loki:
         source: loki-main
         selector: '{container="media"}'
+        # The fixture window is five months before the read time. This
+        # retention covers it, so the demo read can prove coverage.
+        retention: 8760h
       healthchecks:
         source: healthchecks-main
         check_tags: [media]

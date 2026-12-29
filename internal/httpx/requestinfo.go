@@ -102,6 +102,21 @@ func (i *RequestInfo) recordDisabled() {
 	i.disabled = true
 }
 
+// OldestCollected gives the collection time of the oldest response this read
+// used, from the source cache record. A fresh response records its own
+// collection time, and a cache hit records the time of the cached entry. It is
+// zero when the read used no response. A collector evaluates a time-dependent
+// verdict at this time, so a cache hit keeps the verdict of the original
+// collection.
+func (i *RequestInfo) OldestCollected() time.Time {
+	if i == nil {
+		return time.Time{}
+	}
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.oldestCollected
+}
+
 // Snapshot gives a stable cache state and the age of the oldest snapshot used.
 func (i *RequestInfo) Snapshot() (string, int64) {
 	if i == nil {

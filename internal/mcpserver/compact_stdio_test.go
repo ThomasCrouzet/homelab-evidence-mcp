@@ -109,7 +109,7 @@ services:
   - id: noisy
     sources:
       gatus: { source: gatus, endpoint_key: api }
-      loki: { source: loki, selector: '{container="api"}' }
+      loki: { source: loki, selector: '{container="api"}', retention: 24h }
 `, configBudget, gatus.URL, loki.URL)
 		if err := os.WriteFile(configPath, []byte(configText), 0o600); err != nil {
 			t.Fatal(err)

@@ -82,7 +82,7 @@ func TestCompactIncident_SummaryKeepsOmittedSourceWarning(t *testing.T) {
 	}
 }
 
-func TestCompactIncident_MetadataOverflowIsAnError(t *testing.T) {
+func TestCompactIncident_MetadataOverflowDropsOutcomesBeforeFailing(t *testing.T) {
 	bundle := evidence.Bundle{ServiceID: "svc"}
 	for index := 0; index < 200; index++ {
 		bundle.Sources = append(bundle.Sources, evidence.SourceOutcome{
@@ -94,8 +94,23 @@ func TestCompactIncident_MetadataOverflowIsAnError(t *testing.T) {
 			Complete:   false,
 		})
 	}
-	if _, err := compactIncident(builtinCatalog(), bundle, 1, 8192); err == nil {
-		t.Fatal("metadata-only overflow must fail closed")
+	// The byte budget drops the full outcomes before it fails. A response
+	// with no source left still states the trim.
+	got, err := compactIncident(builtinCatalog(), bundle, 1, 8192)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.ByteBudgetTruncated {
+		t.Fatal("byte_budget_truncated is false, want true after dropping outcomes")
+	}
+	if len(got.Sources) >= 200 {
+		t.Fatalf("sources=%d, want fewer than 200 after dropping", len(got.Sources))
+	}
+
+	// A budget that cannot hold even the empty bundle fails closed.
+	empty := evidence.Bundle{ServiceID: "svc"}
+	if _, err := compactIncident(builtinCatalog(), empty, 1, 1); err == nil {
+		t.Fatal("a budget below the empty bundle must fail closed")
 	}
 }
 

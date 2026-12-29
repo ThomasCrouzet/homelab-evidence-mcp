@@ -20,6 +20,13 @@ carries the same facts in pretty-printed JSON.
   `exact_timestamps`, `low_confidence_timestamps`,
   `collection_derived_timestamps`, and `missing_timestamps`, plus
   `clock_offset_seconds` and `clock_offset_resolution_seconds`.
+- A source outcome reports optional `covered_start`, `covered_end`,
+  `coverage_unknown`, and `coverage_reason`. They state the proven coverage
+  interval of the source. `coverage_reason` is `source_failed`,
+  `unsupported_history`, `retention_limited`, `unknown_history_coverage`,
+  `truncated`, `missing_timestamps`, `empty_result`, `source_partial`, or
+  `distinct_instants`. See
+  [coverage intervals](evidence-model.md#coverage-intervals).
 - `severity` is `info`, `warning`, `error`, `critical`, or `unknown`.
 - `freshness` is `live`, `recent`, `stale`, `unknown`, `cached`, or `missing`.
 - `source` and source outcome `kind` are `gatus`, `docker`, `loki`,

@@ -235,7 +235,7 @@ func (a *App) readScope(ctx context.Context, members []*scopeMember, window regi
 			}
 			member.add(byKey[bindingKey(binding)])
 		}
-		member.finish()
+		member.finish(window.Start, window.End)
 	}
 	return origins
 }
@@ -291,12 +291,13 @@ func (m *scopeMember) add(read *scopeRead) {
 }
 
 // finish sorts the evidence of a member and sets its outcome after its reads.
-func (m *scopeMember) finish() {
+func (m *scopeMember) finish(start, end time.Time) {
 	evidence.SortItems(m.items)
 	evidence.SortOutcomes(m.sources)
 	normalizeOutcomes(m.sources)
 	evidence.AnnotateItemTimes(m.items)
 	evidence.AnnotateOutcomeTimes(m.sources, m.items)
+	evidence.AnnotateOutcomeCoverage(m.sources, m.items, start, end)
 
 	complete, anyOK, configured := outcomeCoverage(m.sources)
 	switch {
@@ -500,6 +501,8 @@ func dropWidestMemberItem(bundle *evidence.Bundle) (evidence.Item, bool) {
 
 // dropSourceOutcome drops one full source outcome. A complete outcome goes
 // first and a failed one goes last, because a failure has the most detail.
+// A service call has no scope summary, so it counts no drop; its
+// byte_budget_truncated flag states the trim.
 func dropSourceOutcome(bundle *evidence.Bundle) bool {
 	if len(bundle.Sources) == 0 {
 		return false
@@ -520,7 +523,9 @@ func dropSourceOutcome(bundle *evidence.Bundle) bool {
 		}
 	}
 	bundle.Sources = slices.Delete(bundle.Sources, drop, drop+1)
-	bundle.Scope.OmittedSourceOutcomes++
+	if bundle.Scope != nil {
+		bundle.Scope.OmittedSourceOutcomes++
+	}
 	return true
 }
 

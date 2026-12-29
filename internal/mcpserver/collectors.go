@@ -159,6 +159,32 @@ func collectLoki(ctx context.Context, host registry.Host, serviceID string, ref 
 	})
 	markTruncated(&outcome, false, localTruncated)
 	markDiscarded(&outcome, stats.Discarded())
+	// Loki does not document its retention. A windowed read cannot prove
+	// full coverage when the binding states no retention, or when the window
+	// starts before the stated retention. The verdict is evaluated at the
+	// collection time of the read, not at the wall clock of this call, so a
+	// source cache hit keeps the verdict of the original collection. A more
+	// specific loss that markTruncated or markDiscarded already named keeps
+	// its reason.
+	if outcome.Status == "ok" && !start.IsZero() && !end.IsZero() {
+		collectedAt := outcome.CollectedAt
+		if collectedAt.IsZero() {
+			collectedAt = time.Now().UTC()
+		}
+		switch {
+		case ref.Retention <= 0:
+			outcome.Complete = false
+			if outcome.Reason == "" {
+				outcome.Reason = "unknown_history_coverage"
+			}
+		case start.Before(collectedAt.Add(-ref.Retention)):
+			outcome.RetentionLimited = true
+			outcome.Complete = false
+			if outcome.Reason == "" {
+				outcome.Reason = "retention_limited"
+			}
+		}
+	}
 	markEmpty(&outcome)
 	return outcome, items
 }
@@ -712,7 +738,13 @@ func unsupportedHistory(sourceName string, kind evidence.SourceKind) evidence.So
 	}
 }
 
+// markSnapshotHistory marks a windowed read that served the current snapshot
+// of the source. The coverage annotation reads the mark: the read does not
+// enumerate the requested window, so the source dates of its records prove no
+// part of it. A window that ends in the past keeps the unsupported_history
+// reason.
 func markSnapshotHistory(outcome *evidence.SourceOutcome, _, end time.Time) {
+	outcome.SnapshotWindow = true
 	if outcome.Status != "ok" {
 		return
 	}

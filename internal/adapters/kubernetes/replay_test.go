@@ -92,8 +92,8 @@ func TestReplayKubernetesV1_36(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if window.Partial || window.Truncated || window.RetentionLimited || len(window.Items) != 4 {
-		t.Fatalf("window items=%d partial=%t truncated=%t retention_limited=%t", len(window.Items), window.Partial, window.Truncated, window.RetentionLimited)
+	if window.Partial || window.Truncated || len(window.Items) != 4 {
+		t.Fatalf("window items=%d partial=%t truncated=%t", len(window.Items), window.Partial, window.Truncated)
 	}
 	var backOff, deleted bool
 	for _, item := range window.Items {

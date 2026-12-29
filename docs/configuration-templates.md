@@ -162,7 +162,9 @@ It contains sources `gatus`, `docker`, and `loki`, and the service
   remove the `auth` block if no proxy asks for one. The adapter sends
   `GET /loki/api/v1/query_range` only. Labels and log text are redacted, and
   labels outside the allowlist stay out. Log lines are `untrusted` and size
-  limited.
+  limited. Set the optional `retention` value of the binding to the retention
+  span of your Loki server, such as `720h`. Without it, every windowed read
+  reports `unknown_history_coverage` and `complete: false`.
 
 ### `metrics`
 

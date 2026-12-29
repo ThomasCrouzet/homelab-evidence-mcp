@@ -94,7 +94,12 @@ The sources set `observed_at` as follows:
   `discarded`, and the snapshot reports `partial_invalid_records` with
   `complete: false`; the latest valid result stays in the response. See
   [Gatus snapshot coverage](gatus-snapshot-coverage.md).
-- **Loki**: `observed_at` contains the nanosecond line timestamp.
+- **Loki**: `observed_at` contains the nanosecond line timestamp. The read
+  reports `unknown_history_coverage` and `complete: false` when the binding
+  sets no `retention`, because Loki does not document its retention. With a
+  `retention`, a window that starts before `now - retention` reports
+  `retention_limited: true` and `complete: false`. A window inside the
+  stated retention can report `complete: true`.
 - **Healthchecks**: `observed_at` contains the current-state collection time in
   snapshot mode. In transition mode it contains the source transition time.
   The `last_ping` value stays in an attribute.
@@ -363,6 +368,9 @@ Execution status and evidence coverage are separate:
   `clock_offset_seconds` and `clock_offset_resolution_seconds` report the
   measured clock lead. See
   [Timestamp quality](evidence-model.md#timestamp-quality).
+- `covered_start`, `covered_end`, `coverage_unknown`, and `coverage_reason`
+  state the proven coverage interval of the source. See
+  [Coverage intervals](evidence-model.md#coverage-intervals).
 
 A multi-source result sets `complete` for the whole result. An `ok` source with
 `complete: false` means the source answered only part of the request. A
@@ -380,6 +388,120 @@ and reason in `sources`. A valid empty log search stays successful.
 service has no binding. The first six kinds always report it. A later kind
 reports it only when the configuration has a source of that kind. `skipped`
 means the tool does not query that source.
+
+## Coverage intervals
+
+Each source outcome can state the part of the requested window that the source
+proves it observed. Four optional fields carry this coverage:
+
+- `covered_start` and `covered_end` bound the proven interval. They stay absent
+  when the source cannot prove an interval.
+- `coverage_unknown` is true when the source cannot prove an interval of the
+  requested window.
+- `coverage_reason` gives a stable code for unknown coverage:
+  `source_failed`, `unsupported_history`, `retention_limited`,
+  `unknown_history_coverage`, `truncated`, `missing_timestamps`,
+  `empty_result`, `source_partial`, or `distinct_instants`.
+
+The requested window stays separate from the proven coverage.
+`incident_context` publishes the window as `requested_start` and
+`requested_end`. `search_logs` and `failed_crons` publish it as
+`effective_start` and `effective_end`. `service_status` queries no window, so
+its coverage fields describe the proven instants of the current snapshot, not
+a part of a requested window. One proven instant gives a covered interval of
+that instant. Distinct proven instants give `coverage_unknown` with
+`distinct_instants`, because no record proves the interval between them. The
+outcome fields hold only what the source proves.
+
+The server sets the coverage with these rules:
+
+1. A complete windowed read that enumerates the requested window proves it
+   whole, when at least one of its records carries a source date.
+   `covered_start` equals the requested start. `covered_end` equals the
+   requested end, clamped to the latest read time of the matched records,
+   because the source cannot prove it observed time that had not elapsed at
+   the read. The interval includes
+   the empty parts of the proven range. A read enumerates the window when the
+   source answers for that window, such as a log query with a start and an
+   end. When the requested window lies entirely after the read time, no
+   interval is proven.
+2. A complete windowed read that serves a current snapshot proves only its
+   collection-derived instants, never the whole window. Such a read does not
+   enumerate the window. A source date on its records states when the source
+   collected that state. It proves no part of the window. Equal
+   collection-derived instants prove one interval, so `covered_start` equals
+   `covered_end`. Distinct collection-derived instants prove no interval. When
+   at least one record exists and no record carries a collection-derived
+   time, the read reports `coverage_unknown: true` with `retention_limited`,
+   because a snapshot keeps one sample per series.
+3. Any other complete read proves only the instants of its records. An exact,
+   a low-confidence, or a collection-derived time proves one instant. Equal
+   instants prove one interval, so `covered_start` equals `covered_end`.
+4. A complete read with distinct proven instants proves each instant, not the
+   interval between them. It reports `coverage_unknown: true` with
+   `distinct_instants`.
+5. A partial read reports `coverage_unknown: true` with its cause, with or
+   without proven records. It proves no interval between its records, because
+   a rotation or a page cut can drop a record anywhere, including between two
+   returned records. A partial read is incomplete, retention-limited, or
+   truncated.
+6. A read without a proven instant reports `coverage_unknown: true` with its
+   cause. An empty result never proves health or coverage.
+7. A failed read reports `source_failed`. A snapshot-only source in a past
+   window reports `unsupported_history`. A source without a binding or a query
+   reports no coverage fields, because it stays outside request coverage.
+
+The cause codes follow the outcome state, in this order. `retention_limited`,
+`unknown_history_coverage`, and `truncated` apply when the outcome states them,
+by reason or by flag. The `reason` field wins over the flags. A read whose
+`reason` names one of these causes reports that cause. A flag applies only
+when the `reason` names no cause. `retention_limited` also applies to a
+snapshot window read whose records carry no collection-derived time.
+`missing_timestamps` applies when records exist, none carries a usable time,
+and the read is neither partial nor a snapshot window read. `empty_result`
+applies when no record exists and the reason is empty, `empty_result`, or
+`status_filter_no_match`.
+`source_partial` applies to any other incomplete read, and to a complete read
+whose requested window lies entirely after the read time, because no part of
+that window was observed. The outcome `reason` field names the specific cause
+of an incomplete read, such as `request_budget_exceeded`, `partial_fetch`,
+`retry_exhausted`, `authentication_failed`, `missing_identity`,
+`omitted_checks`, `partial_invalid_records`, `unmatched_binding`, or
+`identity_unverified`.
+
+A source cache hit keeps the `observed_at` of the original collection. The
+`retrieved_at` of each item moves to the cache read time, so the proven
+`covered_end` of a windowed read can move forward to that read, by up to the
+cache TTL. The cache never clears `coverage_unknown` and never changes
+`coverage_reason`. The retention verdict of a Loki, Prometheus, or Kubernetes
+read is evaluated at the collection time of the read, so a cache hit keeps the
+verdict of the original collection. The interval describes the collected read,
+before a selection limit or the byte budget omits items. `search_logs` with
+several log sources shares one line limit between them and annotates after the
+share, so a source that
+loses lines to the share reports `coverage_unknown` with `truncated`.
+
+The coverage fields do not change `complete`. A complete empty read keeps
+`complete: true` and reports `coverage_unknown` with `empty_result`: the source
+answered the whole request, but no record proves an interval. Every source
+keeps its own outcome in `sources`. The byte budget of a response can drop a
+full outcome when the items are gone. It drops a complete outcome first and a
+failed one last. A scope response counts each drop in
+`scope.omitted_source_outcomes`. An `incident_context` response states the
+trim with `byte_budget_truncated`. A source with unknown coverage stays
+visible next to the proven intervals of the other sources, unless the byte
+budget drops its outcome.
+
+The fields are optional. Older clients that ignore unknown JSON fields keep
+their behavior. The text block and the structured content of one result carry
+the same coverage facts.
+
+Each outcome adds about 60 to 130 bytes for the coverage fields, depending on
+which of them are present. A proven interval costs the most, because
+`covered_start` and `covered_end` carry two timestamps. An outcome with
+unknown coverage costs less, because it carries `coverage_unknown` and
+`coverage_reason` instead. Raise `limits.max_incident_response_bytes` when a
+response with many sources approaches its budget.
 
 ## Honesty rules
 

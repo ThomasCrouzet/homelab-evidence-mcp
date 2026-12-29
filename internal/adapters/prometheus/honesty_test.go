@@ -32,27 +32,6 @@ func TestSnapshotAnnotationStaysOut(t *testing.T) {
 	}
 }
 
-// TestWindowRetentionUsesTheAgeOfTheWindow detects a short window that lies
-// before the retention. The server answers it with an empty matrix and no
-// error, so a complete result would state that nothing occurred.
-func TestWindowRetentionUsesTheAgeOfTheWindow(t *testing.T) {
-	cli := newClient(t, func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[]}}`))
-	})
-	ref := testRef()
-	ref.Retention = 24 * time.Hour
-	for age, want := range map[time.Duration]bool{48 * time.Hour: true, 2 * time.Hour: false} {
-		start := testNow.Add(-age)
-		res, err := cli.Window(context.Background(), testServiceID, ref, start, start.Add(time.Hour), 100)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if res.RetentionLimited != want {
-			t.Errorf("a window that starts %s ago: retention_limited %t, want %t", age, res.RetentionLimited, want)
-		}
-	}
-}
-
 // TestSourceCacheHitKeepsTheCollectionTime detects a cache hit that moves the
 // time of a rule state. The time of the current read is retrieved_at.
 func TestSourceCacheHitKeepsTheCollectionTime(t *testing.T) {

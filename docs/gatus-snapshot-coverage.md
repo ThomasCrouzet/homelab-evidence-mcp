@@ -44,10 +44,14 @@ unchanged.
 
 ## Empty and undated endpoints
 
-An endpoint with an empty `results` list reports `reason: empty_result`. The
-item has no `success_known` attribute because no result exists. It keeps
-`severity: unknown` and `freshness: unknown`. Coverage is complete because the
-adapter read the full empty list. The endpoint state is unknown, not healthy.
+An endpoint with an empty `results` list reports `reason: empty_result` with
+`complete: true`. The item has no `success_known` attribute because no result
+exists. It keeps `severity: unknown` and `freshness: unknown`. The adapter read
+the full empty list, so the source answered the whole request. No record proves
+an interval, so the outcome also reports `coverage_unknown: true` with
+`coverage_reason: empty_result`. See
+[Coverage intervals](evidence-model.md#coverage-intervals). The endpoint state
+is unknown, not healthy.
 
 An endpoint whose results are all undated increments `discarded` for every
 result. It reports `reason: partial_invalid_records` and `complete: false`.

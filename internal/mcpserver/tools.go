@@ -295,6 +295,8 @@ func (a *App) toolServiceStatus(ctx context.Context, _ *mcp.CallToolRequest, in 
 		}
 		evidence.AnnotateItemTimes(items)
 		evidence.AnnotateOutcomeTimes(sources, items)
+		// A snapshot call has no requested window.
+		evidence.AnnotateOutcomeCoverage(sources, items, time.Time{}, time.Time{})
 		retrieved := len(items)
 		items, selectionTruncated := evidence.KeepWorstNewest(items, a.Cfg.Limits.MaxEvidenceItems)
 		if items == nil {
@@ -414,6 +416,7 @@ func (a *App) toolIncidentContext(ctx context.Context, _ *mcp.CallToolRequest, i
 		}
 		evidence.AnnotateItemTimes(items)
 		evidence.AnnotateOutcomeTimes(sources, items)
+		evidence.AnnotateOutcomeCoverage(sources, items, winStart, winEnd)
 		bundle := correlation.BuildTimeline(a.catalog, svc.ID, winStart, winEnd, items, sources, buildMax)
 		if configured == 0 {
 			complete = false
@@ -556,6 +559,7 @@ func (a *App) toolSearchLogs(ctx context.Context, _ *mcp.CallToolRequest, in sea
 		}
 		evidence.AnnotateItemTimes(items)
 		evidence.AnnotateOutcomeTimes(outcomes, items)
+		evidence.AnnotateOutcomeCoverage(outcomes, items, winStart, winEnd)
 		complete, truncated := true, false
 		for _, o := range outcomes {
 			if !o.Complete {
@@ -678,6 +682,7 @@ func (a *App) toolFailedCrons(ctx context.Context, _ *mcp.CallToolRequest, in fa
 		}
 		evidence.AnnotateItemTimes(items)
 		evidence.AnnotateOutcomeTimes(sources, items)
+		evidence.AnnotateOutcomeCoverage(sources, items, winStart, winEnd)
 		retrieved := len(items)
 		items, selectionTruncated := evidence.KeepWorstNewest(items, a.Cfg.Limits.MaxEvidenceItems)
 		if items == nil {

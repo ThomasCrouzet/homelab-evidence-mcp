@@ -80,6 +80,8 @@
       "discarded": 0,
       "omitted": 0,
       "retention_limited": true,
+      "coverage_unknown": true,
+      "coverage_reason": "retention_limited",
       "timestamp_quality": "exact",
       "exact_timestamps": 1,
       "cache_state": "miss",

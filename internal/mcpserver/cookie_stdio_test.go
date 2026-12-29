@@ -71,6 +71,7 @@ services:
       loki:
         source: loki
         selector: '{container="cookie-fixture"}'
+        retention: 24h
 `, upstream.URL)
 	if err := os.WriteFile(configPath, []byte(configText), 0o600); err != nil {
 		t.Fatal(err)

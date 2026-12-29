@@ -866,7 +866,8 @@ func scopeCallError(t *testing.T, ctx context.Context, session *mcp.ClientSessio
 
 // TestStdioIncidentServiceScopeCompatibility detects a change to a call with
 // only service_id. The golden file is the output of an executable of commit
-// 572a660, captured with HEM_E2E_BINARY set and HEM_SCOPE_CAPTURE=1.
+// d80d331, captured with HEM_E2E_BINARY set and HEM_SCOPE_CAPTURE=1. Recapture
+// it after an output change, and name the new revision here.
 func TestStdioIncidentServiceScopeCompatibility(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()

@@ -38,7 +38,7 @@ func limitsApp(t *testing.T, text string) *App {
 func lokiServices(count int) string {
 	var out strings.Builder
 	for index := range count {
-		fmt.Fprintf(&out, "  - id: svc-%d\n    sources:\n      loki: { source: loki, selector: '{app=\"a%d\"}' }\n", index, index)
+		fmt.Fprintf(&out, "  - id: svc-%d\n    sources:\n      loki: { source: loki, selector: '{app=\"a%d\"}', retention: 24h }\n", index, index)
 	}
 	return out.String()
 }

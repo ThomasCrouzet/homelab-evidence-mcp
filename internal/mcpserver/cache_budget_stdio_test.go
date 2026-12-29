@@ -76,10 +76,10 @@ sources:
 services:
   - id: logs
     sources:
-      loki: { source: loki, selector: '{container="fixture"}' }
+      loki: { source: loki, selector: '{container="fixture"}', retention: 24h }
   - id: huge
     sources:
-      loki: { source: loki, selector: '{container="huge"}' }
+      loki: { source: loki, selector: '{container="huge"}', retention: 24h }
 `, upstream.URL)
 	if err := os.WriteFile(configPath, []byte(configText), 0o600); err != nil {
 		t.Fatal(err)

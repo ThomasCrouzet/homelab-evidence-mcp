@@ -218,17 +218,17 @@ sources:
 services:
   - id: both
     sources:
-      loki: { source: loki, selector: '{app="example"}' }
+      loki: { source: loki, selector: '{app="example"}', retention: 24h }
       opensearch: %s
   - id: loki-only
     sources:
-      loki: { source: loki, selector: '{app="example"}' }
+      loki: { source: loki, selector: '{app="example"}', retention: 24h }
   - id: search-only
     sources:
       opensearch: %s
   - id: loki-and-health
     sources:
-      loki: { source: loki, selector: '{app="example"}' }
+      loki: { source: loki, selector: '{app="example"}', retention: 24h }
       opensearch: { source: search }
   - id: search-no-indices
     sources:

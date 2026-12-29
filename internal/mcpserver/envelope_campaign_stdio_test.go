@@ -356,14 +356,14 @@ services:
     sources:
       gatus: { source: gatus, endpoint_key: campaign }
       docker: { source: docker, container_name: campaign-app }
-      loki: { source: loki, selector: '{container="campaign"}' }
+      loki: { source: loki, selector: '{container="campaign"}', retention: 24h }
       healthchecks: { source: hc, check_tags: [current] }
   - id: cron-history
     sources:
       healthchecks: { source: hc, check_name: nightly, history_mode: transitions }
   - id: slow-logs
     sources:
-      loki: { source: loki, selector: '{container="slow"}' }
+      loki: { source: loki, selector: '{container="slow"}', retention: 24h }
 `, options.maxCallsPerMinute, options.maxConcurrentTools, gatus.URL, docker.URL, loki.URL, healthchecks.URL)
 	if err := os.WriteFile(configPath, []byte(configText), 0o600); err != nil {
 		t.Fatal(err)

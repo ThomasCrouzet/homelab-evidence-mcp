@@ -38,7 +38,6 @@ const (
 	messageMax               = 512
 	reasonMax                = 128
 	summaryMax               = 512
-	defaultRetention         = time.Hour
 	defaultMaxItems          = 200
 	// restartWindow bounds the time after a container end that still counts as
 	// a current restart. The default kubelet backoff reaches five minutes, so a
@@ -67,7 +66,6 @@ type Result struct {
 	Forbidden            int
 	Discarded            int
 	UnknownTime          int
-	RetentionLimited     bool
 	// Unattributed counts the events in the window that the label selector
 	// cannot link to the service.
 	Unattributed int
@@ -680,16 +678,14 @@ func podSeverity(phase string, ready bool, restarts, restartWarning int) evidenc
 	}
 }
 
-// Window reads the core v1 event lists of the allowlisted namespaces.
+// Window reads the core v1 event lists of the allowlisted namespaces. The
+// retention verdict is not evaluated here: the mcpserver collector evaluates
+// it at the collection time of the read, so a source cache hit keeps the
+// verdict of the original collection.
 func (c *Client) Window(ctx context.Context, serviceID string, binding Binding, start, end time.Time) (Result, error) {
 	if len(binding.Namespaces) == 0 {
 		return Result{}, errors.New("kubernetes binding has no namespace")
 	}
-	effectiveRetention := binding.EventRetention
-	if effectiveRetention <= 0 {
-		effectiveRetention = defaultRetention
-	}
-	limited := start.Before(c.now().Add(-effectiveRetention))
 	result, err := c.eachNamespace(binding, func(namespace string, budget *requestBudget) (listOutcome, error) {
 		var scope *eventScope
 		var pods listOutcome
@@ -711,7 +707,6 @@ func (c *Client) Window(ctx context.Context, serviceID string, binding Binding, 
 	if err != nil {
 		return Result{}, err
 	}
-	result.RetentionLimited = limited
 	if result.UnknownTime > 0 {
 		result.Partial = true
 	}

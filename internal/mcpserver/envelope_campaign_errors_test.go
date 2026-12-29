@@ -220,7 +220,7 @@ sources:
 services:
   - id: logs
     sources:
-      loki: { source: loki, selector: '{container="app"}' }
+      loki: { source: loki, selector: '{container="app"}', retention: 24h }
   - id: web
     sources:
       gatus: { source: gatus, endpoint_key: web }

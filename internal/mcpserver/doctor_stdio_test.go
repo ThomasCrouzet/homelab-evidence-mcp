@@ -108,11 +108,11 @@ services:
       docker: { source: docker-unauth, container_name: app }
   - id: loki
     sources:
-      loki: { source: loki-forbidden, selector: '{container="app"}' }
+      loki: { source: loki-forbidden, selector: '{container="app"}', retention: 24h }
   - id: mixed
     sources:
       gatus: { source: gatus-good, endpoint_key: good }
-      loki: { source: loki-forbidden, selector: '{container="app"}' }
+      loki: { source: loki-forbidden, selector: '{container="app"}', retention: 24h }
 `
 	if err := os.WriteFile(configPath, []byte(configText), 0o600); err != nil {
 		t.Fatal(err)

@@ -190,7 +190,7 @@ sources:
 		fmt.Fprintf(&config, `  - id: gatus-svc-%d
     sources:
       gatus: { source: gatus-%d, endpoint_key: runtime }
-      loki: { source: loki, selector: '{app="svc-%d"}' }
+      loki: { source: loki, selector: '{app="svc-%d"}', retention: 24h }
 `, index, index, index)
 	}
 	for index := 1; index <= healthchecksSources; index++ {

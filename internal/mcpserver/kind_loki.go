@@ -47,6 +47,14 @@ func lokiKind() registry.Kind {
 				}
 				outcome, items := collectLoki(ctx, host, serviceID, ref, window.Start, window.End, "", "", 1)
 				clearDiagnosticTruncation(&outcome, len(items))
+				// The history coverage is not a diagnostic fault. A discarded
+				// record and a cut stay visible.
+				if outcome.Status == "ok" && (outcome.Reason == "retention_limited" || outcome.Reason == "unknown_history_coverage") {
+					outcome.Reason = ""
+					outcome.Complete = true
+					outcome.RetentionLimited = false
+					markEmpty(&outcome)
+				}
 				return outcome, items
 			},
 		},

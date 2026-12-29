@@ -148,17 +148,17 @@ services:
       docker: { source: docker, container_name: mixed-app }
   - id: loki-empty
     sources:
-      loki: { source: loki, selector: '{container="empty"}' }
+      loki: { source: loki, selector: '{container="empty"}', retention: 24h }
   - id: loki-partial
     sources:
-      loki: { source: loki, selector: '{container="partial"}' }
+      loki: { source: loki, selector: '{container="partial"}', retention: 24h }
   - id: loki-fail
     sources:
-      loki: { source: loki, selector: '{container="fail"}' }
+      loki: { source: loki, selector: '{container="fail"}', retention: 24h }
   - id: mixed
     sources:
       docker: { source: docker, container_name: mixed-app }
-      loki: { source: loki, selector: '{container="fail"}' }
+      loki: { source: loki, selector: '{container="fail"}', retention: 24h }
 `, auditPath, gatusServer.URL, slowGatus.URL, dockerServer.URL, lokiServer.URL)
 	if err := os.WriteFile(configPath, []byte(configText), 0o600); err != nil {
 		t.Fatal(err)

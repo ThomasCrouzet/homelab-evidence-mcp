@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"context"
+	"time"
 
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/adapters/kubernetes"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/config"
@@ -98,20 +99,42 @@ func collectKubernetesWindow(ctx context.Context, host registry.Host, serviceID 
 		return result.Items, nil
 	})
 	applyKubernetesResult(&outcome, result)
+	// The retention verdict is evaluated at the collection time of the read,
+	// not at the wall clock of this call, so a source cache hit keeps the
+	// verdict of the original collection. A binding without a stated event
+	// retention falls back to the adapter default of one hour. A more specific
+	// loss that applyKubernetesResult already named keeps its reason.
+	if outcome.Status == "ok" && !window.Start.IsZero() {
+		effectiveRetention := ref.EventRetention
+		if effectiveRetention <= 0 {
+			effectiveRetention = time.Hour
+		}
+		collectedAt := outcome.CollectedAt
+		if collectedAt.IsZero() {
+			collectedAt = time.Now().UTC()
+		}
+		if window.Start.Before(collectedAt.Add(-effectiveRetention)) {
+			outcome.RetentionLimited = true
+			outcome.Complete = false
+			if outcome.Reason == "" {
+				outcome.Reason = "retention_limited"
+			}
+		}
+	}
 	markEmpty(&outcome)
 	return outcome, items
 }
 
 // applyKubernetesResult reports every loss of a Kubernetes read. A forbidden
 // namespace, a page walk that stopped, an undated event, a discarded record,
-// an item bound, and a window beyond retention each make the read incomplete.
+// an item bound each make the read incomplete. The retention verdict is
+// evaluated in collectKubernetesWindow at the collection time of the read.
 func applyKubernetesResult(outcome *evidence.SourceOutcome, result kubernetes.Result) {
 	if outcome.Status != "ok" {
 		return
 	}
 	outcome.Discarded = result.Discarded
 	outcome.UnknownTimeRecords = result.UnknownTime
-	outcome.RetentionLimited = result.RetentionLimited
 	outcome.LocalTruncated = result.Truncated
 	outcome.Truncated = result.Truncated
 	if result.Truncated {
@@ -137,13 +160,7 @@ func applyKubernetesResult(outcome *evidence.SourceOutcome, result kubernetes.Re
 			// so a Deployment event stays unverified. State the cause.
 			outcome.Error = "the ReplicaSet get route returned HTTP 403, so a Deployment event stays unverified. Grant get on replicasets in the apps group."
 		}
-	case result.RetentionLimited:
-		outcome.Complete = false
-		outcome.Reason = "retention_limited"
 	case result.Truncated:
 		outcome.Reason = "truncated"
-	}
-	if result.RetentionLimited && outcome.Reason == "" {
-		outcome.Reason = "retention_limited"
 	}
 }
