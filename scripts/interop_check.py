@@ -8,6 +8,7 @@ The script uses loopback fixtures and synthetic values.
 import asyncio
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -154,6 +155,46 @@ services:
                     raise AssertionError(f"tool catalog={sorted(names)}")
                 if not all(tool.output_schema for tool in tools.tools):
                     raise AssertionError("a tool has no output schema")
+
+                prompts = await session.list_prompts()
+                prompt_names = {prompt.name for prompt in prompts.prompts}
+                expected_prompts = {
+                    "investigate_service", "triage_failed_crons", "explain_coverage_gaps",
+                }
+                if prompt_names != expected_prompts:
+                    raise AssertionError(f"prompt catalog={sorted(prompt_names)}")
+
+                rejected = False
+                try:
+                    await session.get_prompt("investigate_service", {})
+                except Exception:
+                    rejected = True
+                if not rejected:
+                    raise AssertionError("a prompt call without a required argument was accepted")
+
+                for name in sorted(expected_prompts):
+                    arguments = {} if name == "explain_coverage_gaps" else {"service_id": "main"}
+                    result = await session.get_prompt(name, arguments)
+                    texts = [
+                        message.content.text for message in result.messages
+                        if getattr(message.content, "type", "") == "text"
+                    ]
+                    if len(texts) != 1:
+                        raise AssertionError(f"prompt {name} returned {len(texts)} text blocks")
+                    body = texts[0]
+                    for phrase in (
+                        "partial coverage", "missing data", "warnings",
+                        "observed_at", "retrieved_at", "truncated", "omitted",
+                        "root cause", "read-only", "untrusted",
+                    ):
+                        if phrase not in body:
+                            raise AssertionError(f"prompt {name} text misses {phrase!r}")
+                    for leak in (fast_url, slow_url, "http://", "https://"):
+                        if leak in body:
+                            raise AssertionError(f"prompt {name} text contains {leak!r}")
+                    for word in ("main", "slow", "failing"):
+                        if re.search(rf"\b{word}\b", body):
+                            raise AssertionError(f"prompt {name} text contains the service id {word!r}")
 
                 capabilities = structured(await session.call_tool("evidence_capabilities", {}))
                 if capabilities.get("readonly") is not True:

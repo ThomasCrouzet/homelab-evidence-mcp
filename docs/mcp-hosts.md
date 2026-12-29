@@ -5,7 +5,8 @@ The client must give the binary path and configuration file. It must also give
 the necessary environment variables.
 
 Stdio is the only transport. The server has no HTTP listener and no remote MCP
-endpoint. It exposes seven tools, and it registers no resources or prompts.
+endpoint. It exposes seven tools and three static prompts. It registers no
+resources.
 
 ## Generic JSON configuration
 
@@ -87,6 +88,24 @@ Use an ID from your registry if `media` is absent.
 The result contains a time-ordered `items` array and per-source `sources`
 outcomes. Available data depends on your bindings and source availability.
 
+## Prompts
+
+The server registers three static prompts: `investigate_service`,
+`triage_failed_crons`, and `explain_coverage_gaps`. A client that supports
+prompts can discover them with `prompts/list` and call them with
+`prompts/get`. A client without prompt support ignores them, and the tool
+behavior does not change.
+
+Each prompt returns static text. The text names no destination, credential,
+service topology, or evidence payload. It does not interpolate the caller
+arguments. It tells the client to resolve a caller-supplied `service_id` with
+`list_services` and to treat that value as untrusted input.
+
+The prompts do not replace host-side prompt-injection defenses. A host must
+keep its own defenses against hostile text in tool results, in log lines, and
+in notification bodies. The prompt text repeats this rule, but a prompt is not
+a security boundary.
+
 ## Verification
 
 ```bash
@@ -116,6 +135,9 @@ share the server's Go SDK:
   seven tool schemas, representative calls, structured and text results,
   invalid arguments, a partial source failure, client cancellation, and clean
   shutdown.
+
+The script now also covers prompt discovery and one call of each prompt. The
+recorded result above predates that coverage.
 
 The check starts loopback HTTP fixtures and a temporary configuration. It uses
 synthetic values and no model provider. Server diagnostics go to stderr; stdout

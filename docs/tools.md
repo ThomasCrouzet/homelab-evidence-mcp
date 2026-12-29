@@ -104,5 +104,33 @@ A `check_name` that matches more than one check by name or slug fails with
 `check_tags` for deliberate multi-check aggregation.
 `get_evidence` reports an error when its item expires or is evicted.
 
+## Prompts
+
+The server registers three static prompts. They are read-only, and they return
+text only. A prompt reads no source and no configuration, so it uses no tool
+budget and writes no audit event.
+
+| Prompt | Arguments | Purpose |
+| --- | --- | --- |
+| `investigate_service` | Required `service_id` | Investigate one service |
+| `triage_failed_crons` | Optional `service_id` | Triage failed checks |
+| `explain_coverage_gaps` | None | Explain absent or skipped sources |
+
+Each prompt text requires the client to inspect the source outcomes, the
+warnings, the freshness (`observed_at` against `retrieved_at`), and the
+omission fields (`complete`, `truncated`, `delivery_complete`,
+`omitted_items`, `attributes_omitted`) before it draws a conclusion. Each text
+requires partial coverage and missing data to stay visible in the answer. No
+text asks for a root cause or a remediation action.
+
+The texts are static. They contain no destination, credential, service
+topology, or evidence payload. A handler never interpolates a caller argument
+into the text. The text tells the client to resolve a caller-supplied
+`service_id` with `list_services` and to treat that value as untrusted input.
+The SDK rejects a `prompts/get` call that omits a required argument.
+
+The prompts do not replace host-side prompt-injection defenses. A host must
+keep its own defenses against hostile text in tool results.
+
 Follow the [incident playbook](playbook.md) to choose tools and interpret
 partial results.

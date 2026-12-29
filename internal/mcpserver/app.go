@@ -364,6 +364,7 @@ func (a *App) Server() *mcp.Server {
 		Annotations:  readOnlyAnns(false),
 		OutputSchema: getEvidenceSchema,
 	}, a.toolGetEvidence)
+	addPrompts(s)
 	return s
 }
 

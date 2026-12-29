@@ -3,6 +3,11 @@
 This guide is for operators and MCP clients. The server gives evidence with
 size limits. It does not identify a root cause.
 
+The server also registers three optional static prompts: `investigate_service`,
+`triage_failed_crons`, and `explain_coverage_gaps`. A prompt restates the rules
+of this guide at the moment of investigation. The prompts do not replace
+host-side prompt-injection defenses, and they do not replace this guide.
+
 ## 1. Examine the scope
 
 Use these operations:
