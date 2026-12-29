@@ -15,6 +15,7 @@ make print-version
 make test
 make test-quick
 make test-e2e
+make test-adapter KIND=gatus
 make lint
 make lint-docs
 make lint-private
@@ -32,7 +33,9 @@ build-matrix` writes five release targets in `dist/`. `make test` runs the
 race-enabled package tests with `-skip '^TestStdio'`, then runs
 `scripts/test-e2e.sh` against the real executable. `make test-quick` and `make
 coverage` skip the stdio E2E suite. `make test-e2e` uses a local httptest
-fixture for each source. `make lint` runs go vet, gofmt check, and golangci-lint
+fixture for each source. `make test-adapter KIND=<kind>` runs the package
+tests, conformance cases, and stdio tests of one kind. It does not replace
+`make test`. `make lint` runs go vet, gofmt check, and golangci-lint
 2.15.0. `make lint-docs` runs npx markdownlint-cli2 0.23.2. `make lint-private`
 rejects Tailscale addresses and `*.ts.net`. `make demo` is `go run ./demo`: it
 builds the binary and calls it over stdio with local fixtures. `go test ./demo`

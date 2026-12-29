@@ -63,6 +63,12 @@ self_test() {
   self_test_log silent '=== RUN   TestStdioQuiet
 --- SKIP: TestStdioQuiet (0.00s)'
   check_log silent 'false true'
+  self_test_log mixed '=== RUN   TestStdioInitWriteFailure
+    init_stdio_e2e_test.go:363: ulimit is not available
+--- SKIP: TestStdioInitWriteFailure (0.00s)
+=== RUN   TestStdioQuiet
+--- SKIP: TestStdioQuiet (0.00s)'
+  check_log mixed 'false true'
   if [ "$failures" -ne 0 ]; then
     rm -rf "$dir"
     return 1
@@ -78,6 +84,20 @@ fi
 
 repo_root=$(git rev-parse --show-toplevel)
 repo_root=$(cd "$repo_root" && pwd -P)
+
+# Refuse an unknown HEM_E2E_KIND before any build. The kind table of
+# scripts/test-adapter.sh is the single source of valid kinds. The Go tests
+# TestTestAdapterScriptListsEveryKind and
+# TestTestAdapterScriptMapsKindToItsAdapter guard it against the catalog and
+# the adapter packages.
+if [ -n "${HEM_E2E_KIND:-}" ]; then
+  kind_status=0
+  ( source "$repo_root/scripts/test-adapter.sh"; validate_kind "$HEM_E2E_KIND" ) || kind_status=$?
+  if [ "$kind_status" -ne 0 ]; then
+    exit "$kind_status"
+  fi
+fi
+
 artifact_dir=${HEM_E2E_ARTIFACT_DIR:-${TMPDIR:-/tmp}/homelab-evidence-mcp-e2e}
 mkdir -p "$artifact_dir"
 artifact_dir=$(cd "$artifact_dir" && pwd -P)
@@ -184,6 +204,24 @@ mapfile -t listed_tests < <(
   cd "$repo_root/internal/mcpserver"
   "$test_binary" -test.list '^TestStdio' | grep '^TestStdio' | LC_ALL=C sort
 )
+
+# When HEM_E2E_KIND is set, keep only the tests whose source file configures
+# a source of this kind. The pattern matches the conformance checkE2E rule.
+# A kind that no test file configures leaves an empty list, and the no_tests
+# gate below refuses the run.
+if [ -n "${HEM_E2E_KIND:-}" ]; then
+  kind_pattern="kind: *\"?${HEM_E2E_KIND}\\b"
+  filtered_tests=()
+  for test_name in "${listed_tests[@]}"; do
+    test_file=$(grep -l "^func ${test_name}(" "$repo_root"/internal/mcpserver/*_test.go 2>/dev/null | head -1)
+    if [ -n "$test_file" ] && grep -qE "$kind_pattern" "$test_file"; then
+      filtered_tests+=("$test_name")
+    fi
+  done
+  listed_tests=("${filtered_tests[@]}")
+  command_text="$command_text filtered to kind $HEM_E2E_KIND"
+fi
+
 tests_listed=${#listed_tests[@]}
 groups=3
 if [ "$tests_listed" -lt "$groups" ]; then
@@ -287,6 +325,7 @@ fi
   printf 'binary_sha256: %s\n' "$binary_sha256"
   printf 'binary_version: %s\n' "$binary_version"
   printf 'fixtures: internal/mcpserver/*stdio*_test.go; local httptest HTTP services\n'
+  printf 'kind_filter: %s\n' "${HEM_E2E_KIND:-none}"
   printf 'tests_listed: %s\n' "$tests_listed"
   printf 'tests_started: %s\n' "$tests_started"
   printf 'tests_started_top_level: %s\n' "$tests_started_top_level"

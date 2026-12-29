@@ -1,4 +1,4 @@
-.PHONY: build build-matrix print-version test test-e2e test-quick race lint lint-docs lint-private vet fmt fuzz bench demo clean coverage test-live
+.PHONY: build build-matrix print-version test test-e2e test-quick test-adapter race lint lint-docs lint-private vet fmt fuzz bench demo clean coverage test-live
 
 # The source file is authoritative. Override VERSION only for a local build.
 VERSION ?= $(shell tr -d '[:space:]' < internal/version/version.txt)
@@ -44,6 +44,11 @@ test-e2e:
 # Run fast tests without race detection.
 test-quick:
 	go test ./... -count=1 -skip '^TestStdio'
+
+# Run the tests of one adapter kind. Set KIND to a registered source kind,
+# for example: make test-adapter KIND=gatus
+test-adapter:
+	./scripts/test-adapter.sh "$(KIND)"
 
 coverage:
 	go test ./... -coverprofile=coverage.out -count=1 -skip '^TestStdio'
