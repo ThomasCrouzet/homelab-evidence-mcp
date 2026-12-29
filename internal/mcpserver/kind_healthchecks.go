@@ -13,6 +13,7 @@ import (
 func healthchecksKind() registry.Kind {
 	return registry.Kind{
 		Name:              evidence.SourceHealthchecks,
+		AttributeSchemas:  healthchecksAttributeSchemas(),
 		InstanceClock:     true,
 		AlwaysReported:    true,
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolFailedCrons, registry.ToolIncidentContext},

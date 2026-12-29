@@ -117,7 +117,16 @@ func (c *exampleClient) read(ctx context.Context, serviceID, target string) ([]e
 // exampleKind describes the example kind.
 func exampleKind() registry.Kind {
 	return registry.Kind{
-		Name:              "example",
+		Name: "example",
+		AttributeSchemas: map[evidence.Kind]evidence.AttributeSchema{
+			evidence.KindMetricSample: {
+				Version: evidence.AttributeSchemaVersion,
+				Rules: map[string]evidence.AttrRule{
+					"source_time_known": {Shape: evidence.ShapeBool},
+					"source_zone_known": {Shape: evidence.ShapeBool},
+				},
+			},
+		},
 		Tools:             []registry.Tool{registry.ToolServiceStatus},
 		SummarySeverities: []evidence.Severity{evidence.SeverityInfo, evidence.SeverityWarning},
 		Capabilities:      []string{"state"},

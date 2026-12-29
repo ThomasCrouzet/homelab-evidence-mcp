@@ -117,7 +117,10 @@ func TestCatalogValidateRejectsDuplicateKind(t *testing.T) {
 // word stays open, so that its test sees no other problem.
 func completeKind(name, feature string) Kind {
 	return Kind{
-		Name:              evidence.SourceKind(name),
+		Name: evidence.SourceKind(name),
+		AttributeSchemas: map[evidence.Kind]evidence.AttributeSchema{
+			evidence.KindMetricSample: {Version: evidence.AttributeSchemaVersion, Rules: map[string]evidence.AttrRule{}},
+		},
 		Tools:             []Tool{ToolServiceStatus},
 		SummarySeverities: []evidence.Severity{evidence.SeverityError},
 		Capabilities:      []string{"state"},
@@ -148,5 +151,23 @@ func TestCatalogValidateRequiresFeatureWord(t *testing.T) {
 	}
 	if err := NewCatalog(completeKind("synth", "synth")).Validate(); err != nil {
 		t.Fatalf("a kind with a feature word fails: %v", err)
+	}
+}
+
+// TestCatalogValidateRequiresAttributeSchema proves that a kind without an
+// attribute schema fails the descriptor check. Without the contract, the
+// allowlist cannot know which attributes the adapter may emit.
+func TestCatalogValidateRequiresAttributeSchema(t *testing.T) {
+	kind := completeKind("synth", "synth")
+	kind.AttributeSchemas = nil
+	err := NewCatalog(kind).Validate()
+	if err == nil || !strings.Contains(err.Error(), `kind "synth" has no attribute schema`) {
+		t.Fatalf("error %v", err)
+	}
+	kind = completeKind("synth", "synth")
+	kind.AttributeSchemas[evidence.KindMetricSample] = evidence.AttributeSchema{Version: 99}
+	err = NewCatalog(kind).Validate()
+	if err == nil || !strings.Contains(err.Error(), "has version 99") {
+		t.Fatalf("error %v", err)
 	}
 }

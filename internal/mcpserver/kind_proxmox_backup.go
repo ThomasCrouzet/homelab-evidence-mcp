@@ -14,6 +14,7 @@ import (
 func proxmoxBackupKind() registry.Kind {
 	return registry.Kind{
 		Name:              proxmoxbackup.Kind,
+		AttributeSchemas:  proxmoxBackupAttributeSchemas(),
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext, registry.ToolFailedCrons},
 		SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityWarning},
 		Capabilities:      []string{"service_status", "incident_context", "failed_crons", "resource_state", "task_history"},

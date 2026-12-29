@@ -19,9 +19,10 @@ func gotifyKind() registry.Kind {
 		return collectGotify(ctx, host, serviceID, ref, window)
 	}
 	return registry.Kind{
-		Name:          gotify.Kind,
-		InstanceClock: true,
-		Tools:         []registry.Tool{registry.ToolIncidentContext},
+		Name:             gotify.Kind,
+		AttributeSchemas: gotifyAttributeSchemas(),
+		InstanceClock:    true,
+		Tools:            []registry.Tool{registry.ToolIncidentContext},
 		// A Gotify message carries the integer priority of the sender. The
 		// adapter maps only the warning and error bands, so info does not
 		// count toward the summary.

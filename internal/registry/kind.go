@@ -151,6 +151,11 @@ type Kind struct {
 	Feature string
 	// CompatibilityNote describes the read route of the kind.
 	CompatibilityNote string
+	// AttributeSchemas gives the versioned attribute contract of each evidence
+	// kind that the adapter emits. Validate refuses a kind without it. At
+	// collection, an evidence kind without a schema fails closed: every
+	// attribute is omitted and counted in Item.AttributesOmitted.
+	AttributeSchemas map[evidence.Kind]evidence.AttributeSchema
 	// Binding decodes and validates the service binding of the kind. Its rank
 	// orders the kind in every output.
 	Binding config.BindingCodec
@@ -276,6 +281,15 @@ func descriptorProblems(kind Kind, seen map[evidence.SourceKind]Kind) []string {
 	}
 	if kind.NewAdapter == nil {
 		problems = append(problems, fmt.Sprintf("kind %q has no adapter factory", name))
+	}
+	if kind.AttributeSchemas == nil {
+		problems = append(problems, fmt.Sprintf("kind %q has no attribute schema", name))
+	}
+	for evidenceKind, schema := range kind.AttributeSchemas {
+		if schema.Version != evidence.AttributeSchemaVersion {
+			problems = append(problems, fmt.Sprintf("kind %q attribute schema for %s has version %d, want %d",
+				name, evidenceKind, schema.Version, evidence.AttributeSchemaVersion))
+		}
 	}
 	if kind.Collector.Doctor() == nil {
 		problems = append(problems, fmt.Sprintf("kind %q has no collector function for the doctor", name))

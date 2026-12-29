@@ -12,6 +12,7 @@ import (
 func unifiKind() registry.Kind {
 	return registry.Kind{
 		Name:              unifi.Kind,
+		AttributeSchemas:  unifiAttributeSchemas(),
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityWarning, evidence.SeverityError},
 		Capabilities:      []string{"service_status", "incident_context", "device_state", "client_counts", "snapshot_only"},

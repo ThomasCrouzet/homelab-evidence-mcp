@@ -38,3 +38,29 @@ func BenchmarkKeepNewest200(b *testing.B) {
 		_, _ = KeepNewest(items, 50)
 	}
 }
+
+func BenchmarkFilterAttributes(b *testing.B) {
+	schema := AttributeSchema{
+		Version: AttributeSchemaVersion,
+		Rules: map[string]AttrRule{
+			"line":   {Shape: ShapeString},
+			"tags":   {Shape: ShapeStringList},
+			"labels": {Shape: ShapeStringMap},
+			"nested": {Shape: ShapeObject, Fields: map[string]AttrRule{
+				"state": {Shape: ShapeString},
+				"count": {Shape: ShapeNumber},
+				"flags": {Shape: ShapeList, Elem: &AttrRule{Shape: ShapeBool}},
+			}},
+		},
+	}
+	attrs := map[string]any{
+		"line":   "level=info request served",
+		"tags":   []string{"a", "b"},
+		"labels": map[string]string{"app": "web", "env": "prod"},
+		"nested": map[string]any{"state": "ok", "count": 3, "flags": []any{true, false}},
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_, _ = FilterAttributes(schema, attrs)
+	}
+}

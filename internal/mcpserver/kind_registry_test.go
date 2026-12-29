@@ -54,7 +54,16 @@ func synthKind() registry.Kind {
 		})
 	}
 	return registry.Kind{
-		Name:              "synth",
+		Name: "synth",
+		AttributeSchemas: map[evidence.Kind]evidence.AttributeSchema{
+			evidence.KindMetricSample: {
+				Version: evidence.AttributeSchemaVersion,
+				Rules: map[string]evidence.AttrRule{
+					"source_time_known": {Shape: evidence.ShapeBool},
+					"current":           {Shape: evidence.ShapeBool},
+				},
+			},
+		},
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext, registry.ToolFailedCrons, registry.ToolSearchLogs},
 		SummarySeverities: []evidence.Severity{evidence.SeverityWarning},
 		Capabilities:      []string{"synth_capability"},

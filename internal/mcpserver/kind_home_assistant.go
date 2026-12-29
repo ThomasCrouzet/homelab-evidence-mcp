@@ -13,6 +13,7 @@ import (
 func homeAssistantKind() registry.Kind {
 	return registry.Kind{
 		Name:              homeassistant.Kind,
+		AttributeSchemas:  homeAssistantAttributeSchemas(),
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityError, evidence.SeverityUnknown},
 		Capabilities:      []string{"service_status", "incident_context", "entity_state", "history", "logbook"},

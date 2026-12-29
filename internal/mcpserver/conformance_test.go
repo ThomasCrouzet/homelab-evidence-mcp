@@ -460,6 +460,14 @@ func (p *conformanceProbe) read() conformanceResult {
 	return result
 }
 
+// normalBodies reports that the probe serves the case bodies without an
+// override, so the read is a normal read.
+func (p *conformanceProbe) normalBodies() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.primary == "" && p.reply == nil
+}
+
 // checkRead applies the rules that hold for every read, good or bad.
 func (p *conformanceProbe) checkRead(result *conformanceResult) {
 	r := p.run
@@ -507,6 +515,15 @@ func (p *conformanceProbe) checkRead(result *conformanceResult) {
 			r.fail("item %d does not mark the source text untrusted", index)
 		case item.ObservedAt.IsZero() || item.RetrievedAt.IsZero():
 			r.fail("item %d has an empty time", index)
+		}
+	}
+	if p.normalBodies() {
+		// A normal read omits no attribute. The schema declares every key
+		// that the adapter emits, so an omission is an undeclared key.
+		for index, item := range result.items {
+			if item.AttributesOmitted > 0 {
+				r.fail("item %d of the normal read omits %d attributes, so the schema does not declare every key that the adapter emits", index, item.AttributesOmitted)
+			}
 		}
 	}
 	result.texts = conformanceTexts(outcome, result.items)

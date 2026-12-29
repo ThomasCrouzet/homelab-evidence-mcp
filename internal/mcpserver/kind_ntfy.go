@@ -20,6 +20,7 @@ func ntfyKind() registry.Kind {
 	}
 	return registry.Kind{
 		Name:              evidence.SourceNtfy,
+		AttributeSchemas:  ntfyAttributeSchemas(),
 		InstanceClock:     true,
 		AlwaysReported:    true,
 		Tools:             []registry.Tool{registry.ToolIncidentContext},

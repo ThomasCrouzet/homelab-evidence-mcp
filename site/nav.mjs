@@ -28,6 +28,7 @@ export const sidebar = [
       { slug: 'why-did-my-service-go-down' },
       { slug: 'incident-context' },
       { slug: 'evidence-model' },
+      { slug: 'attribute-schemas' },
       { slug: 'tool-output-schemas' },
     ],
   },

@@ -13,6 +13,7 @@ import (
 func tailscaleKind() registry.Kind {
 	return registry.Kind{
 		Name:              tailscale.Kind,
+		AttributeSchemas:  tailscaleAttributeSchemas(),
 		Tools:             []registry.Tool{registry.ToolServiceStatus, registry.ToolIncidentContext},
 		SummarySeverities: []evidence.Severity{evidence.SeverityWarning, evidence.SeverityError},
 		Capabilities:      []string{"service_status", "incident_context", "device_state", "key_expiry", "snapshot_only"},

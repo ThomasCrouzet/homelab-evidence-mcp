@@ -104,6 +104,7 @@ func (a *App) RunSource(ctx context.Context, sourceName string, kind evidence.So
 	items, err := fn(sctx)
 	for index := range items {
 		items[index].Untrusted = true
+		items[index].AttributesOmitted = a.applyAttributeSchema(kind, &items[index])
 	}
 	evidence.MarkSourceFreshness(items)
 	cacheState, cacheAge := info.Snapshot()
@@ -137,6 +138,27 @@ func (a *App) RunSource(ctx context.Context, sourceName string, kind evidence.So
 		CacheAgeS:  cacheAge,
 		DurationMS: time.Since(t0).Milliseconds(),
 	}, items
+}
+
+// applyAttributeSchema enforces the attribute contract of one collected item
+// before the item can enter the cache or an output. A source kind without a
+// descriptor, or an evidence kind without a schema, fails closed: every
+// attribute is omitted and counted. The count never names a key or a value.
+func (a *App) applyAttributeSchema(sourceKind evidence.SourceKind, item *evidence.Item) int {
+	if item.Attributes == nil {
+		return 0
+	}
+	descriptor, ok := a.catalog.Lookup(sourceKind)
+	if !ok {
+		return evidence.OmitAttributes(item)
+	}
+	schema, ok := descriptor.AttributeSchemas[item.Kind]
+	if !ok {
+		return evidence.OmitAttributes(item)
+	}
+	filtered, omitted := evidence.FilterAttributes(schema, item.Attributes)
+	item.Attributes = filtered
+	return omitted
 }
 
 // NewApp makes adapters and gets tokens.

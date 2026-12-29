@@ -8,6 +8,12 @@ This file records project changes. Its format uses
 
 ### Added
 
+- Enforce a versioned attribute schema for each source kind and evidence kind.
+  The server omits undocumented attribute keys and wrong value shapes at
+  collection, before the evidence cache, and counts the omissions in the new
+  `attributes_omitted` item field. The count never names a key or a value. A
+  source kind or evidence kind without a schema fails closed. Cache reads and
+  compaction keep the same decisions. See `docs/attribute-schemas.md`.
 - Add a documentation site with search, built from `docs/`.
 
 ### Changed
@@ -30,6 +36,12 @@ This file records project changes. Its format uses
 - Count a Home Assistant entity in `omitted` when its logbook response is above
   the byte limit. The read was already partial, but the count did not show the
   entity.
+- Correct the OPNsense `check_run` attribute rule. The adapter emits a
+  boolean that the server derives from the check date of the response. The
+  schema declared a string, so the allowlist omitted the key on each firmware
+  item and counted a false omission. The rule and its table now declare a
+  derived boolean. The conformance suite refuses a normal read whose item
+  omits an attribute.
 
 ## [0.4.0] - 2026-12-23
 
