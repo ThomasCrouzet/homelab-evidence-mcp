@@ -171,6 +171,13 @@ fixed point: the emitted value equals the measured size of the emitted payloads
 plus the allowance. A budget decision uses that same final value, so a digit
 growth cannot hide bytes.
 
+Each drop pass frees about half of the excess bytes. The number of
+serialization passes grows with the logarithm of the excess, not with the item
+count. Each pass also serializes every dropped item to measure the freed
+bytes. The total serialization work therefore grows with the number of omitted
+items. The server measures the whole payload again after each pass, because
+the summary and the warnings change with every omission.
+
 The same rule applies to `service_status`, `search_logs`, `failed_crons`, and
 `get_evidence`. A tool reports an explicit error when the source metadata alone
 cannot fit the budget.
