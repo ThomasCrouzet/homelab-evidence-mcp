@@ -17,9 +17,16 @@ package docscheck
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/pem"
 	"fmt"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -34,6 +41,7 @@ import (
 	"time"
 
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/adapters/adguardhome"
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/adapters/gatus"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/adapters/opnsense"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/adapters/scrutiny"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/adapters/unifi"
@@ -47,6 +55,15 @@ const (
 	proxyFixtureDir    = "../../internal/adapters/upstream/testdata/"
 	proxyExampleListen = "http://127.0.0.1:8081"
 	proxyTestTimeout   = 2 * time.Second
+	// The mTLS example serves HTTPS on a loopback name and names its
+	// certificate files with these placeholder tokens. It uses a DNS name,
+	// not an IP literal, because Caddy matches the client authentication
+	// policy on the TLS server name and clients send none for an IP literal.
+	proxyMTLSListen        = "https://localhost:8443"
+	proxyMTLSCertToken     = "PROXY_CERT_FILE"
+	proxyMTLSKeyToken      = "PROXY_KEY_FILE"
+	proxyMTLSClientCAToken = "CLIENT_CA_FILE"
+	proxyMTLSClientToken   = "CLIENT_CERT_FILE"
 )
 
 // proxyRequest is one request that an adapter sends.
@@ -139,6 +156,9 @@ type proxyExample struct {
 	// authHeader and authPrefix give the header that the proxy injects.
 	authHeader string
 	authPrefix string
+	// mtls reports that the site serves HTTPS and requires one pinned client
+	// certificate. The example names its files with the proxyMTLS* tokens.
+	mtls bool
 	// collect reads the adapter routes against a local upstream.
 	collect func(t *testing.T) ([]proxyRequest, string)
 }
@@ -153,8 +173,9 @@ var proxyRouteQuery = map[string]map[string][]string{
 		"@route_3": {"limit", "offset"},
 		"@route_5": {"limit", "offset"},
 	},
-	"scrutiny": {},
-	"opnsense": {},
+	"scrutiny":   {},
+	"opnsense":   {},
+	"gatus_mtls": {},
 }
 
 var proxyExamples = []proxyExample{
@@ -178,6 +199,10 @@ var proxyExamples = []proxyExample{
 		tls: true, caToken: "OPNSENSE_CA_FILE", needsHost: true,
 		envName: "OPNSENSE_BASIC_AUTH", authHeader: "Authorization", authPrefix: "Basic ",
 		collect: collectOpnsense,
+	},
+	{
+		name: "gatus_mtls", file: "gatus-mtls.caddy", upstream: "GATUS_UPSTREAM",
+		mtls: true, collect: collectGatus,
 	},
 }
 
@@ -406,6 +431,29 @@ func collectOpnsense(t *testing.T) ([]proxyRequest, string) {
 	return recorder.requests, server.Listener.Addr().String()
 }
 
+// collectGatus reads the Gatus status route.
+func collectGatus(t *testing.T) ([]proxyRequest, string) {
+	t.Helper()
+	statuses := proxyFixture(t, "gatus", "statuses-v5.38.0.json")
+	recorder, server := startUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/endpoints/statuses" {
+			_, _ = w.Write(statuses)
+			return
+		}
+		http.NotFound(w, r)
+	})
+	client := &gatus.Client{
+		HTTP:     proxyLockedClient(t, "gatus", server.URL),
+		DestName: "gatus",
+		Redact:   proxyRedaction(t),
+		Now:      proxyClock,
+	}
+	if _, err := client.Status(context.Background(), "media", "prod_api"); err != nil {
+		t.Fatalf("gatus status: %v", err)
+	}
+	return recorder.requests, server.Listener.Addr().String()
+}
+
 // parsedProxy is the route list of one example file.
 type parsedProxy struct {
 	routes []proxyRoute
@@ -413,6 +461,16 @@ type parsedProxy struct {
 	deny int
 	// listen is the site address of the example.
 	listen string
+	// tlsCert and tlsKey are the file tokens of the site tls directive.
+	tlsCert string
+	tlsKey  string
+	// clientAuthMode is the client_auth mode of the site tls directive.
+	clientAuthMode string
+	// trustPool is the CA file token of the client_auth trust_pool.
+	trustPool string
+	// verifierName and verifierFile are the leaf verifier and its file token.
+	verifierName string
+	verifierFile string
 }
 
 // parseProxyExample reads the route blocks and the catch-all handler of one
@@ -427,6 +485,7 @@ func parseProxyExample(t *testing.T, example proxyExample) parsedProxy {
 	var denySeen bool
 	var skipGlobal bool
 	var nested int
+	var tlsDepth int
 	handles := map[string]string{}
 	handleOrder := make([]string, 0, 8)
 	for number, line := range strings.Split(text, "\n") {
@@ -445,11 +504,30 @@ func parseProxyExample(t *testing.T, example proxyExample) parsedProxy {
 			skipGlobal = true
 			continue
 		}
-		if strings.HasPrefix(trimmed, "http://") && strings.HasSuffix(trimmed, "{") {
+		if (strings.HasPrefix(trimmed, "http://") || strings.HasPrefix(trimmed, "https://")) && strings.HasSuffix(trimmed, "{") {
 			parsed.listen = strings.TrimSuffix(trimmed, " {")
 			continue
 		}
 		switch {
+		case tlsDepth > 0:
+			fields := strings.Fields(trimmed)
+			switch {
+			case trimmed == "}":
+				tlsDepth--
+			case fields[0] == "client_auth" && len(fields) == 2 && fields[1] == "{":
+				tlsDepth++
+			case fields[0] == "verifier" && len(fields) == 3 && fields[2] == "{":
+				parsed.verifierName = fields[1]
+				tlsDepth++
+			case fields[0] == "mode" && len(fields) == 2:
+				parsed.clientAuthMode = fields[1]
+			case fields[0] == "trust_pool" && len(fields) == 3 && fields[1] == "file":
+				parsed.trustPool = fields[2]
+			case fields[0] == "file" && len(fields) == 2:
+				parsed.verifierFile = fields[1]
+			default:
+				t.Fatalf("%s: unknown tls directive %q", where, trimmed)
+			}
 		case block != nil:
 			if trimmed == "}" {
 				parsed.routes = append(parsed.routes, *block)
@@ -529,6 +607,13 @@ func parseProxyExample(t *testing.T, example proxyExample) parsedProxy {
 				continue
 			}
 			t.Fatalf("%s: the catch-all handler holds one respond line", where)
+		case strings.HasPrefix(trimmed, "tls "):
+			fields := strings.Fields(trimmed)
+			if len(fields) != 4 || fields[3] != "{" {
+				t.Fatalf("%s: the tls directive gives two files and opens a block", where)
+			}
+			parsed.tlsCert, parsed.tlsKey = fields[1], fields[2]
+			tlsDepth = 1
 		case strings.HasPrefix(trimmed, "@route_"):
 			name, ok := strings.CutSuffix(trimmed, " {")
 			if !ok {
@@ -548,14 +633,34 @@ func parseProxyExample(t *testing.T, example proxyExample) parsedProxy {
 			t.Fatalf("%s: unknown line %q", where, trimmed)
 		}
 	}
-	if block != nil || handleName != "" || denySeen {
+	if block != nil || handleName != "" || denySeen || tlsDepth > 0 {
 		t.Fatalf("%s: a block is not closed", example.file)
 	}
 	if len(parsed.routes) == 0 {
 		t.Fatalf("%s: no route block", example.file)
 	}
-	if parsed.listen != proxyExampleListen {
-		t.Fatalf("%s: the site address is %q, the examples use a loopback address", example.file, parsed.listen)
+	wantListen := proxyExampleListen
+	if example.mtls {
+		wantListen = proxyMTLSListen
+	}
+	if parsed.listen != wantListen {
+		t.Fatalf("%s: the site address is %q, want %q", example.file, parsed.listen, wantListen)
+	}
+	if example.mtls {
+		if parsed.tlsCert != proxyMTLSCertToken || parsed.tlsKey != proxyMTLSKeyToken {
+			t.Fatalf("%s: the tls directive must name %s and %s", example.file, proxyMTLSCertToken, proxyMTLSKeyToken)
+		}
+		if parsed.clientAuthMode != "require_and_verify" {
+			t.Fatalf("%s: the client_auth mode is %q, want require_and_verify", example.file, parsed.clientAuthMode)
+		}
+		if parsed.trustPool != proxyMTLSClientCAToken {
+			t.Fatalf("%s: the trust_pool must name %s", example.file, proxyMTLSClientCAToken)
+		}
+		if parsed.verifierName != "leaf" || parsed.verifierFile != proxyMTLSClientToken {
+			t.Fatalf("%s: the verifier must pin one leaf certificate from %s", example.file, proxyMTLSClientToken)
+		}
+	} else if parsed.tlsCert != "" || parsed.clientAuthMode != "" || parsed.trustPool != "" || parsed.verifierName != "" {
+		t.Fatalf("%s: a tls block needs an mTLS example entry", example.file)
 	}
 	if parsed.deny != http.StatusForbidden {
 		t.Fatalf("%s: no catch-all handler denies with 403", example.file)
@@ -752,6 +857,105 @@ func certificateFile(t *testing.T, server *httptest.Server) string {
 	return path
 }
 
+// proxyMTLSMaterials holds the certificate material of the mTLS example.
+type proxyMTLSMaterials struct {
+	serverCertPath string
+	serverKeyPath  string
+	clientCAPath   string
+	clientCertPath string
+	pool           *x509.CertPool
+	pair           tls.Certificate
+	// otherPair is a second client certificate from the same authority. The
+	// leaf verifier must refuse it, because it pins one exact certificate.
+	otherPair tls.Certificate
+}
+
+// proxyMTLSSetup makes a CA, a server certificate for the name localhost, and
+// two client certificates, and writes the files that the mTLS example names.
+func proxyMTLSSetup(t *testing.T) proxyMTLSMaterials {
+	t.Helper()
+	dir := t.TempDir()
+	newKey := func() *ecdsa.PrivateKey {
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	caKey := newKey()
+	caTemplate := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "proxy-test-ca"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	caDER, err := x509.CreateCertificate(rand.Reader, caTemplate, caTemplate, &caKey.PublicKey, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caCert, err := x509.ParseCertificate(caDER)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issue := func(serial int64, commonName string, usage []x509.ExtKeyUsage, dnsNames []string) (certPEM, keyPEM []byte) {
+		key := newKey()
+		template := &x509.Certificate{
+			SerialNumber: big.NewInt(serial),
+			Subject:      pkix.Name{CommonName: commonName},
+			NotBefore:    time.Now().Add(-time.Hour),
+			NotAfter:     time.Now().Add(time.Hour),
+			KeyUsage:     x509.KeyUsageDigitalSignature,
+			ExtKeyUsage:  usage,
+			DNSNames:     dnsNames,
+		}
+		der, err := x509.CreateCertificate(rand.Reader, template, caCert, &key.PublicKey, caKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		keyDER, err := x509.MarshalECPrivateKey(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
+			pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
+	}
+	write := func(name string, raw []byte) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	// The server certificate carries the site name in its DNS subject
+	// alternative names, because the test client verifies the host of the
+	// base_url against the certificate.
+	serverCertPEM, serverKeyPEM := issue(2, "proxy", []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, []string{"localhost"})
+	clientCertPEM, clientKeyPEM := issue(3, "adapter", []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}, nil)
+	otherCertPEM, otherKeyPEM := issue(4, "other-adapter", []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}, nil)
+	pair, err := tls.X509KeyPair(clientCertPEM, clientKeyPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherPair, err := tls.X509KeyPair(otherCertPEM, otherKeyPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(caCert)
+	return proxyMTLSMaterials{
+		serverCertPath: write("proxy-cert.pem", serverCertPEM),
+		serverKeyPath:  write("proxy-key.pem", serverKeyPEM),
+		clientCAPath:   write("client-ca.pem", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER})),
+		clientCertPath: write("client-cert.pem", clientCertPEM),
+		pool:           pool,
+		pair:           pair,
+		otherPair:      otherPair,
+	}
+}
+
 // TestProxyExamplesDenyWritesAndUnlistedPaths runs the Caddy binary on the
 // example. It proves that a permitted request passes and that a write method, an
 // unlisted path, and an incomplete query string are denied. It fails when
@@ -782,18 +986,43 @@ func TestProxyExamplesDenyWritesAndUnlistedPaths(t *testing.T) {
 			}
 			port := freePort(t)
 			text := proxyExampleText(t, example)
-			text = strings.ReplaceAll(text, proxyExampleListen, "http://127.0.0.1:"+port)
+			listen := proxyExampleListen
+			siteHost := "127.0.0.1"
+			scheme := "http"
+			if example.mtls {
+				listen = proxyMTLSListen
+				siteHost = "localhost"
+				scheme = "https"
+			}
+			text = strings.ReplaceAll(text, listen, scheme+"://"+siteHost+":"+port)
 			text = strings.ReplaceAll(text, example.upstream, upstream.Listener.Addr().String())
 			if example.caToken != "" {
 				text = strings.ReplaceAll(text, example.caToken, certificateFile(t, upstream))
+			}
+			client := &http.Client{Timeout: proxyTestTimeout}
+			var mtls *proxyMTLSMaterials
+			if example.mtls {
+				m := proxyMTLSSetup(t)
+				mtls = &m
+				text = strings.ReplaceAll(text, proxyMTLSCertToken, m.serverCertPath)
+				text = strings.ReplaceAll(text, proxyMTLSKeyToken, m.serverKeyPath)
+				text = strings.ReplaceAll(text, proxyMTLSClientCAToken, m.clientCAPath)
+				text = strings.ReplaceAll(text, proxyMTLSClientToken, m.clientCertPath)
+				client = &http.Client{
+					Timeout: proxyTestTimeout,
+					Transport: &http.Transport{TLSClientConfig: &tls.Config{
+						RootCAs:      m.pool,
+						Certificates: []tls.Certificate{m.pair},
+						MinVersion:   tls.VersionTLS12,
+					}},
+				}
 			}
 			config := filepath.Join(t.TempDir(), "Caddyfile")
 			if err := os.WriteFile(config, []byte(text), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			runCaddy(t, binary, config, port, example.envName, credential)
-			base := "http://127.0.0.1:" + port
-			client := &http.Client{Timeout: proxyTestTimeout}
+			base := scheme + "://" + siteHost + ":" + port
 
 			// caddy adapt must accept the example without a deprecated option.
 			if warning := deprecatedOption(t, adaptConfig(t, binary, config)); warning != "" {
@@ -863,7 +1092,49 @@ func TestProxyExamplesDenyWritesAndUnlistedPaths(t *testing.T) {
 					t.Fatalf("GET %s reached the upstream as %s, want the raw path of the request", doubleSlash, got)
 				}
 			}
+			if mtls != nil {
+				// A client without a certificate must not complete the
+				// handshake, and a different certificate from the same
+				// authority must not pass the leaf pin.
+				permitted := routeRequest(t, requests, parsed.routes[0], parsed.routes)
+				noCert := &http.Client{
+					Timeout: proxyTestTimeout,
+					Transport: &http.Transport{TLSClientConfig: &tls.Config{
+						RootCAs:    mtls.pool,
+						MinVersion: tls.VersionTLS12,
+					}},
+				}
+				proxyRefused(t, noCert, recorder, base+permitted, "a client without a certificate")
+				otherLeaf := &http.Client{
+					Timeout: proxyTestTimeout,
+					Transport: &http.Transport{TLSClientConfig: &tls.Config{
+						RootCAs:      mtls.pool,
+						Certificates: []tls.Certificate{mtls.otherPair},
+						MinVersion:   tls.VersionTLS12,
+					}},
+				}
+				proxyRefused(t, otherLeaf, recorder, base+permitted, "a client with a different certificate of the same authority")
+			}
 		})
+	}
+}
+
+// proxyRefused proves that one request fails at the TLS layer and does not
+// reach the upstream.
+func proxyRefused(t *testing.T, client *http.Client, recorder *proxyRecorder, target, what string) {
+	t.Helper()
+	before := len(recorder.received())
+	request, err := http.NewRequest(http.MethodGet, target, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := client.Do(request)
+	if err == nil {
+		_ = response.Body.Close()
+		t.Fatalf("%s read %s, want a refused handshake", what, target)
+	}
+	if got := len(recorder.received()); got != before {
+		t.Fatalf("%s reached the upstream, want a refused handshake", what)
 	}
 }
 

@@ -15,6 +15,10 @@ This file records project changes. Its format uses
   source kind or evidence kind without a schema fails closed. Cache reads and
   compaction keep the same decisions. See `docs/attribute-schemas.md`.
 - Add a documentation site with search, built from `docs/`.
+- Add optional per-source `client_cert_file` and `client_key_file` keys for
+  mTLS. The binary refuses a symbolic link and an unsafe key file permission at
+  startup, and it keeps the pair on a dedicated client of that source. TLS
+  server verification stays active. See `docs/authentication.md`.
 
 ### Changed
 
@@ -36,6 +40,9 @@ This file records project changes. Its format uses
 - Count a Home Assistant entity in `omitted` when its logbook response is above
   the byte limit. The read was already partial, but the count did not show the
   entity.
+- Show the full permitted keys list of a configuration block in a startup
+  error. The operator-facing message cut the list at 300 runes, which hid keys
+  such as `auth`.
 - Correct the OPNsense `check_run` attribute rule. The adapter emits a
   boolean that the server derives from the check date of the response. The
   schema declared a string, so the allowlist omitted the key on each firmware

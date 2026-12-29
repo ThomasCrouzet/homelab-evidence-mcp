@@ -11,8 +11,9 @@ import (
 
 // checkCredentialFileACL rejects an explicit allow entry for any identity
 // other than the current user, LocalSystem, or Administrators. It uses the
-// file DACL because Unix permission bits do not describe Windows access.
-func checkCredentialFileACL(path string) error {
+// file DACL because Unix permission bits do not describe Windows access. The
+// what parameter names the file kind in the error message.
+func checkCredentialFileACL(path, what string) error {
 	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
 		return errors.New("cannot read the file access control list")
@@ -54,7 +55,7 @@ func checkCredentialFileACL(path string) error {
 			}
 		}
 		if !permitted {
-			return errors.New("token file gives access to an identity other than the owner, SYSTEM, or Administrators")
+			return errors.New(what + " gives access to an identity other than the owner, SYSTEM, or Administrators")
 		}
 	}
 	return nil
