@@ -260,6 +260,30 @@ func SanitizeControl(s string) string {
 	if s == "" {
 		return s
 	}
+	// A clean string returns unchanged, without a copy. The scan stops at the
+	// first byte that the slow path would change.
+	i := 0
+	for i < len(s) {
+		c := s[i]
+		if c < utf8.RuneSelf {
+			if c >= 0x20 && c != 0x7f || c == '\t' || c == '\n' || c == '\r' {
+				i++
+				continue
+			}
+			break
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size == 1 {
+			break
+		}
+		if unicode.IsControl(r) && r != '\t' && r != '\n' && r != '\r' {
+			break
+		}
+		i += size
+	}
+	if i == len(s) {
+		return s
+	}
 	s = strings.ToValidUTF8(s, " ")
 	var b strings.Builder
 	b.Grow(len(s))

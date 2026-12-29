@@ -84,7 +84,7 @@ fuzz:
 	go test ./internal/adapters/docker -fuzz=FuzzDecodeContainers -fuzztime=5s
 
 bench:
-	go test ./internal/evidence ./internal/mcpserver ./internal/adapters/ntfy ./internal/adapters/loki -run '^$$' -bench . -benchtime=100x -count=1
+	go test ./internal/evidence ./internal/mcpserver ./internal/adapters/ntfy ./internal/adapters/loki ./internal/redaction -run '^$$' -bench . -benchtime=100x -count=1
 
 test-live:
 	./scripts/check-live-upstreams.sh

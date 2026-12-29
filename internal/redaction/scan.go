@@ -26,17 +26,64 @@ var secretKeySuffixes = []string{
 	"secret_access_key", "secret-access-key", "secretaccesskey",
 }
 
+// lowerASCII folds one key byte to lower case. The secret checks below read
+// keys that contain key bytes only, so an ASCII fold gives the same result as
+// strings.ToLower on every key that reaches them, without an allocation.
+func lowerASCII(c byte) byte {
+	if 'A' <= c && c <= 'Z' {
+		return c + ('a' - 'A')
+	}
+	return c
+}
+
+// equalFoldASCII reports that s equals lower, where lower is lower-case
+// ASCII, under an ASCII case fold.
+func equalFoldASCII(s, lower string) bool {
+	if len(s) != len(lower) {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if lowerASCII(s[i]) != lower[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// hasSuffixFoldASCII reports that s ends with suffix under an ASCII case
+// fold. suffix is lower-case ASCII.
+func hasSuffixFoldASCII(s, suffix string) bool {
+	if len(s) < len(suffix) {
+		return false
+	}
+	offset := len(s) - len(suffix)
+	for i := 0; i < len(suffix); i++ {
+		if lowerASCII(s[offset+i]) != suffix[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// trimTrailingDigits gives the key without its trailing digits.
+func trimTrailingDigits(key string) string {
+	end := len(key)
+	for end > 0 && '0' <= key[end-1] && key[end-1] <= '9' {
+		end--
+	}
+	return key[:end]
+}
+
 func secretKeyWord(key string) bool {
-	k := strings.ToLower(key)
-	k = strings.TrimRight(k, "0123456789")
+	k := trimTrailingDigits(key)
 	if k == "" {
 		return false
 	}
-	if k == "tokens" {
+	if equalFoldASCII(k, "tokens") {
 		return true
 	}
 	for _, suffix := range secretKeySuffixes {
-		if strings.HasSuffix(k, suffix) {
+		if hasSuffixFoldASCII(k, suffix) {
 			return true
 		}
 	}
@@ -68,8 +115,8 @@ func counterEnd(s string, start int) int {
 }
 
 func secretPairKey(key string) bool {
-	k := strings.TrimRight(strings.ToLower(key), "0123456789")
-	if strings.HasSuffix(k, "cookie") {
+	k := trimTrailingDigits(key)
+	if hasSuffixFoldASCII(k, "cookie") {
 		return false
 	}
 	return secretKeyWord(key)
@@ -432,11 +479,11 @@ func scanKeyValueFields(s string, mark func(start, end int)) bool {
 			continue
 		}
 		key := s[keyStart:keyEnd]
-		lower := strings.ToLower(key)
-		isSignature := strings.HasSuffix(lower, "signature")
-		isCloudSignature := lower == "x-amz-signature" || lower == "x-goog-signature"
+		isSignature := hasSuffixFoldASCII(key, "signature")
+		isCloudSignature := equalFoldASCII(key, "x-amz-signature") ||
+			equalFoldASCII(key, "x-goog-signature")
 		isSigQuery := false
-		if lower == "sig" {
+		if equalFoldASCII(key, "sig") {
 			if keyStart > 0 && (s[keyStart-1] == '?' || s[keyStart-1] == '&') {
 				isSigQuery = true
 			} else {
