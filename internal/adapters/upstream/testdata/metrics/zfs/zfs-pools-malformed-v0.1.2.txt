@@ -1,0 +1,13 @@
+# HELP zfs_up Whether ZFS answered the last round of each command in full.
+# TYPE zfs_up gauge
+zfs_up 1
+# HELP zfs_pool_state 1 for the pool health, 0 for each other state.
+# TYPE zfs_pool_state gauge
+zfs_pool_state{pool="tank",state="ONLINE"} 1
+zfs_pool_state{pool="tank",state="DEGRADED"} not-a-number
+zfs_pool_size_bytes{pool="tank" 8000000000000
+zfs_up 1 trailing-text
+9zfs_up 1
+# HELP zfs_pool_data_errors Places in the pool holding data ZFS could not repair.
+# TYPE zfs_pool_data_errors gauge
+zfs_pool_data_errors{pool="tank"} 0

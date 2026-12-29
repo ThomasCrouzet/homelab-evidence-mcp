@@ -1,0 +1,63 @@
+# HELP zfs_up Whether ZFS answered the last round of each command in full.
+# TYPE zfs_up gauge
+zfs_up 1
+# HELP zfs_pool_state 1 for the pool health, 0 for each other state.
+# TYPE zfs_pool_state gauge
+zfs_pool_state{pool="tank",state="ONLINE"} 1
+zfs_pool_state{pool="tank",state="DEGRADED"} 0
+zfs_pool_state{pool="tank",state="FAULTED"} 0
+zfs_pool_state{pool="tank",state="OFFLINE"} 0
+zfs_pool_state{pool="tank",state="REMOVED"} 0
+zfs_pool_state{pool="tank",state="UNAVAIL"} 0
+zfs_pool_state{pool="tank",state="SUSPENDED"} 0
+# HELP zfs_pool_errors_total Requests to the pool as a whole that went wrong.
+# TYPE zfs_pool_errors_total counter
+zfs_pool_errors_total{pool="tank",error="read"} 0
+zfs_pool_errors_total{pool="tank",error="write"} 0
+zfs_pool_errors_total{pool="tank",error="checksum"} 0
+# HELP zfs_pool_data_errors Places in the pool holding data ZFS could not repair.
+# TYPE zfs_pool_data_errors gauge
+zfs_pool_data_errors{pool="tank"} 0
+# HELP zfs_pool_size_bytes How big the pool is, parity counted.
+# TYPE zfs_pool_size_bytes gauge
+zfs_pool_size_bytes{pool="tank"} 8000000000000
+# HELP zfs_pool_allocated_bytes How much of the pool is used, parity counted.
+# TYPE zfs_pool_allocated_bytes gauge
+zfs_pool_allocated_bytes{pool="tank"} 2400000000000
+# HELP zfs_pool_usable_bytes How big the pool is with parity taken out.
+# TYPE zfs_pool_usable_bytes gauge
+zfs_pool_usable_bytes{pool="tank"} 6000000000000
+# HELP zfs_pool_scrub_state 1 for the scrub state, 0 for each other state.
+# TYPE zfs_pool_scrub_state gauge
+zfs_pool_scrub_state{pool="tank",state="SCANNING"} 0
+zfs_pool_scrub_state{pool="tank",state="PAUSED"} 0
+zfs_pool_scrub_state{pool="tank",state="FINISHED"} 1
+zfs_pool_scrub_state{pool="tank",state="CANCELED"} 0
+# HELP zfs_pool_scrub_start_timestamp_seconds When the last scrub started.
+# TYPE zfs_pool_scrub_start_timestamp_seconds gauge
+zfs_pool_scrub_start_timestamp_seconds{pool="tank"} 1767139200
+# HELP zfs_pool_scrub_end_timestamp_seconds When the last scrub finished.
+# TYPE zfs_pool_scrub_end_timestamp_seconds gauge
+zfs_pool_scrub_end_timestamp_seconds{pool="tank"} 1767225600
+# HELP zfs_pool_scrub_errors Errors the last scrub came across.
+# TYPE zfs_pool_scrub_errors gauge
+zfs_pool_scrub_errors{pool="tank"} 0
+# HELP zfs_vdev_state 1 for the vdev health, 0 for each other state.
+# TYPE zfs_vdev_state gauge
+zfs_vdev_state{pool="tank",class="data",vdev="raidz2-0",state="ONLINE"} 1
+zfs_vdev_state{pool="tank",class="data",vdev="raidz2-0",state="DEGRADED"} 0
+zfs_vdev_state{pool="tank",class="data",vdev="raidz2-0",state="FAULTED"} 0
+zfs_vdev_state{pool="tank",class="data",vdev="raidz2-0",state="OFFLINE"} 0
+zfs_vdev_state{pool="tank",class="data",vdev="raidz2-0",state="REMOVED"} 0
+zfs_vdev_state{pool="tank",class="data",vdev="raidz2-0",state="UNAVAIL"} 0
+# HELP zfs_vdev_errors_total Requests to the vdev that went wrong.
+# TYPE zfs_vdev_errors_total counter
+zfs_vdev_errors_total{pool="tank",class="data",vdev="raidz2-0",error="read"} 0
+zfs_vdev_errors_total{pool="tank",class="data",vdev="raidz2-0",error="write"} 0
+zfs_vdev_errors_total{pool="tank",class="data",vdev="raidz2-0",error="checksum"} 0
+# HELP zfs_disk_info What the disk is and where. Outside the profile allowlist.
+# TYPE zfs_disk_info gauge
+zfs_disk_info{pool="tank",class="data",vdev="raidz2-0",disk="sda",serial="ZFSYNTH001",guid="5000cca255c0ffee",path="/dev/sda",model="ExampleDisk 4TB",wwn="0x5000cca255c0ffee",enclosure="",slot=""} 1
+# HELP zfs_exporter_build_info The version that wrote the page.
+# TYPE zfs_exporter_build_info gauge
+zfs_exporter_build_info{version="0.1.2",commit="synthetic",goversion="go1.26.0"} 1

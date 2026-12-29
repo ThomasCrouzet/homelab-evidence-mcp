@@ -1,0 +1,3 @@
+An error has occurred while serving metrics:
+
+collected metric network_ups_tools_error with value 1 is invalid: dial tcp: connect: connection refused

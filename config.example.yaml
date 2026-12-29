@@ -342,6 +342,8 @@ services:
         # reaches the evidence.
         families: [node_load1, node_memory_MemAvailable_bytes]
         labels: [instance]
+        # See docs/sources/metrics.md for the ZFS storage and NUT UPS evidence
+        # profiles, which give starting allowlists for those exporters.
       proxmox_backup:
         source: proxmox-backup
         datastore: store-a

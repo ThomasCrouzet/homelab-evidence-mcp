@@ -1,0 +1,14 @@
+# HELP network_ups_tools_ups_status UPS status (ups.status)
+# TYPE network_ups_tools_ups_status gauge
+network_ups_tools_ups_status{flag="OL"} 1
+network_ups_tools_ups_status{flag="OB"} low
+# HELP network_ups_tools_battery_charge Battery charge (battery.charge)
+# TYPE network_ups_tools_battery_charge gauge
+network_ups_tools_battery_charge 100 1767225600000 trailing
+# HELP network_ups_tools_battery_runtime Battery runtime in seconds (battery.runtime)
+# TYPE network_ups_tools_battery_runtime gauge
+network_ups_tools_battery_runtime
+network_ups_tools_battery_runtime 3600
+# HELP network_ups_tools_ups_load Load in percent (ups.load)
+# TYPE network_ups_tools_ups_load gauge
+network_ups_tools_ups_load{percent="25} 25
