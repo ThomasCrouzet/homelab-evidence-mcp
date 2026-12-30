@@ -134,7 +134,16 @@ func (a *App) toolCapabilities(ctx context.Context, _ *mcp.CallToolRequest, _ em
 		}
 		adapters := make([]AdapterRow, 0, len(a.Cfg.Sources))
 		for name, src := range a.Cfg.Sources {
-			adapters = append(adapters, AdapterRow{Name: name, Kind: evidence.SourceKind(src.Kind)})
+			thresholds := a.effectiveThresholds(name)
+			adapters = append(adapters, AdapterRow{
+				Name:                     name,
+				Kind:                     evidence.SourceKind(src.Kind),
+				FreshnessProfile:         src.FreshnessProfile,
+				FreshnessLiveMaxAge:      thresholds.LiveMaxAge.String(),
+				FreshnessRecentMaxAge:    thresholds.RecentMaxAge.String(),
+				FreshnessFutureTolerance: thresholds.FutureTolerance.String(),
+				CacheTTL:                 effectiveCacheTTL(a.Cfg, src).String(),
+			})
 		}
 		sort.Slice(adapters, func(i, j int) bool {
 			if adapters[i].Kind != adapters[j].Kind {
@@ -173,6 +182,10 @@ func (a *App) toolCapabilities(ctx context.Context, _ *mcp.CallToolRequest, _ em
 				"evidence_cache_ttl":             a.Cfg.Limits.EvidenceCacheTTL.String(),
 				"evidence_cache_max":             a.Cfg.Limits.EvidenceCacheMax,
 				"evidence_cache_max_bytes":       a.Cfg.Limits.EvidenceCacheMaxBytes,
+				"freshness_profile":              a.Cfg.Limits.FreshnessProfile,
+				"freshness_live_max_age":         a.Cfg.Limits.FreshnessThresholds.LiveMaxAge.String(),
+				"freshness_recent_max_age":       a.Cfg.Limits.FreshnessThresholds.RecentMaxAge.String(),
+				"freshness_future_tolerance":     a.Cfg.Limits.FreshnessThresholds.FutureTolerance.String(),
 			},
 			SourceCache:   httpx.CombinedStats(append([]*httpx.LockedClient{a.HTTP}, a.SourceClients...)...),
 			EvidenceCache: a.Cache.Stats(),
@@ -192,6 +205,7 @@ func (a *App) toolCapabilities(ctx context.Context, _ *mcp.CallToolRequest, _ em
 				"This server puts evidence from different sources in one timeline. It does not identify a root cause.",
 				"If there is no evidence, this does not prove that no event occurred.",
 				"source_cache_ttl sets how long the source response cache keeps adapter GET responses. observed_at keeps the initial collection time. Only get_evidence uses freshness=cached.",
+				"freshness_profile sets the age thresholds for the live, recent, and stale categories. A source can override the global profile with its own freshness_profile. A cache hit never marks an old observation as live.",
 			},
 		}
 		for _, host := range a.Registry.Hosts() {

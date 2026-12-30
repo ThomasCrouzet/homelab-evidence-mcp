@@ -29,6 +29,10 @@ limits:
   # On a cache hit, observed_at keeps the initial collection time.
   # Only get_evidence sets freshness to cached. Use a low value for snapshots.
   source_cache_ttl: 15s
+  # Freshness profile for the live, recent, and stale age thresholds.
+  # fast uses 30s and 2m. normal uses 2m and 15m (the default, original behavior).
+  # slow uses 15m and 1h. A source can override this with its own freshness_profile.
+  # freshness_profile: normal
   # Shared source response body budget for one server process. Missing or 0 uses 32 MiB.
   # Explicit values range from 64 KiB to 256 MiB. This counts cached body bytes, not process memory.
   source_cache_max_bytes: 33554432
@@ -53,6 +57,14 @@ sources:
   gatus:
     kind: gatus
     base_url: https://gatus.example.internal
+    # Optional per-source freshness profile. A snapshot source that observes
+    # fast changes can use fast (30s live, 2m recent). An absent value
+    # inherits limits.freshness_profile.
+    # freshness_profile: fast
+    # Optional per-source cache TTL override, 0s through 5m. An absent value
+    # inherits limits.source_cache_ttl. A value of 0s disables the cache for
+    # this source.
+    # cache_ttl: 30s
     # Optional per-source CA bundle. It replaces the global tls.ca_file for
     # this source only. TLS hostname verification stays active.
     # ca_file: /etc/homelab-evidence/gatus-ca.pem
@@ -83,6 +95,12 @@ sources:
   loki:
     kind: loki
     base_url: https://loki.example.internal
+    # A historical source that keeps old records can use the slow profile
+    # (15m live, 1h recent) and a longer cache TTL. Log lines carry their own
+    # source timestamps, so a cache hit does not make an old line look live.
+    # freshness_profile: slow
+    # --lint warns long_source_cache_ttl for a cache_ttl above 1m.
+    # cache_ttl: 5m
     # Get an optional Bearer token from the environment. Do not get it from YAML.
     # token_env: LOKI_TOKEN
     # token_header: Authorization

@@ -81,6 +81,11 @@ type Limits struct {
 	EvidenceCacheMax      int
 	EvidenceCacheMaxBytes int64
 	SourceCacheTTL        time.Duration
+	// FreshnessProfile is the global freshness profile name. A source can
+	// override it with its own freshness_profile.
+	FreshnessProfile string
+	// FreshnessThresholds are the effective global freshness thresholds.
+	FreshnessThresholds evidence.FreshnessThresholds
 	// SourceCacheMaxBytes bounds cached source response body bytes for the
 	// whole server process. Every source client shares it.
 	SourceCacheMaxBytes   int64
@@ -147,6 +152,20 @@ type Source struct {
 	// MaxConcurrentRequests bounds the in-flight upstream requests of this
 	// source. The value is always the effective one.
 	MaxConcurrentRequests int
+	// FreshnessProfile is the effective freshness profile name of this source.
+	// It inherits the global profile when the source sets none.
+	FreshnessProfile string
+	// FreshnessThresholds are the effective freshness thresholds of this
+	// source. RunSource applies them to time-based freshness categories.
+	FreshnessThresholds evidence.FreshnessThresholds
+	// CacheTTL is the effective source response cache TTL of this source. It
+	// inherits limits.source_cache_ttl when the source sets no cache_ttl. A
+	// value of zero disables the source response cache for this source.
+	CacheTTL time.Duration
+	// CacheTTLSet reports that the configuration set cache_ttl explicitly.
+	// A manually built Source leaves it false, and the runtime then inherits
+	// the global TTL instead of reading the zero value as an explicit disable.
+	CacheTTLSet bool
 	// Retry is the opt-in retry policy of this source. MaxAttempts smaller than
 	// 2 deactivates retries.
 	Retry RetryPolicy
@@ -232,27 +251,28 @@ type fileConfig struct {
 }
 
 type fileLimits struct {
-	DefaultWindow              string `yaml:"default_window"`
-	MaxIncidentWindow          string `yaml:"max_incident_window"`
-	MaxCronWindow              string `yaml:"max_cron_window"`
-	MaxLogLines                int    `yaml:"max_log_lines"`
-	MaxEvidenceItems           int    `yaml:"max_evidence_items"`
-	MaxIncidentBytes           *int   `yaml:"max_incident_response_bytes"`
-	PerSourceTimeout           string `yaml:"per_source_timeout"`
-	TotalTimeout               string `yaml:"total_timeout"`
-	MaxLogLineBytes            int    `yaml:"max_log_line_bytes"`
-	MaxBodyBytes               int    `yaml:"max_body_bytes"`
-	EvidenceCacheTTL           string `yaml:"evidence_cache_ttl"`
-	EvidenceCacheMax           *int   `yaml:"evidence_cache_max"`
-	EvidenceCacheMaxBytes      *int64 `yaml:"evidence_cache_max_bytes"`
-	SourceCacheTTL             string `yaml:"source_cache_ttl"`
-	SourceCacheMaxBytes        *int64 `yaml:"source_cache_max_bytes"`
-	MaxToolCallsPerMinute      int    `yaml:"max_tool_calls_per_minute"`
-	MaxSourceRequestsPerMinute int    `yaml:"max_source_requests_per_minute"`
-	MaxConcurrentSourceReqs    int    `yaml:"max_concurrent_source_requests"`
-	MaxConcurrentTools         int    `yaml:"max_concurrent_tools"`
-	MaxScopeMembers            int    `yaml:"max_scope_members"`
-	WarnEmptyBindings          *bool  `yaml:"warn_empty_bindings"`
+	DefaultWindow              string    `yaml:"default_window"`
+	MaxIncidentWindow          string    `yaml:"max_incident_window"`
+	MaxCronWindow              string    `yaml:"max_cron_window"`
+	MaxLogLines                int       `yaml:"max_log_lines"`
+	MaxEvidenceItems           int       `yaml:"max_evidence_items"`
+	MaxIncidentBytes           *int      `yaml:"max_incident_response_bytes"`
+	PerSourceTimeout           string    `yaml:"per_source_timeout"`
+	TotalTimeout               string    `yaml:"total_timeout"`
+	MaxLogLineBytes            int       `yaml:"max_log_line_bytes"`
+	MaxBodyBytes               int       `yaml:"max_body_bytes"`
+	EvidenceCacheTTL           string    `yaml:"evidence_cache_ttl"`
+	EvidenceCacheMax           *int      `yaml:"evidence_cache_max"`
+	EvidenceCacheMaxBytes      *int64    `yaml:"evidence_cache_max_bytes"`
+	SourceCacheTTL             string    `yaml:"source_cache_ttl"`
+	FreshnessProfile           yaml.Node `yaml:"freshness_profile"`
+	SourceCacheMaxBytes        *int64    `yaml:"source_cache_max_bytes"`
+	MaxToolCallsPerMinute      int       `yaml:"max_tool_calls_per_minute"`
+	MaxSourceRequestsPerMinute int       `yaml:"max_source_requests_per_minute"`
+	MaxConcurrentSourceReqs    int       `yaml:"max_concurrent_source_requests"`
+	MaxConcurrentTools         int       `yaml:"max_concurrent_tools"`
+	MaxScopeMembers            int       `yaml:"max_scope_members"`
+	WarnEmptyBindings          *bool     `yaml:"warn_empty_bindings"`
 }
 
 // fileRetry holds the opt-in retry policy of one source.
@@ -287,6 +307,8 @@ type fileSource struct {
 	Headers               map[string]string `yaml:"headers"`
 	MaxRequestsPerMinute  int               `yaml:"max_requests_per_minute"`
 	MaxConcurrentRequests int               `yaml:"max_concurrent_requests"`
+	FreshnessProfile      yaml.Node         `yaml:"freshness_profile"`
+	CacheTTL              yaml.Node         `yaml:"cache_ttl"`
 	Retry                 *fileRetry        `yaml:"retry"`
 	Auth                  yaml.Node         `yaml:"auth"`
 }
@@ -447,6 +469,16 @@ func Parse(raw []byte) (*Config, error) {
 		if src.MaxConcurrentRequests == 0 {
 			src.MaxConcurrentRequests = limits.MaxConcurrentSourceRequests
 		}
+		// Resolve the effective freshness profile and cache TTL of the source.
+		// An absent per-source value inherits the global one.
+		if src.FreshnessProfile == "" {
+			src.FreshnessProfile = limits.FreshnessProfile
+		}
+		thresholds, _ := evidence.ProfileThresholds(src.FreshnessProfile)
+		src.FreshnessThresholds = thresholds
+		if !src.CacheTTLSet {
+			src.CacheTTL = limits.SourceCacheTTL
+		}
 		sources[name] = src
 	}
 
@@ -520,6 +552,27 @@ func Parse(raw []byte) (*Config, error) {
 	}, nil
 }
 
+// optionalStringNode reads an optional string value from a YAML node. It
+// reports whether the key is present, the raw string value, and a problem.
+// An absent key is not a problem. A null, non-string, or blank value is a
+// problem, because config.schema.json rejects it. The value is not trimmed,
+// so a padded value fails the same check that the schema pattern applies.
+func optionalStringNode(node yaml.Node) (present bool, value string, problem string) {
+	if node.IsZero() {
+		return false, "", ""
+	}
+	if node.Tag == "!!null" {
+		return true, "", "must not be null"
+	}
+	if node.Tag != "!!str" {
+		return true, "", "must be a string"
+	}
+	if strings.TrimSpace(node.Value) == "" {
+		return true, "", "must not be blank"
+	}
+	return true, node.Value, ""
+}
+
 func parseLimits(f fileLimits) (Limits, ValidationErrors) {
 	var errs ValidationErrors
 	scopeMembers, merr := parseMaxScopeMembers(f.MaxScopeMembers)
@@ -562,6 +615,26 @@ func parseLimits(f fileLimits) (Limits, ValidationErrors) {
 	setDur("total_timeout", f.TotalTimeout, &l.TotalTimeout, 10*time.Second, time.Second, 60*time.Second)
 	setDur("evidence_cache_ttl", f.EvidenceCacheTTL, &l.EvidenceCacheTTL, 5*time.Minute, 30*time.Second, time.Hour)
 	setDur("source_cache_ttl", f.SourceCacheTTL, &l.SourceCacheTTL, 15*time.Second, 0, 5*time.Minute)
+	// The freshness profile selects the global age thresholds. An absent
+	// value keeps the normal profile, which matches the original thresholds.
+	// A present value that is null, not a string, or blank is rejected, because
+	// config.schema.json rejects it.
+	profilePresent, profile, profileProblem := optionalStringNode(f.FreshnessProfile)
+	if profileProblem != "" {
+		errs = append(errs, ValidationError{"limits.freshness_profile", profileProblem})
+	} else if profilePresent {
+		thresholds, perr := evidence.ProfileThresholds(profile)
+		if perr != nil {
+			errs = append(errs, ValidationError{"limits.freshness_profile", "must be " + orList(evidence.ProfileNames())})
+		} else {
+			l.FreshnessProfile = profile
+			l.FreshnessThresholds = thresholds
+		}
+	} else {
+		thresholds, _ := evidence.ProfileThresholds(evidence.ProfileNormal)
+		l.FreshnessProfile = evidence.ProfileNormal
+		l.FreshnessThresholds = thresholds
+	}
 	switch {
 	case f.SourceCacheMaxBytes == nil || *f.SourceCacheMaxBytes == 0:
 		l.SourceCacheMaxBytes = httpx.DefaultSourceCacheMaxBytes
@@ -855,6 +928,37 @@ func parseSource(name string, fs fileSource, keys func() yamlKeys) (Source, Vali
 		})
 		inFlight = 0
 	}
+	// The per-source freshness profile overrides the global profile. An
+	// absent value inherits the global profile, which Parse resolves after
+	// parseLimits. A present value that is null, not a string, or blank is
+	// rejected, because config.schema.json rejects it.
+	profilePresent, profile, profileProblem := optionalStringNode(fs.FreshnessProfile)
+	if profileProblem != "" {
+		errs = append(errs, ValidationError{"sources." + name + ".freshness_profile", profileProblem})
+	} else if profilePresent {
+		if _, perr := evidence.ProfileThresholds(profile); perr != nil {
+			errs = append(errs, ValidationError{"sources." + name + ".freshness_profile", "must be " + orList(evidence.ProfileNames())})
+		}
+	}
+	// The per-source cache TTL overrides the global source_cache_ttl within
+	// the same hard bounds. An absent value inherits the global TTL. An
+	// explicit zero disables the source response cache for this source.
+	var cacheTTL time.Duration
+	cacheTTLSet := false
+	cacheTTLPresent, rawCacheTTL, cacheTTLProblem := optionalStringNode(fs.CacheTTL)
+	if cacheTTLProblem != "" {
+		errs = append(errs, ValidationError{"sources." + name + ".cache_ttl", cacheTTLProblem})
+	} else if cacheTTLPresent {
+		d, derr := time.ParseDuration(rawCacheTTL)
+		if derr != nil {
+			errs = append(errs, ValidationError{"sources." + name + ".cache_ttl", "invalid duration"})
+		} else if d < 0 || d > 5*time.Minute {
+			errs = append(errs, ValidationError{"sources." + name + ".cache_ttl", "must be between 0s and 5m0s"})
+		} else {
+			cacheTTL = d
+			cacheTTLSet = true
+		}
+	}
 	retry, retryErrs := parseRetry("sources."+name+".retry", fs.Retry)
 	errs = append(errs, retryErrs...)
 	headerNames := make([]string, 0, len(fs.Headers))
@@ -941,6 +1045,9 @@ func parseSource(name string, fs fileSource, keys func() yamlKeys) (Source, Vali
 		APIVersion:            apiVersion,
 		MaxRequestsPerMinute:  perMinute,
 		MaxConcurrentRequests: inFlight,
+		FreshnessProfile:      profile,
+		CacheTTL:              cacheTTL,
+		CacheTTLSet:           cacheTTLSet,
 		Retry:                 retry,
 		CAFile:                strings.TrimSpace(fs.CAFile),
 		ClientCertFile:        certFile,

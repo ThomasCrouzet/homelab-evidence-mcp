@@ -88,6 +88,38 @@ func (a *App) Adapters(kind evidence.SourceKind) map[string]any {
 // Limits gives the effective limits.
 func (a *App) Limits() config.Limits { return a.Cfg.Limits }
 
+// effectiveCacheTTL resolves the source response cache TTL of one source. A
+// parsed Source carries the effective value and CacheTTLSet. A manually built
+// Source leaves CacheTTLSet false, and the effective TTL then inherits the
+// global value, because the zero value of CacheTTL must not read as an
+// explicit disable.
+func effectiveCacheTTL(cfg *config.Config, src config.Source) time.Duration {
+	if src.CacheTTLSet {
+		return src.CacheTTL
+	}
+	return cfg.Limits.SourceCacheTTL
+}
+
+// effectiveThresholds resolves the freshness thresholds of one source. A
+// parsed Source carries resolved thresholds. A manually built Source can name
+// a profile without resolved thresholds, or leave both at their zero value.
+// The resolution falls back to the global thresholds and then to the normal
+// profile, so the effective value never stays zero.
+func (a *App) effectiveThresholds(sourceName string) evidence.FreshnessThresholds {
+	thresholds := a.Cfg.Limits.FreshnessThresholds
+	if src, ok := a.Cfg.Sources[sourceName]; ok {
+		if src.FreshnessThresholds.LiveMaxAge > 0 {
+			thresholds = src.FreshnessThresholds
+		} else if src.FreshnessProfile != "" {
+			thresholds, _ = evidence.ProfileThresholds(src.FreshnessProfile)
+		}
+	}
+	if thresholds.LiveMaxAge <= 0 {
+		thresholds, _ = evidence.ProfileThresholds(evidence.ProfileNormal)
+	}
+	return thresholds
+}
+
 // RunSource runs one source read. It applies the per-source deadline and the
 // per-source accounting.
 func (a *App) RunSource(ctx context.Context, sourceName string, kind evidence.SourceKind, fn func(context.Context) ([]evidence.Item, error)) (evidence.SourceOutcome, []evidence.Item) {
@@ -107,6 +139,38 @@ func (a *App) RunSource(ctx context.Context, sourceName string, kind evidence.So
 	for index := range items {
 		items[index].Untrusted = true
 		items[index].AttributesOmitted = a.applyAttributeSchema(kind, &items[index])
+	}
+	// Recompute the time-based freshness categories with the effective
+	// thresholds of the source. The adapters compute freshness with the
+	// normal profile. A source that selects another profile needs its own
+	// thresholds here. The recomputation uses retrieved_at as the read time,
+	// so a source cache hit keeps the verdict of the original collection.
+	//
+	// A missing category, and an unknown category that the adapter set
+	// deliberately, stay as the adapter set them, because they state that
+	// the source time cannot date the event. The one exception is the future
+	// tolerance check: ComputeFreshnessWith returns unknown for a non-zero
+	// observed time only when that time leads the read clock beyond the
+	// future tolerance. An unknown item that the normal profile also calls
+	// unknown therefore comes from that check, and a wider profile tolerance
+	// can reclassify it. An unknown item that the normal profile would call
+	// live, recent, or stale is deliberate, and stays unknown under every
+	// profile.
+	thresholds := a.effectiveThresholds(sourceName)
+	normal, _ := evidence.ProfileThresholds(evidence.ProfileNormal)
+	for index := range items {
+		item := &items[index]
+		if item.ObservedAt.IsZero() || item.RetrievedAt.IsZero() {
+			continue
+		}
+		switch item.Freshness {
+		case evidence.FreshnessLive, evidence.FreshnessRecent, evidence.FreshnessStale:
+			item.Freshness = evidence.ComputeFreshnessWith(item.ObservedAt, item.RetrievedAt, thresholds)
+		case evidence.FreshnessUnknown:
+			if evidence.ComputeFreshnessWith(item.ObservedAt, item.RetrievedAt, normal) == evidence.FreshnessUnknown {
+				item.Freshness = evidence.ComputeFreshnessWith(item.ObservedAt, item.RetrievedAt, thresholds)
+			}
+		}
 	}
 	evidence.MarkSourceFreshness(items)
 	cacheState, cacheAge := info.Snapshot()
@@ -252,11 +316,17 @@ func newAppWithClock(catalog *registry.Catalog, cfg *config.Config, log *slog.Lo
 			}
 			clientCerts = []tls.Certificate{pair}
 		}
+		// A manually built Source leaves CacheTTLSet false. The effective TTL
+		// then inherits the global value, because the zero value of CacheTTL
+		// must not read as an explicit disable.
+		cacheTTL := effectiveCacheTTL(cfg, src)
 		client := hc
-		if src.CAFile != "" || len(src.AllowedCIDRs) > 0 || len(clientCerts) > 0 {
+		if src.CAFile != "" || len(src.AllowedCIDRs) > 0 || len(clientCerts) > 0 || cacheTTL != cfg.Limits.SourceCacheTTL {
 			// The isolated client inherits the global extra trust. A source
 			// ca_file replaces that trust for this source only. A client
-			// certificate stays on this client only.
+			// certificate stays on this client only. A per-source cache_ttl
+			// that differs from the global value also needs a dedicated client,
+			// because the cache TTL is a client option.
 			sourceRoots := roots
 			if src.CAFile != "" {
 				var rootsErr error
@@ -269,7 +339,7 @@ func newAppWithClock(catalog *registry.Catalog, cfg *config.Config, log *slog.Lo
 				Timeout:      cfg.Limits.TotalTimeout,
 				MaxBody:      cfg.Limits.MaxBodyBytes,
 				UserAgent:    version.UserAgent(),
-				CacheTTL:     cfg.Limits.SourceCacheTTL,
+				CacheTTL:     cacheTTL,
 				CacheBudget:  sourceBudget,
 				RootCAs:      sourceRoots,
 				Certificates: clientCerts,

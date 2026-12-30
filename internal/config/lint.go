@@ -91,6 +91,17 @@ func Lint(cfg *Config) []Finding {
 			add("retry_budget_exceeds_source_timeout", base+".retry.total_timeout",
 				"the retry total_timeout is longer than limits.per_source_timeout; the per-source timeout ends the read before the retry budget is spent")
 		}
+		// The global source_cache_ttl is the default, not a cap. An explicit
+		// per-source cache_ttl above the threshold sets the effective TTL of
+		// this source, so it gets the same warning at its own path. An
+		// inherited TTL adds no per-source finding, because the global check
+		// above already reports it. A manually built Source leaves
+		// CacheTTLSet false and inherits the global TTL, the same rule the
+		// runtime applies.
+		if src.CacheTTLSet && src.CacheTTL > longSourceCacheTTL {
+			add("long_source_cache_ttl", base+".cache_ttl",
+				"cache_ttl is longer than 1m; a cache hit can serve an upstream response that is more than a minute old")
+		}
 	}
 
 	for _, svc := range cfg.Services {

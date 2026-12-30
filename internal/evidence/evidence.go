@@ -299,24 +299,10 @@ func MarkSourceFreshness(items []Item) {
 	}
 }
 
-// ComputeFreshness gives a freshness category for age relative to now.
+// ComputeFreshness gives a freshness category for age relative to now. It
+// uses the normal profile, which keeps the original global thresholds. A
+// source that selects another profile uses ComputeFreshnessWith.
 func ComputeFreshness(observed, now time.Time) Freshness {
-	if observed.IsZero() {
-		return FreshnessUnknown
-	}
-	age := now.Sub(observed)
-	if age < 0 {
-		if -age < 2*time.Minute {
-			return FreshnessLive
-		}
-		return FreshnessUnknown
-	}
-	switch {
-	case age <= 2*time.Minute:
-		return FreshnessLive
-	case age <= 15*time.Minute:
-		return FreshnessRecent
-	default:
-		return FreshnessStale
-	}
+	thresholds, _ := ProfileThresholds(ProfileNormal)
+	return ComputeFreshnessWith(observed, now, thresholds)
 }
