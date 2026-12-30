@@ -28,6 +28,9 @@ HEM_E2E_BINARY="$PWD/bin/homelab-evidence-mcp" make test-e2e
 go test ./internal/mcpserver -run TestToolsViaMCPSession -count=1
 ```
 
+The binary flags `--lint` and `--migrate` run offline configuration checks.
+They send no upstream request and resolve no credential.
+
 `make build` writes `bin/homelab-evidence-mcp` with the source version. `make
 build-matrix` writes five release targets in `dist/`. `make test` runs the
 race-enabled package tests with `-skip '^TestStdio'`, then runs

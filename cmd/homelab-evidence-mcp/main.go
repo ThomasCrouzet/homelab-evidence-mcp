@@ -37,15 +37,17 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	showVersion := fs.Bool("version", false, "print version and exit")
 	validateOnly := fs.Bool("validate", false, "load and validate config (and tokens/destinations) then exit")
 	doctor := fs.Bool("doctor", false, "run bounded read-only source diagnostics then exit")
-	jsonOutput := fs.Bool("json", false, "use JSON output with --doctor")
+	lintOnly := fs.Bool("lint", false, "lint the config offline for risky but valid choices then exit")
+	migrateOnly := fs.Bool("migrate", false, "explain and emit the current schema form of the config then exit")
+	jsonOutput := fs.Bool("json", false, "use JSON output with --doctor or --lint")
 	logLevel := fs.String("log-level", "info", "log level: debug, info, warn, error")
 	redactTest := fs.Bool("redact-test", false, "evaluate redaction rules against sanitized cases then exit")
 	redactCases := fs.String("redact-cases", "-", "redaction test cases file, or - for standard input")
 	redactRules := fs.String("redact-rules", "", "redaction test rules file (JSON)")
 	listTemplates := fs.Bool("list-templates", false, "list the embedded stack templates and exit")
 	initName := fs.String("init", "", "write the named stack template to --output and exit")
-	outputPath := fs.String("output", "", "output file for --init")
-	force := fs.Bool("force", false, "replace an existing output file with --init")
+	outputPath := fs.String("output", "", "output file for --init or --migrate")
+	force := fs.Bool("force", false, "replace an existing output file with --init or --migrate")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -58,8 +60,33 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 0
 	}
 	initSet := false
-	fs.Visit(func(f *flag.Flag) { initSet = initSet || f.Name == "init" })
-	if *listTemplates || initSet || *outputPath != "" || *force {
+	outputSet := false
+	fs.Visit(func(f *flag.Flag) {
+		initSet = initSet || f.Name == "init"
+		outputSet = outputSet || f.Name == "output"
+	})
+	if *migrateOnly {
+		if *listTemplates || initSet || *lintOnly || *validateOnly || *doctor || *redactTest ||
+			*jsonOutput || *redactCases != "-" || *redactRules != "" {
+			_, _ = fmt.Fprintln(stderr, "error: use --migrate alone with --config, --output, and --force")
+			return 2
+		}
+		if *configPath == "" {
+			_, _ = fmt.Fprintln(stderr, "error: --config is necessary")
+			return 2
+		}
+		if outputSet && *outputPath == "" {
+			_, _ = fmt.Fprintln(stderr, "error: --output must not be empty")
+			return 2
+		}
+		return runMigrate(*configPath, *outputPath, *force, stdout, stderr)
+	}
+	if *lintOnly && (*listTemplates || initSet || *validateOnly || *doctor || *redactTest ||
+		outputSet || *force || *redactCases != "-" || *redactRules != "") {
+		_, _ = fmt.Fprintln(stderr, "error: use --lint alone with --config and --json")
+		return 2
+	}
+	if *listTemplates || initSet || outputSet || *force {
 		return runInit(initArgs{
 			list:        *listTemplates,
 			init:        initSet,
@@ -98,8 +125,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, "error: --config is necessary")
 		return 2
 	}
-	if *jsonOutput && !*doctor {
-		_, _ = fmt.Fprintln(stderr, "error: --json is only valid with --doctor")
+	if *jsonOutput && !*doctor && !*lintOnly {
+		_, _ = fmt.Fprintln(stderr, "error: --json is only valid with --doctor or --lint")
 		return 2
 	}
 	if *doctor && *validateOnly {
@@ -116,7 +143,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	cfg, err := config.LoadFile(*configPath)
 	if err != nil {
-		return startupError(startupMode(*doctor, *validateOnly), *jsonOutput, stdout, stderr, log, "configuration_error", err)
+		return startupError(startupMode(*doctor, *validateOnly, *lintOnly), *jsonOutput, stdout, stderr, log, "configuration_error", err)
+	}
+	if *lintOnly {
+		return runLint(cfg, *jsonOutput, stdout, stderr)
 	}
 
 	auditOut := io.Writer(stderr)
@@ -137,7 +167,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	app, err := mcpserver.NewApp(cfg, log, aud)
 	if err != nil {
-		return startupError(startupMode(*doctor, *validateOnly), *jsonOutput, stdout, stderr, log, "startup_error", err)
+		return startupError(startupMode(*doctor, *validateOnly, *lintOnly), *jsonOutput, stdout, stderr, log, "startup_error", err)
 	}
 
 	if *validateOnly {
@@ -184,12 +214,14 @@ var startupPathRe = regexp.MustCompile(`(^|[\s"'(=])((?:[A-Za-z]:\\|/)[^\s"':,)]
 
 // startupError sanitizes a failure before the application redaction engine is
 // available. It keeps a category and field names, not local paths or secrets.
-func startupMode(doctor, validate bool) string {
+func startupMode(doctor, validate, lint bool) string {
 	switch {
 	case doctor:
 		return "doctor"
 	case validate:
 		return "validate"
+	case lint:
+		return "lint"
 	default:
 		return "startup"
 	}
@@ -207,7 +239,7 @@ func startupError(mode string, jsonOutput bool, stdout, stderr io.Writer, log *s
 			_, _ = fmt.Fprintf(stderr, "doctor error: %s\n", message)
 		}
 		return 2
-	case "validate":
+	case "validate", "lint":
 		_, _ = fmt.Fprintf(stderr, "error: %s\n", message)
 		return 2
 	default:

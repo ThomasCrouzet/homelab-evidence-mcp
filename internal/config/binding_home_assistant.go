@@ -52,6 +52,10 @@ const (
 	homeAssistantMinWindow      = time.Minute
 	homeAssistantMaxWindow      = 720 * time.Hour
 	homeAssistantMaxLogbook     = 200
+	// homeAssistantDefaultMaxWindow is the read window that the home_assistant
+	// adapter applies when the binding states no max_window. Keep it equal to
+	// defaultMaxWindow in internal/adapters/homeassistant.
+	homeAssistantDefaultMaxWindow = 24 * time.Hour
 )
 
 var homeAssistantEntityRe = regexp.MustCompile(`^[a-z0-9]+(_[a-z0-9]+)*\.[a-z0-9]+(_[a-z0-9]+)*$`)

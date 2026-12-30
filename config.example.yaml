@@ -401,6 +401,8 @@ services:
         restart_warning: 5
         include_message: false
         # Set the --event-ttl value of the API server. Its default is 1h.
+        # This span is shorter than the max_incident_window of this file, so
+        # --lint warns retention_below_max_window for this binding.
         event_retention: 1h
       tailscale:
         source: tailscale
