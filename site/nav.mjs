@@ -18,6 +18,7 @@ export const sidebar = [
       { slug: 'configuration-example' },
       { slug: 'authentication' },
       { slug: 'source-limits' },
+      { slug: 'circuit-breaker-decision' },
     ],
   },
   {

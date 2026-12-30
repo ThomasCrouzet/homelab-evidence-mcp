@@ -12,6 +12,7 @@ import {
   LLMS_FULL_SOURCES,
   runSync,
   SyncError,
+  walk,
 } from './sync-docs-lib.mjs';
 
 const BASE = '/homelab-evidence-mcp';
@@ -222,4 +223,15 @@ test('every entry of site/seo.mjs has a valid description', async () => {
     const page = convertPage('a.md', '# T\n\nText.\n', context({ seo: { a: entry } }));
     assert.deepEqual(page.errors, [], slug);
   }
+});
+
+test('every docs page appears in the sidebar of site/nav.mjs', async () => {
+  // A docs page that misses the sidebar fails only the site build. This test
+  // applies the sidebar rule to the real files, like the seo test above.
+  const { sidebar, uncoveredSlugs } = await import('../nav.mjs');
+  const repoRoot = path.resolve(import.meta.dirname, '..', '..');
+  const slugs = walk(path.join(repoRoot, 'docs'))
+    .filter((file) => file.endsWith('.md'))
+    .map((file) => file.replace(/\.md$/, ''));
+  assert.deepEqual(uncoveredSlugs(slugs, sidebar), []);
 });

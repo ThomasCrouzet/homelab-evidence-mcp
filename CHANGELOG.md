@@ -156,6 +156,11 @@ This file records project changes. Its format uses
   names. Each scenario runs without credentials or network access. A test
   compares the output of each scenario with a golden file and checks the
   printed fields against the tool schemas. See `docs/scenario-gallery.md`.
+- Add the decision record for issue #292. It evaluates a per-source circuit
+  breaker with runtime metrics from local fixtures, and it decides not to
+  implement one now. The existing rate, concurrency, timeout, retry, and
+  cache bounds already limit the measured cost of a failing source. See
+  `docs/circuit-breaker-decision.md` and `docs/source-limits.md`.
 
 ### Changed
 
