@@ -8,6 +8,24 @@ call: incident_context {"service_id":"media","start":"2026-07-25T02:00:00Z","end
   "retrieved_at": "<read time>",
   "order_confidence": "approximate",
   "approximate_order_pairs": 3,
+  "uncertain_order_refs": [
+    {
+      "earlier": 0,
+      "later": 1
+    },
+    {
+      "earlier": 0,
+      "later": 2
+    },
+    {
+      "earlier": 1,
+      "later": 3
+    },
+    {
+      "earlier": 2,
+      "later": 3
+    }
+  ],
   "complete": false,
   "factual_summary": "Service media: 4 returned evidence item(s) between 2026-07-25T02:00:00Z and 2026-07-25T03:00:00Z UTC. Sources with status ok=4. Sources with status error, timeout, or canceled=0. Sources with incomplete coverage=3. Item counts describe returned evidence, not total upstream records. These are the counts by source with warning/error severity: gatus=1 loki=1. The timeline uses observed_at order. Correlation does not identify a root cause.",
   "items": [
@@ -122,6 +140,20 @@ call: service_status {"service_id":"media"}
   "display_name": "Media",
   "order_confidence": "approximate",
   "approximate_order_pairs": 2,
+  "uncertain_order_refs": [
+    {
+      "earlier": 0,
+      "later": 1
+    },
+    {
+      "earlier": 0,
+      "later": 2
+    },
+    {
+      "earlier": 1,
+      "later": 2
+    }
+  ],
   "complete": true,
   "items": [
     {

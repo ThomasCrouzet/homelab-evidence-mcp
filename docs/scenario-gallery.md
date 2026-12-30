@@ -129,6 +129,9 @@ Read these facts:
 - The log items keep quality `exact`.
 - `order_confidence` is `approximate`, with `approximate_order_pairs` above
   zero. The order between the check events and the log lines is uncertain.
+- `uncertain_order_refs` names every uncertain comparison. In the incident
+  timeline, each log line is uncertain against each check time, so the list
+  holds four entries. The positions name the items of the same response.
 
 The evidence does not prove:
 

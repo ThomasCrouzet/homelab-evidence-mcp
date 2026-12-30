@@ -333,22 +333,24 @@ func (a *App) toolServiceStatus(ctx context.Context, _ *mcp.CallToolRequest, in 
 		if sources == nil {
 			sources = []evidence.SourceOutcome{}
 		}
-		orderConfidence, approximatePairs := evidence.OrderConfidence(items)
+		orderConfidence, approximatePairs, orderRefs, orderRefsTruncated := evidence.OrderDetails(items)
 		out := ServiceStatusOut{
-			ServiceID:             svc.ID,
-			DisplayName:           a.safeDisplayName(svc.DisplayName),
-			Items:                 items,
-			Sources:               sources,
-			OrderConfidence:       orderConfidence,
-			ApproximateOrderPairs: approximatePairs,
-			Complete:              complete,
-			SourceComplete:        complete,
-			DeliveryComplete:      !selectionTruncated,
-			OmittedItems:          retrieved - len(items),
-			Truncated:             selectionTruncated || anySourceTruncated(sources),
-			Reason:                coverageReason(configured),
-			RetrievedAt:           time.Now().UTC().Format(time.RFC3339Nano),
-			Note:                  serviceStatusNote,
+			ServiceID:                   svc.ID,
+			DisplayName:                 a.safeDisplayName(svc.DisplayName),
+			Items:                       items,
+			Sources:                     sources,
+			OrderConfidence:             orderConfidence,
+			ApproximateOrderPairs:       approximatePairs,
+			UncertainOrderRefs:          orderRefs,
+			UncertainOrderRefsTruncated: orderRefsTruncated,
+			Complete:                    complete,
+			SourceComplete:              complete,
+			DeliveryComplete:            !selectionTruncated,
+			OmittedItems:                retrieved - len(items),
+			Truncated:                   selectionTruncated || anySourceTruncated(sources),
+			Reason:                      coverageReason(configured),
+			RetrievedAt:                 time.Now().UTC().Format(time.RFC3339Nano),
+			Note:                        serviceStatusNote,
 		}
 		out.ByteBudget = a.Cfg.Limits.MaxIncidentBytes
 		for finalizeServiceStatusSize(&out) > out.ByteBudget && len(out.Items) > 0 {
@@ -356,11 +358,14 @@ func (a *App) toolServiceStatus(ctx context.Context, _ *mcp.CallToolRequest, in 
 			out.Items = kept
 			out.OmittedItems += dropped
 			out.ByteBudgetTruncated = true
+			// Rebuild the order details after each drop, so the next budget
+			// measurement describes the retained items exactly.
+			setServiceStatusOrderDetails(&out)
 		}
 		if out.ByteBudgetTruncated {
 			out.Truncated = true
 			out.DeliveryComplete = false
-			out.OrderConfidence, out.ApproximateOrderPairs = evidence.OrderConfidence(out.Items)
+			setServiceStatusOrderDetails(&out)
 		}
 		// Cursor fixpoint: the has_more and next_cursor fields join the
 		// measured payload, so the budget check repeats with them set.
@@ -404,9 +409,12 @@ func (a *App) toolServiceStatus(ctx context.Context, _ *mcp.CallToolRequest, in 
 			out.ByteBudgetTruncated = true
 			out.Truncated = true
 			out.DeliveryComplete = false
+			// Rebuild the order details after the drop, so the next budget
+			// measurement describes the retained items exactly.
+			setServiceStatusOrderDetails(&out)
 		}
 		if out.ByteBudgetTruncated {
-			out.OrderConfidence, out.ApproximateOrderPairs = evidence.OrderConfidence(out.Items)
+			setServiceStatusOrderDetails(&out)
 		}
 		if finalizeServiceStatusSize(&out) > out.ByteBudget {
 			return a.toolErrorWithReason("service_status", svc.ID, "response_budget_exceeded", fmt.Errorf("response budget %d bytes cannot hold the source metadata", out.ByteBudget))

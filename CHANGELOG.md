@@ -156,6 +156,13 @@ This file records project changes. Its format uses
   names. Each scenario runs without credentials or network access. A test
   compares the output of each scenario with a golden file and checks the
   printed fields against the tool schemas. See `docs/scenario-gallery.md`.
+- Expose bounded references to the uncertain cross-source order comparisons in
+  `uncertain_order_refs`. Each entry names the positions of two items in the
+  `items` array whose relative order is uncertain. The positions follow the
+  deterministic sort order, not the random opaque item identifiers. The list
+  names every uncertain comparison in timeline order and holds at most 32
+  entries. `uncertain_order_refs_truncated` marks a longer list. The display
+  order is not a causal order. See `docs/evidence-model.md`.
 - Add the decision record for issue #292. It evaluates a per-source circuit
   breaker with runtime metrics from local fixtures, and it decides not to
   implement one now. The existing rate, concurrency, timeout, retry, and

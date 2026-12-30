@@ -10,12 +10,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/evidence"
 )
 
 // timelineItem is the wire shape of one item in the evidence timeline.
@@ -46,21 +49,51 @@ type timelineOutcome struct {
 	ClockOffsetResolutionSecs   int    `json:"clock_offset_resolution_seconds"`
 }
 
+// timelineRef is the wire shape of one uncertain order reference.
+type timelineRef struct {
+	Earlier int `json:"earlier"`
+	Later   int `json:"later"`
+}
+
 // timelineBundle is the incident_context wire shape for the timing fields.
 type timelineBundle struct {
-	Items                 []timelineItem    `json:"items"`
-	Sources               []timelineOutcome `json:"sources"`
-	OrderConfidence       string            `json:"order_confidence"`
-	ApproximateOrderPairs int               `json:"approximate_order_pairs"`
-	Complete              bool              `json:"complete"`
+	Items                       []timelineItem    `json:"items"`
+	Sources                     []timelineOutcome `json:"sources"`
+	OrderConfidence             string            `json:"order_confidence"`
+	ApproximateOrderPairs       int               `json:"approximate_order_pairs"`
+	UncertainOrderRefs          []timelineRef     `json:"uncertain_order_refs"`
+	UncertainOrderRefsTruncated bool              `json:"uncertain_order_refs_truncated"`
+	Complete                    bool              `json:"complete"`
 }
 
 // timelineStatus is the service_status wire shape for the timing fields.
 type timelineStatus struct {
-	Items                 []timelineItem    `json:"items"`
-	Sources               []timelineOutcome `json:"sources"`
-	OrderConfidence       string            `json:"order_confidence"`
-	ApproximateOrderPairs int               `json:"approximate_order_pairs"`
+	Items                       []timelineItem    `json:"items"`
+	Sources                     []timelineOutcome `json:"sources"`
+	OrderConfidence             string            `json:"order_confidence"`
+	ApproximateOrderPairs       int               `json:"approximate_order_pairs"`
+	UncertainOrderRefs          []timelineRef     `json:"uncertain_order_refs"`
+	UncertainOrderRefsTruncated bool              `json:"uncertain_order_refs_truncated"`
+}
+
+// checkWireRefs asserts that the references of one wire response name valid
+// positions inside its items array and agree with its pair count.
+func checkWireRefs(t *testing.T, what string, refs []timelineRef, truncated bool, pairs, itemCount int) {
+	t.Helper()
+	for _, ref := range refs {
+		if ref.Earlier < 0 || ref.Earlier >= ref.Later || ref.Later >= itemCount {
+			t.Fatalf("%s ref=%+v outside the %d items", what, ref, itemCount)
+		}
+	}
+	if pairs == 0 && len(refs) != 0 {
+		t.Fatalf("%s pairs=0 but refs=%v", what, refs)
+	}
+	if pairs > 0 && len(refs) == 0 {
+		t.Fatalf("%s pairs=%d but refs is empty", what, pairs)
+	}
+	if truncated && len(refs) < evidence.MaxUncertainOrderRefs {
+		t.Fatalf("%s truncated=true with only %d refs", what, len(refs))
+	}
 }
 
 // This executable test detects a timeline that hides clock skew, a collection
@@ -177,6 +210,16 @@ services:
 			if body.ApproximateOrderPairs < 1 {
 				t.Fatalf("approximate pairs=%d for equal timestamps", body.ApproximateOrderPairs)
 			}
+			// The gatus item and each loki line share one instant, so both
+			// cross-source comparisons are uncertain. The two loki lines
+			// share one read, so their mutual order stays certain.
+			wantRefs := []timelineRef{{Earlier: 0, Later: 1}, {Earlier: 0, Later: 2}}
+			if !slices.Equal(body.UncertainOrderRefs, wantRefs) || body.UncertainOrderRefsTruncated {
+				t.Fatalf("refs=%v truncated=%v, want %v and false: %s",
+					body.UncertainOrderRefs, body.UncertainOrderRefsTruncated, wantRefs, raw)
+			}
+			checkWireRefs(t, "incident_context", body.UncertainOrderRefs, body.UncertainOrderRefsTruncated,
+				body.ApproximateOrderPairs, len(body.Items))
 			if len(body.Items) < 2 {
 				t.Fatalf("timeline has %d item(s), want at least 2", len(body.Items))
 			}
@@ -258,6 +301,8 @@ services:
 		if ahead.OrderConfidence != "exact" {
 			t.Fatalf("single cross-source timeline order=%q, want exact", ahead.OrderConfidence)
 		}
+		checkWireRefs(t, "service_status ahead", ahead.UncertainOrderRefs, ahead.UncertainOrderRefsTruncated,
+			ahead.ApproximateOrderPairs, len(ahead.Items))
 
 		undatedRaw := call("service_status", map[string]any{"service_id": "undated"})
 		var undated timelineStatus
@@ -281,6 +326,8 @@ services:
 		if derived != 1 {
 			t.Fatalf("undated outcome derived=%d: %s", derived, undatedRaw)
 		}
+		checkWireRefs(t, "service_status undated", undated.UncertainOrderRefs, undated.UncertainOrderRefsTruncated,
+			undated.ApproximateOrderPairs, len(undated.Items))
 	})
 }
 

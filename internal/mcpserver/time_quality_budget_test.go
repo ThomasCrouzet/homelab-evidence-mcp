@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -51,11 +52,13 @@ services:
 	}
 
 	type view struct {
-		items      []evidence.Item
-		sources    []evidence.SourceOutcome
-		confidence string
-		pairs      int
-		size       int
+		items         []evidence.Item
+		sources       []evidence.SourceOutcome
+		confidence    string
+		pairs         int
+		refs          []evidence.UncertainOrderRef
+		refsTruncated bool
+		size          int
 	}
 	tools := map[string]func() view{
 		"service_status": func() view {
@@ -64,7 +67,11 @@ services:
 				t.Fatalf("service_status: %v %v", err, res)
 			}
 			body := out.(ServiceStatusOut)
-			return view{body.Items, body.Sources, body.OrderConfidence, body.ApproximateOrderPairs, body.ByteSize}
+			return view{
+				items: body.Items, sources: body.Sources, confidence: body.OrderConfidence,
+				pairs: body.ApproximateOrderPairs, refs: body.UncertainOrderRefs,
+				refsTruncated: body.UncertainOrderRefsTruncated, size: body.ByteSize,
+			}
 		},
 		"incident_context": func() view {
 			res, out, err := app.toolIncidentContext(context.Background(), nil, incidentIn{ServiceID: "web", Duration: "10m"})
@@ -72,7 +79,11 @@ services:
 				t.Fatalf("incident_context: %v %v", err, res)
 			}
 			body := out.(IncidentContextOut)
-			return view{body.Items, body.Sources, body.OrderConfidence, body.ApproximateOrderPairs, body.ByteSize}
+			return view{
+				items: body.Items, sources: body.Sources, confidence: body.OrderConfidence,
+				pairs: body.ApproximateOrderPairs, refs: body.UncertainOrderRefs,
+				refsTruncated: body.UncertainOrderRefsTruncated, size: body.ByteSize,
+			}
 		},
 	}
 	for name, probe := range tools {
@@ -82,10 +93,22 @@ services:
 			if len(full.items) != 2 || full.confidence != evidence.OrderConfidenceApproximate || full.pairs != 1 {
 				t.Fatalf("full items=%d order=%s/%d, want 2 approximate/1", len(full.items), full.confidence, full.pairs)
 			}
+			// The healthchecks item has a collection-derived time, so its
+			// order against the gatus item is uncertain and the list names
+			// that one comparison.
+			wantRefs := []evidence.UncertainOrderRef{{Earlier: 0, Later: 1}}
+			if !slices.Equal(full.refs, wantRefs) || full.refsTruncated {
+				t.Fatalf("full refs=%v truncated=%v, want %v and false", full.refs, full.refsTruncated, wantRefs)
+			}
 			app.Cfg.Limits.MaxIncidentBytes = full.size - 400
 			trimmed := probe()
 			if len(trimmed.items) != 1 || trimmed.confidence != evidence.OrderConfidenceExact || trimmed.pairs != 0 {
 				t.Fatalf("trimmed items=%d order=%s/%d, want 1 exact/0", len(trimmed.items), trimmed.confidence, trimmed.pairs)
+			}
+			// The item drop removes the only uncertain comparison, so the
+			// rebuilt list is empty and carries no truncation mark.
+			if len(trimmed.refs) != 0 || trimmed.refsTruncated {
+				t.Fatalf("trimmed refs=%v truncated=%v, want none", trimmed.refs, trimmed.refsTruncated)
 			}
 			for _, source := range trimmed.sources {
 				if source.Kind == evidence.SourceGatus && source.ExactTimestamps != 1 {

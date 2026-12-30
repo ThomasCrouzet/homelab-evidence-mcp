@@ -144,10 +144,10 @@ var clockSkewScenario = scenario{
 	calls: []toolCall{
 		{"incident_context", incidentWindow,
 			[]string{"service_id", "effective_start", "effective_end", "retrieved_at", "order_confidence",
-				"approximate_order_pairs", "complete", "factual_summary", "items", "sources", "warnings"}},
+				"approximate_order_pairs", "uncertain_order_refs", "complete", "factual_summary", "items", "sources", "warnings"}},
 		{"service_status", `{"service_id":"media"}`,
 			[]string{"service_id", "display_name", "order_confidence", "approximate_order_pairs",
-				"complete", "items", "sources"}},
+				"uncertain_order_refs", "complete", "items", "sources"}},
 	},
 	listFields: galleryListFields(withItemFields("time_uncertainty_seconds")),
 	planted:    []string{"demo-not-a-real-token", "demo-ping-key-not-real"},

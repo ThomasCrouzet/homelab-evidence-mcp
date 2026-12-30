@@ -30,6 +30,25 @@ import (
 // This file detects cursor forgery, expiry, binding confusion, page bound
 // violations, and non-deterministic pagination order.
 
+// checkPageOrderDetails asserts that the order fields of one cursor page
+// describe the items of that page. It recomputes them with the same public
+// function the server uses, so a wiring omission, a wrong origin, or a stale
+// list after a trim fails here. It also asserts that every reference stays
+// inside the page items, because the positions are page-local.
+func checkPageOrderDetails(t *testing.T, page string, confidence string, pairs int, refs []evidence.UncertainOrderRef, truncated bool, items []evidence.Item) {
+	t.Helper()
+	wantConfidence, wantPairs, wantRefs, wantTruncated := evidence.OrderDetails(items)
+	if confidence != wantConfidence || pairs != wantPairs || truncated != wantTruncated || !slices.Equal(refs, wantRefs) {
+		t.Fatalf("%s order fields=%s/%d/%v/%v, want %s/%d/%v/%v for %d items",
+			page, confidence, pairs, refs, truncated, wantConfidence, wantPairs, wantRefs, wantTruncated, len(items))
+	}
+	for _, ref := range refs {
+		if ref.Earlier < 0 || ref.Earlier >= ref.Later || ref.Later >= len(items) {
+			t.Fatalf("%s ref=%+v outside the page items of %d items", page, ref, len(items))
+		}
+	}
+}
+
 func TestCursorStore_RoundTrip(t *testing.T) {
 	store := newCursorStore(nil)
 	payload := cursorPayload{
@@ -263,6 +282,8 @@ func TestCursorPagination_ServiceStatus(t *testing.T) {
 	if statusOut.OmittedItems == 0 {
 		t.Fatal("page 1 omitted_items=0, want > 0")
 	}
+	checkPageOrderDetails(t, "page 1", statusOut.OrderConfidence, statusOut.ApproximateOrderPairs,
+		statusOut.UncertainOrderRefs, statusOut.UncertainOrderRefsTruncated, statusOut.Items)
 	page1IDs := map[string]bool{}
 	for _, item := range statusOut.Items {
 		page1IDs[item.ID] = true
@@ -299,6 +320,8 @@ func TestCursorPagination_ServiceStatus(t *testing.T) {
 	if statusOut2.ServiceID != "media" {
 		t.Fatalf("page 2 service_id=%s", statusOut2.ServiceID)
 	}
+	checkPageOrderDetails(t, "page 2", statusOut2.OrderConfidence, statusOut2.ApproximateOrderPairs,
+		statusOut2.UncertainOrderRefs, statusOut2.UncertainOrderRefsTruncated, statusOut2.Items)
 
 	// Drain every remaining page. The union of the cursor pages must equal
 	// the omitted_items of page 1, and the last page states has_more: false.
@@ -322,6 +345,8 @@ func TestCursorPagination_ServiceStatus(t *testing.T) {
 		if statusOutN.HasMore == nil {
 			t.Fatalf("page %d states no has_more", page)
 		}
+		checkPageOrderDetails(t, fmt.Sprintf("page %d", page), statusOutN.OrderConfidence, statusOutN.ApproximateOrderPairs,
+			statusOutN.UncertainOrderRefs, statusOutN.UncertainOrderRefsTruncated, statusOutN.Items)
 		for _, item := range statusOutN.Items {
 			if page1IDs[item.ID] {
 				t.Fatalf("page %d repeats item %s", page, item.ID)
@@ -636,6 +661,8 @@ func TestCursorPagination_IncidentContext(t *testing.T) {
 			t.Fatalf("page %d byte_budget_truncated=%v, want %v",
 				page, o.ByteBudgetTruncated, incOut.ByteBudgetTruncated)
 		}
+		checkPageOrderDetails(t, fmt.Sprintf("page %d", page), o.OrderConfidence, o.ApproximateOrderPairs,
+			o.UncertainOrderRefs, o.UncertainOrderRefsTruncated, o.Items)
 	}
 	check(2, incOut2)
 	cursor := incOut2.NextCursor

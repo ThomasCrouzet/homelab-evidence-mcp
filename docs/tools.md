@@ -78,15 +78,16 @@ through `delivery_complete`, `byte_budget_truncated`, `omitted_items`, and its
 source outcomes. `incident_context` keeps the loss warnings of the original
 call on every page: the timeline truncation, the selection omission, and the
 byte budget omission. It rebuilds the stale evidence warnings, the factual
-summary, `order_confidence`, and `approximate_order_pairs` from the items of the
-page. A page holds at most the item limit that bound the original call. The last
-page states `has_more: false` and no `next_cursor`. Pages follow the deterministic
-evidence order. The pagination
-position is an offset into that order, not a random opaque id. A replayed cursor
-returns the same page and cannot widen the original query. A page is not a new
-selection: the severity-first and per-source drop rules of a fresh call do not
-apply to it. When a page exceeds the byte budget, the server defers the newest
-items of the page to a later page instead of dropping them. The deferred items
+summary, `order_confidence`, `approximate_order_pairs`, `uncertain_order_refs`,
+and `uncertain_order_refs_truncated` from the items of the page. A page holds
+at most the item limit that bound the original call. The last page states
+`has_more: false` and no `next_cursor`. Pages follow the deterministic evidence
+order. The pagination position is an offset into that order, not a random opaque
+id. A replayed cursor returns the same page and cannot widen the original
+query. A page is not a new selection: the severity-first and per-source drop
+rules of a fresh call do not apply to it. When a page exceeds the byte budget,
+the server defers the newest items of the page to a later page instead of
+dropping them. The deferred items
 stay in the page store, and `omitted_items` and `has_more` keep them visible.
 The deferral drops no item, so it raises no `byte_budget_truncated` flag and
 adds no loss warning. Every page of one chain states the same byte budget flag
