@@ -20,17 +20,22 @@ import (
 )
 
 // documentedToolErrorReasons is the closed set of request rejection reasons
-// that the README and docs/tool-output-schemas.md advertise.
+// that docs/tools.md and docs/tool-output-schemas.md advertise.
 var documentedToolErrorReasons = []string{
 	"invalid_arguments",
 	"unknown_service",
+	"unknown_host",
+	"unknown_group",
 	"binding_missing",
 	"evidence_not_found",
+	"invalid_cursor",
+	"cursor_expired",
+	"cursor_page_limit",
 	"response_budget_exceeded",
-	"canceled",
 	"concurrent_tool_limit",
 	"tool_rate_limit",
 	"tool_budget_exhausted",
+	"canceled",
 }
 
 // TestToolErrorReasons detects rejections that force a client to parse English

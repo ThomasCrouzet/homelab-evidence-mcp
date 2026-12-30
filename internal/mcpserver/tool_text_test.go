@@ -45,10 +45,12 @@ func TestToolTextNamesNoSourceKind(t *testing.T) {
 		kinds = append(kinds, string(kind))
 	}
 	texts := map[string]string{
-		"service_status description": serviceStatusDescription,
-		"service_status note":        serviceStatusNote,
-		"search_logs description":    searchLogsDescription,
-		"failed_crons description":   failedCronsDescription,
+		"service_status description":          serviceStatusDescription,
+		"service_status note":                 serviceStatusNote,
+		"incident_context description":        incidentContextDescription,
+		"scoped incident_context description": scopedIncidentContextDescription,
+		"search_logs description":             searchLogsDescription,
+		"failed_crons description":            failedCronsDescription,
 	}
 	playbook, err := os.ReadFile("../../docs/playbook.md")
 	if err != nil {

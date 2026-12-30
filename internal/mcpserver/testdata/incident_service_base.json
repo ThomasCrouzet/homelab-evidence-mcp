@@ -148,6 +148,6 @@
   "warnings": [
     "source gatus-main (gatus): incomplete (retention_limited)"
   ],
-  "factual_summary": "Service svc-a: 1 returned evidence item(s) between TIME and TIME UTC. Sources with status ok=1. Sources with status error, timeout, or canceled=0. Sources with incomplete coverage=1. Item counts describe returned evidence, not total upstream records. The collected set has no error-severity items. If there is no evidence, this does not prove that no event occurred. The timeline uses observed_at order. Correlation does not identify a root cause.",
+  "factual_summary": "Service svc-a: 1 returned evidence item(s) between TIME and TIME UTC. Sources with status ok=1. Sources with status error, timeout, or canceled=0. Sources with incomplete coverage=1. Item counts describe returned evidence, not total upstream records. The returned items have no error-severity items. If there is no evidence, this does not prove that no event occurred. The timeline uses observed_at order. Correlation does not identify a root cause.",
   "retrieved_at": "TIME"
 }

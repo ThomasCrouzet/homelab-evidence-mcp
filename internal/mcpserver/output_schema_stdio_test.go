@@ -151,6 +151,35 @@ services:
 	}
 	call("get_evidence", map[string]any{"id": statusBody.Items[0].ID})
 
+	// A truncated result must face the published schema: has_more and
+	// next_cursor are optional fields that only a truncated result carries.
+	// The max_items argument truncates this fixture without a config change.
+	paged := call("incident_context", map[string]any{"service_id": "schema-service", "max_items": 1})
+	var pagedBody struct {
+		HasMore    *bool  `json:"has_more"`
+		NextCursor string `json:"next_cursor"`
+	}
+	executableE2EDecode(t, structuredBytes(t, paged), &pagedBody)
+	if pagedBody.HasMore == nil || !*pagedBody.HasMore {
+		t.Fatal("truncated incident_context does not state has_more: true")
+	}
+	if pagedBody.NextCursor == "" {
+		t.Fatal("truncated incident_context carries no next_cursor")
+	}
+	// The cursor page faces the same schema, with has_more on the last page.
+	page := call("incident_context", map[string]any{"service_id": "schema-service", "cursor": pagedBody.NextCursor})
+	var pageBody struct {
+		HasMore    *bool  `json:"has_more"`
+		NextCursor string `json:"next_cursor"`
+	}
+	executableE2EDecode(t, structuredBytes(t, page), &pageBody)
+	if pageBody.HasMore == nil {
+		t.Fatal("cursor page states no has_more")
+	}
+	if *pageBody.HasMore || pageBody.NextCursor != "" {
+		t.Fatal("last cursor page claims more items")
+	}
+
 	empty, err := session.CallTool(ctx, &mcp.CallToolParams{
 		Name: "failed_crons", Arguments: map[string]any{},
 	})

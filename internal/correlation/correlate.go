@@ -161,7 +161,7 @@ func factualSummary(catalog *registry.Catalog, serviceID string, start, end time
 		total += count.Count
 	}
 	if total == 0 {
-		b.WriteString(" The collected set has no error-severity items.")
+		b.WriteString(" The returned items have no error-severity items.")
 		b.WriteString(" If there is no evidence, this does not prove that no event occurred.")
 		b.WriteString(" The timeline uses observed_at order. Correlation does not identify a root cause.")
 		return b.String()

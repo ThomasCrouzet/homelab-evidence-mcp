@@ -133,6 +133,7 @@ func TestPromptsViaMCPSession(t *testing.T) {
 		for _, want := range []string{
 			"partial coverage", "missing data", "warnings",
 			"observed_at", "retrieved_at", "truncated", "omitted",
+			"has_more", "next_cursor",
 			"coverage_unknown", "coverage_reason",
 			"root cause", "read-only", "untrusted",
 		} {

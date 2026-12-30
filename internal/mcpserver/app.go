@@ -31,9 +31,11 @@ const (
 // bound source stays true when a kind is added, and a closed list makes a
 // model under-read the response.
 const (
-	serviceStatusDescription = "Get a multi-source status snapshot for one service_id. The tool reads every bound source that serves it, and the sources array names each one. A source kind that does not serve the tool is reported as skipped."
-	searchLogsDescription    = "Examine the logs of a service_id. The tool reads every bound log source, and the source and sources fields name each one. Use the optional text and regex filters. A server-side filter runs upstream. A source that filters one bounded page after redaction reports complete as false when more records exist. The configuration supplies the selector, the index, the query, and the fields. The caller cannot change them."
-	failedCronsDescription   = "Give the failed checks of every bound source that serves it: a check in a current state of down, grace, or paused, and a failed task that started in the window. The tool does not include ping URLs."
+	serviceStatusDescription         = "Get a multi-source status snapshot for one service_id. The tool reads every bound source that serves it, and the sources array names each one. A source kind that does not serve the tool is reported as skipped. When has_more is true, pass next_cursor as the cursor argument to read the next page."
+	searchLogsDescription            = "Examine the logs of a service_id. The tool reads every bound log source, and the source and sources fields name each one. Use the optional text and regex filters. A server-side filter runs upstream. A source that filters one bounded page after redaction reports complete as false when more records exist. The configuration supplies the selector, the index, the query, and the fields. The caller cannot change them. When has_more is true, pass next_cursor as the cursor argument to read the next page."
+	failedCronsDescription           = "Give the failed checks of every bound source that serves it: a check in a current state of down, grace, or paused, and a failed task that started in the window. The tool does not include ping URLs. When has_more is true, pass next_cursor as the cursor argument to read the next page."
+	incidentContextDescription       = "Collect a multi-source evidence timeline for a service_id with the limit from the configuration. Use compact mode to reserve one item per source and enforce the response byte budget. The correlation does not identify a root cause. When has_more is true, pass next_cursor as the cursor argument to read the next page."
+	scopedIncidentContextDescription = "Collect a multi-source evidence timeline for exactly one scope: a service_id, a host_id, or a dependency group_id, with the limit from the configuration. A host or a group reads its configured member services. The membership and the shared dependency are configuration, not observations. Use compact mode to reserve one item per source and enforce the response byte budget. The correlation does not identify a root cause. When has_more is true, pass next_cursor as the cursor argument to read the next page. A host or group call refuses the cursor argument."
 	// serviceStatusNote states the snapshot limit without a source list.
 	serviceStatusNote = "This response is a snapshot. The tool reads each bound source that serves it, and the sources array names each one. A source kind that does not serve the tool is reported as skipped. The response can contain zero checks in a failure state. This condition does not prove health for sources without configuration."
 )
@@ -84,6 +86,11 @@ type App struct {
 	headersBySource map[string]map[string]string
 
 	budget *toolBudget
+	// cursors holds the page store for truncated evidence pagination.
+	cursors *cursorStore
+	// configRev is a stable hash of the security-relevant configuration. A
+	// cursor binds to it, so a cursor cannot outlive a configuration change.
+	configRev string
 }
 
 // maxCollectors gives the collection goroutine bound of one tool call or
@@ -335,6 +342,8 @@ func newAppWithClock(catalog *registry.Catalog, cfg *config.Config, log *slog.Lo
 		httpBySource:      make(map[string]*httpx.LockedClient, len(cfg.Sources)),
 		headersBySource:   headersBySource,
 		budget:            newToolBudget(cfg.Limits.MaxToolCallsPerMinute, cfg.Limits.MaxConcurrentTools, recorder),
+		cursors:           newCursorStore(now),
+		configRev:         configRevision(cfg),
 	}
 	for name, src := range cfg.Sources {
 		kind, ok := app.catalog.Lookup(evidence.SourceKind(src.Kind))
@@ -452,14 +461,14 @@ func (a *App) Server() *mcp.Server {
 	if a.Registry.HasScopes() {
 		mcp.AddTool(s, &mcp.Tool{
 			Name:         "incident_context",
-			Description:  "Collect a multi-source evidence timeline for exactly one scope: a service_id, a host_id, or a dependency group_id, with the limit from the configuration. A host or a group reads its configured member services. The membership and the shared dependency are configuration, not observations. Use compact mode to reserve one item per source and enforce the response byte budget. The correlation does not identify a root cause.",
+			Description:  scopedIncidentContextDescription,
 			Annotations:  readOnlyAnns(true),
 			OutputSchema: scopedIncidentContextSchema,
 		}, a.toolScopedIncidentContext)
 	} else {
 		mcp.AddTool(s, &mcp.Tool{
 			Name:         "incident_context",
-			Description:  "Collect a multi-source evidence timeline for a service_id with the limit from the configuration. Use compact mode to reserve one item per source and enforce the response byte budget. The correlation does not identify a root cause.",
+			Description:  incidentContextDescription,
 			Annotations:  readOnlyAnns(true),
 			OutputSchema: incidentContextSchema,
 		}, a.toolIncidentContext)

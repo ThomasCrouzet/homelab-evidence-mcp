@@ -8,6 +8,34 @@ This file records project changes. Its format uses
 
 ### Added
 
+- Add signed cursors for truncated evidence results. `service_status`,
+  `incident_context`, `search_logs`, and `failed_crons` state `has_more: true`
+  and carry a `next_cursor` when item selection or the byte budget omits
+  retained items. Pass the cursor as the `cursor` argument of the same tool to
+  read the next page. A cursor reads no upstream source: it returns a slice of
+  the omitted items from a process-local page store. Each cursor binds to the
+  tool, scope, window, filters, limits, and configuration revision with a
+  process-local HMAC. A forged or expired cursor fails with `invalid_cursor`
+  or `cursor_expired` before any upstream request. A cursor presented with
+  other window, filter, or limit arguments keeps the original query and ignores
+  them. The page store keeps one entry for 5 minutes and bounds the store to 64
+  entries. The page bound derives from the retained item count. A page fails
+  with `response_budget_exceeded` when one item plus the source metadata
+  exceeds the byte budget. Every cursor page states `has_more` and keeps the
+  source outcomes and the coverage flags of the original call, including
+  `omitted_sources` and `byte_budget_truncated`. A page trim defers items to a
+  later page and drops nothing, so it raises no `byte_budget_truncated` flag
+  and adds no loss warning. An empty `cursor` argument counts as no cursor, and
+  the call runs the original query again. A page reports
+  the items that remain omitted after that page, and the first page counts
+  every omitted item. An `incident_context` page keeps the loss warnings of
+  the original call and rebuilds its stale evidence warnings from the items of
+  the page. Pages follow the deterministic evidence order. Every page
+  measures its own payload against the byte budget, so no page exceeds
+  `byte_budget`. In a configuration with hosts or groups, a `service_id` call of
+  `incident_context` paginates, and a host or group call refuses a `cursor`
+  argument with `invalid_arguments`. A response without omitted items omits both
+  fields and keeps its previous byte size. See `docs/tools.md`.
 - Add the opt-in `version_route` source setting. `--doctor` sends a GET
   request to that fixed path for each source that sets it, and reports the
   parsed upstream version in the human and JSON output as
@@ -282,6 +310,95 @@ This file records project changes. Its format uses
   allowlist names one value, only in its own test file, and only for the
   generic-api-key rule. Every other value, file, and rule keeps the full
   default scan.
+- Count every omitted retained line in the `omitted_items` counter of
+  `search_logs`. The fair share of two log sources omitted lines that the
+  counter did not count, so a first response could state `omitted_items: 0`
+  next to `has_more: true` while the page store held the omitted lines. The
+  counter now starts from the collected lines, and the byte loop and the
+  cursor fixpoint keep it equal to the stored omission set. A cursor test
+  with two log sources drains every omitted line.
+- State the page trim policy of cursor pagination. A page delivers the next
+  prefix of the omitted items in the deterministic evidence order, and a page
+  trim defers the newest items of that prefix to a later page instead of
+  dropping them. A page is not a new selection, so the severity-first and
+  per-source drop rules of a fresh call do not apply to it. `docs/tools.md`,
+  `docs/incident-context.md`, and the page handlers state the policy, and a
+  test pins the deferral of the newest item.
+- List the cursor error reasons in `docs/tool-output-schemas.md`. The closed
+  set there omitted `invalid_cursor`, `cursor_expired`, and
+  `cursor_page_limit`, which `docs/tools.md` already listed and the server
+  emits. The reason test now checks the cursor reasons against the documented
+  set.
+- Correct the recovery advice for a page that fails with
+  `response_budget_exceeded`. The items that remain on that page stay
+  unretrievable through the query, and a repeated original query rebuilds the
+  same pages and fails at the same page. `docs/tools.md` now states this and
+  names a narrower window, lower limits, and `max_incident_response_bytes` as
+  the recovery.
+- Name the tools that carry `truncated` on a cursor page. `search_logs` has no
+  `truncated` field, so the last-page sentence in `docs/tools.md` now names
+  `service_status`, `incident_context`, and `failed_crons`, and states that
+  `search_logs` reports the loss through `delivery_complete`,
+  `byte_budget_truncated`, `omitted_items`, and its source outcomes.
+- Describe the returned items in the zero-severity sentence of the
+  `factual_summary`. The sentence claimed that the collected set has no
+  error-severity items, but it counts only the items of one response, and
+  every cursor page repeated the claim. The sentence now describes the
+  returned items.
+- Apply `total_timeout` to cursor pages. The page branch of the four
+  paginated tools returned before the timeout of the call, so a page could
+  run outside the bound that `docs/incident-context.md` states for the whole
+  call. The timeout now starts before the cursor branch, and a test refuses a
+  page under a zero total timeout.
+- Drive capacity eviction of the page store through a tool call in a test. A
+  cursor whose entry was evicted by later calls fails with `cursor_expired`
+  without an upstream request, and a newer cursor still serves its page.
+- Serve a cursor page when the call omits the scope id. The cursor
+  descriptions told the client that the other arguments are ignored, and the
+  input schemas of `failed_crons` and of a scoped `incident_context` require no
+  field, but the page handlers rebuilt the scope from the caller argument and
+  refused a cursor-only call with `invalid_cursor` or with the host or group
+  message. The verified payload now names the scope when the caller omits it,
+  and a caller scope that differs from the signed scope stays refused. The
+  audit event of the page names the service of the payload. The host or group
+  refusal applies only when `host_id` or `group_id` is set, so a call without a
+  cursor and without a scope keeps the scope selection error. The five cursor
+  descriptions, the three prompt texts, `docs/tools.md`, and
+  `docs/incident-context.md` state the scope rule. Tests cover a cursor-only
+  `failed_crons` page and a cursor-only `incident_context` page in a scoped
+  configuration.
+- Bound the page store by bytes. The store bounded its entries to 64 and their
+  lifetime to 5 minutes, but each entry held the omitted items of one call
+  without a byte bound, so 64 truncated calls could reserve far more memory
+  than the evidence cache budget. The store now measures the serialized size of
+  each entry, bounds its total to 8 MiB, and evicts the oldest entry like the
+  entry count. An entry larger than the bound is not stored: the first response
+  drops the cursor fields and keeps the omission counters, like the byte budget
+  fallback. Tests cover the eviction and the refusal through a tool call.
+- Refuse an oversized cursor before it is decoded. The store scanned and
+  decoded the whole argument before the HMAC check, so an oversized argument
+  cost two large allocations. A cursor above 1024 characters now fails with
+  `invalid_cursor` before any allocation. A test verifies that the longest
+  legitimate cursor stays below the bound and that an oversized argument reads
+  no upstream source.
+- Report `invalid_cursor` for a cursor whose signed store identifier is empty.
+  The validation mapped a missing store entry to `cursor_expired`, although no
+  call path signs an empty identifier. The empty identifier now fails as
+  invalid, and a test signs one through the store.
+- Paginate the global scope of `failed_crons` in a test. Every page call in the
+  cursor tests repeated `service_id`, and no test drained the global chain. A
+  test now drains the global scope through cursor-only calls and refuses a
+  `service_id` presented with a global cursor.
+- State the two counter bases of a `search_logs` page. A page restates
+  `item_count` for the items of the page, while its timestamp counters keep the
+  counts of the original call, and no document stated both bases for a page.
+  `docs/tools.md`, `docs/tool-output-schemas.md`, and `docs/evidence-model.md`
+  now state them, and a test pins the bases.
+- Name the cursor fields in the tool descriptions. Only the input field text
+  named the cursor, so a client that read the tool list saw no hint of
+  pagination. The descriptions of the four paginated tools now tell the client
+  to pass `next_cursor` as the cursor argument when `has_more` is true, and a
+  test checks the mention.
 
 ## [0.4.0] - 2026-12-23
 

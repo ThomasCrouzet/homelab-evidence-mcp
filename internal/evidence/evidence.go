@@ -201,6 +201,13 @@ type Bundle struct {
 	// Scope is set only for a host or dependency-group call. A service call
 	// leaves it empty, so its output does not change.
 	Scope *ScopeSummary `json:"scope,omitempty"`
+	// HasMore reports that omitted retained items remain. NextCursor continues
+	// the pagination. See the cursor documentation in docs/tools.md. HasMore is
+	// a pointer: a response without pagination leaves it nil and keeps its
+	// previous byte size. Every cursor page states it, including the last page
+	// with false.
+	HasMore    *bool  `json:"has_more,omitempty"`
+	NextCursor string `json:"next_cursor,omitempty"`
 }
 
 // KeepNewest puts items in order and keeps the newest max entries.
