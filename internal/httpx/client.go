@@ -25,6 +25,8 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode"
+
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/metrics"
 )
 
 const (
@@ -109,6 +111,8 @@ type LockedClient struct {
 	misses       atomic.Uint64
 	coalesced    atomic.Uint64
 	now          func() time.Time
+	// metrics records process-local runtime counters. Nil disables recording.
+	metrics *metrics.Recorder
 	// lookupIPAddr and dialContext are seams for deterministic address-policy
 	// tests. The constructor sets the production resolver and dialer.
 	lookupIPAddr func(ctx context.Context, host string) ([]net.IPAddr, error)
@@ -151,6 +155,8 @@ type Options struct {
 	// AllowedCIDRs limits every dial to an address in one of these networks.
 	// An empty slice keeps the normal resolver and dial behavior.
 	AllowedCIDRs []*net.IPNet
+	// Metrics records process-local runtime counters. Nil disables recording.
+	Metrics *metrics.Recorder
 }
 
 // NewLockedClient makes a client with TLS certificate verification. Redirects cannot occur.
@@ -232,6 +238,7 @@ func NewLockedClient(opts Options) *LockedClient {
 		jitter:       opts.Jitter,
 		wait:         opts.Wait,
 		now:          opts.Now,
+		metrics:      opts.Metrics,
 		cache:        make(map[string]cacheEntry),
 		flights:      make(map[string]*flight),
 		limiters:     make(map[string]*sourceLimiter),
@@ -527,6 +534,9 @@ func (c *LockedClient) fetch(ctx context.Context, destName string, full *url.URL
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
+		if attempt > 1 {
+			c.metrics.RecordRetry(destName)
+		}
 		attemptCtx, cancel := ctx, context.CancelFunc(func() {})
 		if attempt > 1 && !deadline.IsZero() {
 			remaining := deadline.Sub(c.clock())
@@ -541,6 +551,9 @@ func (c *LockedClient) fetch(ctx context.Context, destName string, full *url.URL
 		if err != nil {
 			budgetEnded := attemptCtx.Err() != nil && ctx.Err() == nil
 			cancel()
+			if errors.Is(err, ErrRateLimitExceeded) || errors.Is(err, ErrConcurrencyLimitExceeded) {
+				c.metrics.RecordBudgetRejection(destName)
+			}
 			if budgetEnded {
 				return nil, nil, retryExhausted(attempt-1, lastErr)
 			}
@@ -627,6 +640,7 @@ func (c *LockedClient) attempt(ctx context.Context, destName string, req *http.R
 	if err != nil {
 		return resp, nil, transientNetError(ctx, err), errors.New("response body read failed")
 	}
+	c.metrics.RecordDecodedBytes(int64(len(body)))
 	if int64(len(body)) > c.maxBody {
 		return resp, body[:c.maxBody], false, fmt.Errorf("%w: %d bytes", ErrBodyTooLarge, c.maxBody)
 	}
@@ -643,6 +657,7 @@ func (c *LockedClient) attempt(ctx context.Context, destName string, req *http.R
 		if int64(len(decoded)) > c.maxBody {
 			return resp, nil, false, fmt.Errorf("%w: %d decompressed bytes", ErrBodyTooLarge, c.maxBody)
 		}
+		c.metrics.RecordDecodedBytes(int64(len(decoded) - len(body)))
 		body = decoded
 		resp.Header.Del("Content-Encoding")
 		resp.Header.Del("Content-Length")

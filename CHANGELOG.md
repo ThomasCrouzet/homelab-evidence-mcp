@@ -8,6 +8,22 @@ This file records project changes. Its format uses
 
 ### Added
 
+- Expose process-local runtime metrics in `evidence_capabilities` under
+  `runtime_metrics`. The counters cover upstream latency, queue wait, retries,
+  timeouts, budget rejections, decoded bytes, truncated items, redaction work,
+  compaction work, and Go heap and GC statistics. They use logical source names
+  only, have bounded cardinality, and never leave the process. No telemetry or
+  external metrics destination is added. See `docs/tools.md`.
+- Make `limits.max_concurrent_sources` configurable within 1 through 64. The
+  default of 8 keeps the historical behavior. The value bounds the collection
+  goroutines of one tool call or doctor run. See `docs/source-limits.md`.
+- Add non-blocking limit recommendations to `--doctor`. Each recommendation
+  names its measured input from the runtime metrics. The doctor measures the
+  wait of each service from the run start to its pickup by a worker. The
+  queue-wait recommendation fires when the average measured wait reaches 50 ms
+  and the service count exceeds `limits.max_concurrent_sources`. The
+  recommendations never change the configuration and never affect the exit
+  code. See `docs/doctor.md`.
 - Add freshness profiles and per-source cache TTL overrides. The
   configuration accepts `limits.freshness_profile` with the values `fast`,
   `normal`, and `slow`, and a per-source `freshness_profile` override. The
@@ -156,6 +172,27 @@ This file records project changes. Its format uses
 
 ### Fixed
 
+- Count the evidence items that a response limit removes in `truncated_items`
+  for `incident_context`, in the service call and in the host or group scope
+  call. The counter now matches the `omitted_items` of the same response. This
+  holds in compact mode and for the items that the `max_items` selection
+  removes, not only for the byte budget. A compaction that fails the response
+  budget records no compaction work.
+- Skip the queue wait of a scope read that the ended call context cut short.
+  The counter measures the waits that the concurrency bound causes, not the
+  aborted ones.
+- Correct the limit recommendations of `--doctor`. The timeout recommendation
+  names every limit that can end a read, because the counter counts each
+  cause. The queue-wait target clamps at 64, the largest accepted
+  `max_concurrent_sources` value. The new `raise_tool_budget` recommendation
+  covers tool call budget refusals, which the per-source rows did not cover.
+- Correct the documentation of the runtime metrics. `decoded_bytes` counts
+  response body bytes after decompression. The heap and GC statistics are not
+  the process RSS. `docs/source-limits.md` states that a wait behind a source
+  in-flight ceiling runs inside the HTTP client and stays outside the queue
+  wait counter. `README.md` names the runtime metrics of
+  `evidence_capabilities`, and `docs/configuration-example.md` documents
+  `limits.max_concurrent_sources`.
 - Correct the NUT UPS evidence profile. The setup paragraph now names
   `--nut.vars_enable`, because the default list of nut_exporter v3.3.0 omits
   `battery.charge.low`, `battery.runtime`, and `battery.runtime.low`, so the

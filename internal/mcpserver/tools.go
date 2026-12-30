@@ -176,7 +176,7 @@ func (a *App) toolCapabilities(ctx context.Context, _ *mcp.CallToolRequest, _ em
 				"source_cache_max_bytes":         a.SourceCacheBudget.Limit(),
 				"max_tool_calls_per_minute":      a.Cfg.Limits.MaxToolCallsPerMinute,
 				"max_concurrent_tools":           a.Cfg.Limits.MaxConcurrentTools,
-				"max_concurrent_sources":         maxCollectionWorkers,
+				"max_concurrent_sources":         a.maxCollectors(),
 				"max_concurrent_source_requests": a.Cfg.Limits.MaxConcurrentSourceRequests,
 				"max_source_requests_per_minute": a.Cfg.Limits.MaxSourceRequestsPerMinute,
 				"evidence_cache_ttl":             a.Cfg.Limits.EvidenceCacheTTL.String(),
@@ -187,8 +187,9 @@ func (a *App) toolCapabilities(ctx context.Context, _ *mcp.CallToolRequest, _ em
 				"freshness_recent_max_age":       a.Cfg.Limits.FreshnessThresholds.RecentMaxAge.String(),
 				"freshness_future_tolerance":     a.Cfg.Limits.FreshnessThresholds.FutureTolerance.String(),
 			},
-			SourceCache:   httpx.CombinedStats(append([]*httpx.LockedClient{a.HTTP}, a.SourceClients...)...),
-			EvidenceCache: a.Cache.Stats(),
+			SourceCache:    httpx.CombinedStats(append([]*httpx.LockedClient{a.HTTP}, a.SourceClients...)...),
+			EvidenceCache:  a.Cache.Stats(),
+			RuntimeMetrics: a.Metrics.Snapshot(),
 			Features: append([]string{
 				"canonical_service_registry",
 				"deterministic_timeline",
@@ -298,7 +299,7 @@ func (a *App) toolServiceStatus(ctx context.Context, _ *mcp.CallToolRequest, in 
 				add(o, its...)
 			})
 		}
-		runCollectorSet(ctx, reads)
+		runCollectorSet(ctx, reads, a.maxCollectors(), a.Metrics)
 
 		evidence.SortItems(items)
 		evidence.SortOutcomes(sources)
@@ -313,6 +314,7 @@ func (a *App) toolServiceStatus(ctx context.Context, _ *mcp.CallToolRequest, in 
 		evidence.AnnotateOutcomeCoverage(sources, items, time.Time{}, time.Time{})
 		retrieved := len(items)
 		items, selectionTruncated := evidence.KeepWorstNewest(items, a.Cfg.Limits.MaxEvidenceItems)
+		a.Metrics.RecordTruncatedItems(retrieved - len(items))
 		if items == nil {
 			items = []evidence.Item{}
 		}
@@ -339,6 +341,7 @@ func (a *App) toolServiceStatus(ctx context.Context, _ *mcp.CallToolRequest, in 
 		out.ByteBudget = a.Cfg.Limits.MaxIncidentBytes
 		for finalizeServiceStatusSize(&out) > out.ByteBudget && len(out.Items) > 0 {
 			kept, dropped := dropMildest(out.Items, out.ByteSize-out.ByteBudget)
+			a.Metrics.RecordTruncatedItems(dropped)
 			out.Items = kept
 			out.OmittedItems += dropped
 			out.ByteBudgetTruncated = true
@@ -418,7 +421,7 @@ func (a *App) toolIncidentContext(ctx context.Context, _ *mcp.CallToolRequest, i
 				add(o, its...)
 			})
 		}
-		runCollectorSet(ctx, reads)
+		runCollectorSet(ctx, reads, a.maxCollectors(), a.Metrics)
 
 		evidence.SortOutcomes(sources)
 		normalizeOutcomes(sources)
@@ -448,12 +451,17 @@ func (a *App) toolIncidentContext(ctx context.Context, _ *mcp.CallToolRequest, i
 			if compactErr != nil {
 				return a.toolErrorWithReason("incident_context", svc.ID, "response_budget_exceeded", compactErr)
 			}
+			a.Metrics.RecordCompactionOp()
 		} else {
 			bundle.DeliveryComplete = !selectionTruncated
 			if err := finalizeIncidentResponse(a.catalog, &bundle, maxItems); err != nil {
 				return a.toolErrorWithReason("incident_context", svc.ID, "response_budget_exceeded", err)
 			}
 		}
+		// The response reports every item that a response limit removed in
+		// omitted_items. The counter records the same items, so an operator
+		// can compare the metric with the response.
+		a.Metrics.RecordTruncatedItems(bundle.OmittedItems)
 		if bundle.Items == nil {
 			bundle.Items = []evidence.Item{}
 		}
@@ -600,6 +608,7 @@ func (a *App) toolSearchLogs(ctx context.Context, _ *mcp.CallToolRequest, in sea
 		}
 		for finalizeSearchLogsSize(&out) > out.ByteBudget && len(out.Items) > 0 {
 			kept, dropped := dropOldest(out.Items, out.ByteSize-out.ByteBudget)
+			a.Metrics.RecordTruncatedItems(dropped)
 			out.Items = kept
 			out.OmittedItems += dropped
 			out.ByteBudgetTruncated = true
@@ -699,6 +708,7 @@ func (a *App) toolFailedCrons(ctx context.Context, _ *mcp.CallToolRequest, in fa
 		evidence.AnnotateOutcomeCoverage(sources, items, winStart, winEnd)
 		retrieved := len(items)
 		items, selectionTruncated := evidence.KeepWorstNewest(items, a.Cfg.Limits.MaxEvidenceItems)
+		a.Metrics.RecordTruncatedItems(retrieved - len(items))
 		if items == nil {
 			items = []evidence.Item{}
 		}
@@ -735,6 +745,7 @@ func (a *App) toolFailedCrons(ctx context.Context, _ *mcp.CallToolRequest, in fa
 				break
 			}
 			kept, dropped := dropMildest(out.Items, out.ByteSize-out.ByteBudget)
+			a.Metrics.RecordTruncatedItems(dropped)
 			out.Items = kept
 			out.OmittedItems += dropped
 			out.ByteBudgetTruncated = true

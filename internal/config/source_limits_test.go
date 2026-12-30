@@ -184,6 +184,7 @@ func TestConfigSchema_SourceLimitFields(t *testing.T) {
 	}
 	accepted := []struct{ limits, source string }{
 		{limits: "  max_concurrent_source_requests: 4"},
+		{limits: "  max_concurrent_sources: 16"},
 		{source: "    max_requests_per_minute: 7"},
 		{source: "    max_concurrent_requests: 3"},
 		{source: "    retry:\n      max_attempts: 3\n      base_delay: 50ms\n      max_delay: 400ms\n      total_timeout: 1500ms"},
@@ -199,10 +200,50 @@ func TestConfigSchema_SourceLimitFields(t *testing.T) {
 		{source: "    max_concurrent_requests: 65"},
 		{source: "    retry:\n      max_attempts: 1"},
 		{source: "    retry:\n      max_attempts: 6"},
+		{limits: "  max_concurrent_sources: 65"},
 	}
 	for _, tc := range rejected {
 		if err := validate(tc.limits, tc.source); err == nil {
 			t.Fatalf("schema accepted limits=%q source=%q", tc.limits, tc.source)
 		}
+	}
+}
+
+// TestParse_MaxConcurrentSources proves the default, the accepted range, and
+// the rejection of out-of-range values for limits.max_concurrent_sources.
+func TestParse_MaxConcurrentSources(t *testing.T) {
+	cases := []struct {
+		name   string
+		limits string
+		want   int
+		field  string
+	}{
+		{name: "default", want: DefaultMaxConcurrentSources},
+		{name: "explicit zero uses default", limits: "  max_concurrent_sources: 0", want: DefaultMaxConcurrentSources},
+		{name: "minimum", limits: "  max_concurrent_sources: 1", want: 1},
+		{name: "maximum", limits: "  max_concurrent_sources: 64", want: 64},
+		{name: "custom", limits: "  max_concurrent_sources: 16", want: 16},
+		{name: "negative", limits: "  max_concurrent_sources: -1", field: "limits.max_concurrent_sources"},
+		{name: "above maximum", limits: "  max_concurrent_sources: 65", field: "limits.max_concurrent_sources"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := Parse(sourceLimitConfig(tc.limits, ""))
+			if tc.field != "" {
+				if err == nil {
+					t.Fatalf("Parse accepted limits=%q", tc.limits)
+				}
+				if !strings.Contains(err.Error(), tc.field) {
+					t.Fatalf("error %q does not name %s", err, tc.field)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			if cfg.Limits.MaxConcurrentSources != tc.want {
+				t.Fatalf("MaxConcurrentSources=%d, want %d", cfg.Limits.MaxConcurrentSources, tc.want)
+			}
+		})
 	}
 }

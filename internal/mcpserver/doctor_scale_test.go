@@ -68,7 +68,7 @@ func TestDoctor_CapsHighCardinalityBindings(t *testing.T) {
 	if !foundWarning {
 		t.Fatalf("missing omission warning: %v", report.Warnings)
 	}
-	if peak.Load() > int32(maxCollectionWorkers) {
+	if peak.Load() > int32(8) {
 		t.Fatalf("doctor peak concurrency=%d", peak.Load())
 	}
 }

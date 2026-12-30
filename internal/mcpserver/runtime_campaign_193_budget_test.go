@@ -10,7 +10,7 @@ import (
 // The readable phrases stay stable for existing callers and tests.
 func TestToolBudgetRefusalsAreTyped(t *testing.T) {
 	t.Run("concurrent", func(t *testing.T) {
-		budget := newToolBudget(1000, 1)
+		budget := newToolBudget(1000, 1, nil)
 		if err := budget.acquire(); err != nil {
 			t.Fatalf("first acquire failed: %v", err)
 		}
@@ -31,7 +31,7 @@ func TestToolBudgetRefusalsAreTyped(t *testing.T) {
 	})
 
 	t.Run("rate", func(t *testing.T) {
-		budget := newToolBudget(1, 4)
+		budget := newToolBudget(1, 4, nil)
 		if err := budget.acquire(); err != nil {
 			t.Fatalf("first acquire failed: %v", err)
 		}

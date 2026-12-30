@@ -97,7 +97,7 @@ func TestToolErrorReasons(t *testing.T) {
 	})
 
 	t.Run("concurrent_tool_limit", func(t *testing.T) {
-		limited := &App{budget: newToolBudget(1000, 1)}
+		limited := &App{budget: newToolBudget(1000, 1, nil)}
 		started := make(chan struct{})
 		release := make(chan struct{})
 		go func() {
@@ -120,7 +120,7 @@ func TestToolErrorReasons(t *testing.T) {
 	})
 
 	t.Run("tool_rate_limit", func(t *testing.T) {
-		limited := &App{budget: newToolBudget(1, 8)}
+		limited := &App{budget: newToolBudget(1, 8, nil)}
 		if res, _, err := limited.withBudget(context.Background(), "list_services", func() (*mcp.CallToolResult, any, error) {
 			return textResult(map[string]string{"ok": "first"}), nil, nil
 		}); err != nil || res.IsError {

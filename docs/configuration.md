@@ -44,6 +44,10 @@ three commands work offline.
   real upstream GET requests only. A warm source cache hit and a coalesced wait
   send no request and consume no slot. See
   [source-limits.md](source-limits.md).
+- **Collection concurrency:** `limits.max_concurrent_sources` accepts `1`
+  through `64`; a missing value and `0` resolve to `8`. It bounds the collection
+  goroutines of one tool call or doctor run. It is not a per-source limit. See
+  [source-limits.md](source-limits.md).
 - **Source retries:** a source `retry` block repeats a transient GET failure.
   Retries are disabled by default. `max_attempts` accepts `2` through `5`.
   Every attempt counts toward the source rate and concurrency limits. See
@@ -59,6 +63,10 @@ three commands work offline.
   `limits.evidence_cache_max` defaults to `256`; `0` disables storage.
   `limits.evidence_cache_max_bytes` defaults to 8 MiB with a 64 MiB maximum.
   It limits the JSON payload of stored evidence, not exact process memory.
+  Payload cache budgets are not exact RSS limits. The Go runtime holds heap
+  spans, stack memory, and runtime structures outside the counted bytes. The
+  `runtime_metrics` field of `evidence_capabilities` reports the Go heap and GC
+  statistics. These numbers are not the process RSS.
 - **Freshness profiles:** `limits.freshness_profile` selects the global age
   thresholds for the `live`, `recent`, and `stale` categories. The accepted
   values are `fast` (30s live, 2m recent), `normal` (2m live, 15m recent,

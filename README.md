@@ -98,7 +98,7 @@ The server reads Pi-hole v6 and TrueNAS only [through a metrics exporter](docs/t
 | `failed_crons` | Failing Healthchecks checks and Proxmox Backup Server tasks |
 | `list_services` | Configured services and their sources |
 | `get_evidence` | One item of a previous result |
-| `evidence_capabilities` | Version, sources, and limits |
+| `evidence_capabilities` | Version, sources, limits, and runtime metrics |
 
 See the [tool reference](docs/tools.md) for inputs and error codes, and the [incident playbook](docs/playbook.md) for a first investigation.
 

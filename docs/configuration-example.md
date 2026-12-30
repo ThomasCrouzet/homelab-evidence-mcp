@@ -247,6 +247,15 @@ both resolve to the effective value `16`. See
 warning to stderr at start for each service without a source binding, and for a
 configuration without services. Set it to `false` to stop these warnings.
 
+## Collection concurrency
+
+`limits.max_concurrent_sources` accepts `1` through `64` and bounds the
+collection goroutines of one tool call or doctor run. A missing value and `0`
+both resolve to the effective value `8`. A negative value or a value above `64`
+fails `--validate` with `limits.max_concurrent_sources`. `evidence_capabilities`
+reports the effective value, not the configured sentinel. See
+[source-limits.md](source-limits.md).
+
 ## Source request rate
 
 `limits.max_source_requests_per_minute` accepts `1` through `1000`.

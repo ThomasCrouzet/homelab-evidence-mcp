@@ -103,8 +103,9 @@ func (h *holdServer) waitForActive(t *testing.T, want int32) {
 }
 
 // TestServiceScopeReadsKeepTheWorkerBound proves that service_status and the
-// service scope of incident_context read at most maxCollectionWorkers sources
-// at the same time, as evidence_capabilities advertises.
+// service scope of incident_context read at most the default
+// max_concurrent_sources value of 8 sources at the same time, as
+// evidence_capabilities advertises.
 func TestServiceScopeReadsKeepTheWorkerBound(t *testing.T) {
 	for _, tool := range []string{"service_status", "incident_context"} {
 		t.Run(tool, func(t *testing.T) {
@@ -119,7 +120,7 @@ func TestServiceScopeReadsKeepTheWorkerBound(t *testing.T) {
 				}
 				_, _, _ = app.toolIncidentContext(context.Background(), nil, incidentIn{ServiceID: "wide"})
 			}()
-			hold.waitForActive(t, maxCollectionWorkers)
+			hold.waitForActive(t, 8)
 			// Give every unbounded goroutine the time to start its read.
 			time.Sleep(200 * time.Millisecond)
 			peak := hold.peak.Load()
@@ -129,8 +130,8 @@ func TestServiceScopeReadsKeepTheWorkerBound(t *testing.T) {
 			case <-time.After(30 * time.Second):
 				t.Fatal("the tool call did not return")
 			}
-			if peak > int32(maxCollectionWorkers) {
-				t.Fatalf("%s started %d concurrent source reads, want at most %d", tool, peak, maxCollectionWorkers)
+			if peak > int32(8) {
+				t.Fatalf("%s started %d concurrent source reads, want at most %d", tool, peak, 8)
 			}
 		})
 	}
@@ -161,7 +162,7 @@ func TestServiceScopeCancellationReportsUnstartedSources(t *testing.T) {
 				}
 				done <- result{out: out, err: err}
 			}()
-			hold.waitForActive(t, maxCollectionWorkers)
+			hold.waitForActive(t, 8)
 			canceledAt := time.Now()
 			cancel()
 			var got result
@@ -176,8 +177,8 @@ func TestServiceScopeCancellationReportsUnstartedSources(t *testing.T) {
 			if got.err != nil {
 				t.Fatalf("err=%v, want a structured response", got.err)
 			}
-			if started := hold.started.Load(); started > int32(maxCollectionWorkers) {
-				t.Fatalf("%s started %d source reads after the bound, want at most %d", tool, started, maxCollectionWorkers)
+			if started := hold.started.Load(); started > int32(8) {
+				t.Fatalf("%s started %d source reads after the bound, want at most %d", tool, started, 8)
 			}
 			sources := outcomeSources(t, got.out)
 			for _, entry := range manyKindSources {

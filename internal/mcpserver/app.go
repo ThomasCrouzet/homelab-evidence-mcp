@@ -17,6 +17,7 @@ import (
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/config"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/evidence"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/httpx"
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/metrics"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/redaction"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/registry"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/version"
@@ -24,10 +25,6 @@ import (
 
 const (
 	serverName = "homelab-evidence-mcp"
-	// maxCollectionWorkers bounds the collection goroutines of one tool call or
-	// doctor run. It is not a source limit: each source enforces its own rate
-	// and in-flight ceiling in httpx.
-	maxCollectionWorkers = 8
 )
 
 // The tool descriptions name no source list. A behaviour that holds for every
@@ -70,6 +67,8 @@ type App struct {
 	Cache             *evidence.Cache
 	Audit             *audit.Logger
 	Log               *slog.Logger
+	// Metrics holds the process-local runtime counters.
+	Metrics *metrics.Recorder
 
 	catalog *registry.Catalog
 	// reported holds the kinds that the per-service outputs name.
@@ -78,6 +77,16 @@ type App struct {
 	clients map[evidence.SourceKind]map[string]any
 
 	budget *toolBudget
+}
+
+// maxCollectors gives the collection goroutine bound of one tool call or
+// doctor run. It is not a source limit: each source enforces its own rate and
+// in-flight ceiling in httpx.
+func (a *App) maxCollectors() int {
+	if a.Cfg.Limits.MaxConcurrentSources <= 0 {
+		return config.DefaultMaxConcurrentSources
+	}
+	return a.Cfg.Limits.MaxConcurrentSources
 }
 
 // Adapters gives the clients of one kind by source name.
@@ -128,6 +137,10 @@ func (a *App) RunSource(ctx context.Context, sourceName string, kind evidence.So
 	if err := ctx.Err(); err != nil {
 		outcome := a.sourceErrorOutcome(ctx, ctx, sourceName, kind, err, t0)
 		outcome.CacheState, outcome.CacheAgeS = info.Snapshot()
+		a.Metrics.RecordUpstreamLatency(sourceName, time.Since(t0))
+		if outcome.Status == "timeout" {
+			a.Metrics.RecordTimeout(sourceName)
+		}
 		return outcome, nil
 	}
 	// Each source enforces its own rate and in-flight limit in httpx. A
@@ -185,6 +198,10 @@ func (a *App) RunSource(ctx context.Context, sourceName string, kind evidence.So
 			outcome := a.sourceErrorOutcome(ctx, sctx, sourceName, kind, cancelErr, t0)
 			outcome.ItemCount = len(items)
 			outcome.CacheState, outcome.CacheAgeS = cacheState, cacheAge
+			a.Metrics.RecordUpstreamLatency(sourceName, time.Since(t0))
+			if outcome.Status == "timeout" {
+				a.Metrics.RecordTimeout(sourceName)
+			}
 			return outcome, items
 		}
 	}
@@ -192,8 +209,13 @@ func (a *App) RunSource(ctx context.Context, sourceName string, kind evidence.So
 		outcome := a.sourceErrorOutcome(ctx, sctx, sourceName, kind, err, t0)
 		outcome.ItemCount = len(items)
 		outcome.CacheState, outcome.CacheAgeS = cacheState, cacheAge
+		a.Metrics.RecordUpstreamLatency(sourceName, time.Since(t0))
+		if outcome.Status == "timeout" {
+			a.Metrics.RecordTimeout(sourceName)
+		}
 		return outcome, items
 	}
+	a.Metrics.RecordUpstreamLatency(sourceName, time.Since(t0))
 	return evidence.SourceOutcome{
 		SourceName:  sourceName,
 		Kind:        kind,
@@ -272,6 +294,8 @@ func newAppWithClock(catalog *registry.Catalog, cfg *config.Config, log *slog.Lo
 	if err != nil {
 		return nil, err
 	}
+	recorder := metrics.New()
+	eng.SetMetrics(recorder)
 	roots, err := config.LoadExtraCertPool(cfg.TLS.CAFile)
 	if err != nil {
 		return nil, err
@@ -285,6 +309,7 @@ func newAppWithClock(catalog *registry.Catalog, cfg *config.Config, log *slog.Lo
 		CacheBudget: sourceBudget,
 		RootCAs:     roots,
 		Now:         now,
+		Metrics:     recorder,
 	})
 	reported := catalog.Reported(cfg.Sources)
 	app := &App{
@@ -296,10 +321,11 @@ func newAppWithClock(catalog *registry.Catalog, cfg *config.Config, log *slog.Lo
 		Cache:             evidence.NewCache(cfg.Limits.EvidenceCacheTTL, cfg.Limits.EvidenceCacheMax, cfg.Limits.EvidenceCacheMaxBytes),
 		Audit:             aud,
 		Log:               log,
+		Metrics:           recorder,
 		catalog:           catalog,
 		reported:          reported,
 		clients:           make(map[evidence.SourceKind]map[string]any, len(cfg.Sources)),
-		budget:            newToolBudget(cfg.Limits.MaxToolCallsPerMinute, cfg.Limits.MaxConcurrentTools),
+		budget:            newToolBudget(cfg.Limits.MaxToolCallsPerMinute, cfg.Limits.MaxConcurrentTools, recorder),
 	}
 	for name, src := range cfg.Sources {
 		kind, ok := app.catalog.Lookup(evidence.SourceKind(src.Kind))
@@ -345,6 +371,7 @@ func newAppWithClock(catalog *registry.Catalog, cfg *config.Config, log *slog.Lo
 				Certificates: clientCerts,
 				AllowedCIDRs: src.AllowedCIDRs,
 				Now:          now,
+				Metrics:      recorder,
 			})
 			app.SourceClients = append(app.SourceClients, client)
 		}
@@ -457,11 +484,12 @@ func RunStdio(ctx context.Context, app *App) error {
 
 // toolBudget sets concurrent and per-minute tool call limits.
 type toolBudget struct {
-	mu     sync.Mutex
-	perMin int
-	recent []time.Time
-	sem    chan struct{}
-	clock  func() time.Time
+	mu      sync.Mutex
+	perMin  int
+	recent  []time.Time
+	sem     chan struct{}
+	clock   func() time.Time
+	metrics *metrics.Recorder
 }
 
 // errToolBudgetConcurrent marks refusal by the concurrent tool budget.
@@ -470,7 +498,7 @@ var errToolBudgetConcurrent = errors.New("too many concurrent tool calls (budget
 // errToolBudgetRate marks refusal by the per-minute tool budget.
 var errToolBudgetRate = errors.New("tool call rate limit exceeded")
 
-func newToolBudget(perMin, concurrent int) *toolBudget {
+func newToolBudget(perMin, concurrent int, recorder *metrics.Recorder) *toolBudget {
 	if perMin <= 0 {
 		perMin = 120
 	}
@@ -478,9 +506,10 @@ func newToolBudget(perMin, concurrent int) *toolBudget {
 		concurrent = 8
 	}
 	return &toolBudget{
-		perMin: perMin,
-		sem:    make(chan struct{}, concurrent),
-		clock:  time.Now,
+		perMin:  perMin,
+		sem:     make(chan struct{}, concurrent),
+		clock:   time.Now,
+		metrics: recorder,
 	}
 }
 
@@ -491,6 +520,7 @@ func (b *toolBudget) acquire() error {
 	select {
 	case b.sem <- struct{}{}:
 	default:
+		b.metrics.RecordBudgetRejection("")
 		return errToolBudgetConcurrent
 	}
 	b.mu.Lock()
@@ -506,6 +536,7 @@ func (b *toolBudget) acquire() error {
 	b.recent = kept
 	if len(b.recent) >= b.perMin {
 		<-b.sem
+		b.metrics.RecordBudgetRejection("")
 		return fmt.Errorf("%w (%d/min)", errToolBudgetRate, b.perMin)
 	}
 	b.recent = append(b.recent, now)
