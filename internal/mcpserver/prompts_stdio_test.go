@@ -114,10 +114,12 @@ func TestStdioPromptsEndToEnd(t *testing.T) {
 			}
 		}
 		// The text requires partial coverage and missing data to stay visible,
-		// and inspection of outcomes, warnings, freshness, and omission fields.
+		// and inspection of outcomes, warnings, freshness, omission fields,
+		// and coverage fields.
 		for _, phrase := range []string{
 			"partial coverage", "missing data", "warnings",
 			"observed_at", "retrieved_at", "truncated", "omitted",
+			"coverage_unknown", "coverage_reason",
 			"root cause", "read-only", "untrusted",
 		} {
 			if !bytes.Contains(raw, []byte(phrase)) {

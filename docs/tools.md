@@ -117,11 +117,15 @@ budget and writes no audit event.
 | `explain_coverage_gaps` | None | Explain absent or skipped sources |
 
 Each prompt text requires the client to inspect the source outcomes, the
-warnings, the freshness (`observed_at` against `retrieved_at`), and the
-omission fields (`complete`, `truncated`, `delivery_complete`,
-`omitted_items`, `attributes_omitted`) before it draws a conclusion. Each text
-requires partial coverage and missing data to stay visible in the answer. No
-text asks for a root cause or a remediation action.
+warnings, the freshness (`observed_at` against `retrieved_at`), the omission
+fields (`complete`, `truncated`, `delivery_complete`, `omitted_items`,
+`attributes_omitted`), and the coverage fields (`coverage_unknown`,
+`coverage_reason`, `covered_start`, `covered_end`) before it draws a
+conclusion. Each text requires the client to read the `reason` of each
+source. A source with `complete: true` and `coverage_unknown: true` proves no
+interval, and an `empty_result` is not health. Each text requires partial
+coverage and missing data to stay visible in the answer. No text asks for a
+root cause or a remediation action.
 
 The texts are static. They contain no destination, credential, service
 topology, or evidence payload. A handler never interpolates a caller argument

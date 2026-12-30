@@ -365,7 +365,7 @@
                   },
                   "retention": {
                     "type": "string",
-                    "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",
+                    "pattern": "^\\+?(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+$",
                     "description": "The operator-stated retention span of the Loki server, as a Go duration such as 720h. Use 1h through 8760h. Without it, a windowed read reports unknown_history_coverage. A window that starts before the collection time of the read minus this span reports retention_limited. A cache hit keeps the verdict of the original collection."
                   }
                 }
