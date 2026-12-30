@@ -180,6 +180,13 @@ This file records project changes. Its format uses
   source as incomplete. The development guides state that the conformance
   rule keeps the declared executable test of each kind in a fast per-adapter
   run.
+- Allowlist two synthetic fixture values in the secret scan config. The scan
+  reads the added lines of every commit in its range. The values that earlier
+  commits added to two test files stay visible to it, so a later commit cannot
+  clear them. The new `.gitleaks.toml` extends the default config. Each
+  allowlist names one value, only in its own test file, and only for the
+  generic-api-key rule. Every other value, file, and rule keeps the full
+  default scan.
 
 ## [0.4.0] - 2026-12-23
 

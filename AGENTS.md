@@ -110,6 +110,11 @@ make build
 - A cached response can look newer than it is. Only `get_evidence` returns
   `freshness=cached`. `observed_at` keeps the first collection time. Read
   `retrieved_at` for the current read.
+- The secret scan reads the added lines of each commit in its range, not
+  only the current files. A fixture value that tripped the scan in an
+  earlier commit stays flagged in later scans. `.gitleaks.toml` allowlists
+  the known synthetic fixture values for this reason. When a new fixture
+  trips the scan, lower its entropy or add a narrow allowlist entry.
 
 ## Conventions
 
