@@ -489,3 +489,63 @@ services:
 		}
 	}
 }
+
+// TestLintPerSourceCacheTTL proves the long_source_cache_ttl warning on an
+// explicit per-source cache_ttl above 1m. The freshness profiles change made
+// the global limits.source_cache_ttl a default, not a cap, so a per-source
+// override can set the effective TTL above the warning threshold while the
+// global value stays low. The failure mode is a long effective cache TTL
+// that no warning reports. An inherited TTL adds no per-source finding,
+// because the global check already reports it.
+func TestLintPerSourceCacheTTL(t *testing.T) {
+	raw := `version: 1
+limits:
+  source_cache_ttl: 15s
+sources:
+  alpha:
+    kind: gatus
+    base_url: https://alpha.example.internal
+    cache_ttl: 5m
+  beta:
+    kind: gatus
+    base_url: https://beta.example.internal
+    cache_ttl: 30s
+  gamma:
+    kind: gatus
+    base_url: https://gamma.example.internal
+services:
+  - id: media
+    sources:
+      gatus: { source: alpha, endpoint_key: media_app }
+  - id: second
+    sources:
+      gatus: { source: beta, endpoint_key: media_app }
+  - id: third
+    sources:
+      gatus: { source: gamma, endpoint_key: media_app }
+`
+	findings := Lint(lintConfig(t, raw))
+	codes := findingCodes(findings)
+	if len(codes) != 1 || codes[0] != "long_source_cache_ttl" {
+		t.Fatalf("codes=%v", codes)
+	}
+	if findings[0].Path != "sources.alpha.cache_ttl" {
+		t.Fatalf("path=%q", findings[0].Path)
+	}
+	// The note names the threshold, never the configured value.
+	if strings.Contains(findings[0].Note, "5m") {
+		t.Fatalf("note exposes the value: %q", findings[0].Note)
+	}
+
+	// A global TTL above 1m keeps its own warning. The source that inherits
+	// it adds no per-source finding, and the explicit 30s override adds none.
+	raised := strings.Replace(raw, "source_cache_ttl: 15s", "source_cache_ttl: 5m", 1)
+	findings = Lint(lintConfig(t, raised))
+	codes = findingCodes(findings)
+	if len(codes) != 2 || codes[0] != "long_source_cache_ttl" || codes[1] != "long_source_cache_ttl" {
+		t.Fatalf("codes=%v", codes)
+	}
+	if findings[0].Path != "limits.source_cache_ttl" || findings[1].Path != "sources.alpha.cache_ttl" {
+		t.Fatalf("paths=%q %q", findings[0].Path, findings[1].Path)
+	}
+}

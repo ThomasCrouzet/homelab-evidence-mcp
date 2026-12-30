@@ -8,11 +8,31 @@ This file records project changes. Its format uses
 
 ### Added
 
+- Add freshness profiles and per-source cache TTL overrides. The
+  configuration accepts `limits.freshness_profile` with the values `fast`,
+  `normal`, and `slow`, and a per-source `freshness_profile` override. The
+  `normal` profile keeps the original thresholds of 2 and 15 minutes, so an
+  existing configuration keeps its effective values. The server recomputes
+  the time-based categories with the effective thresholds of each source
+  against `retrieved_at`, so a cache hit never marks an old observation as
+  `live`. The recomputation covers an `unknown` category only when the
+  `normal` profile also gives `unknown` for the item, which is the future
+  tolerance case, so a wider profile tolerance applies. Any other `unknown`
+  or `missing` category stays as the adapter set it under every profile. A
+  source can also set `cache_ttl` from `0s` through `5m` to override
+  `limits.source_cache_ttl` for that source only. The global value is a
+  default, not a cap. An absent value inherits the global TTL. A present
+  `freshness_profile` or `cache_ttl` that is empty, null, or not a string is
+  rejected. `evidence_capabilities` reports the effective global thresholds
+  and the effective per-source profile, numeric thresholds, and cache TTL.
+  See `docs/evidence-model.md` and `docs/source-limits.md`.
 - Add the offline `--lint` and `--migrate` commands. `--lint` warns about
   valid but risky configuration choices with stable codes: a broad CIDR, an
   unsuitable cache TTL, an unbound source, a duplicate destination, a stated
   retention below the largest incident window, and a retry budget above the
-  per-source timeout. The retention warning covers the loki, prometheus,
+  per-source timeout. The cache TTL warning covers the global
+  `limits.source_cache_ttl` and an explicit per-source `cache_ttl` above 1m.
+  The retention warning covers the loki, prometheus,
   kubernetes, gotify, and home_assistant bindings. For home_assistant the
   bound is the smaller of the binding `max_window` and
   `limits.max_incident_window`. It exits `0` without warnings, `1` with

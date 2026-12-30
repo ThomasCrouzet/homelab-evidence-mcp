@@ -15,6 +15,16 @@ import (
 type AdapterRow struct {
 	Name string              `json:"name"`
 	Kind evidence.SourceKind `json:"kind"`
+	// FreshnessProfile is the effective freshness profile of the source.
+	FreshnessProfile string `json:"freshness_profile,omitempty"`
+	// FreshnessLiveMaxAge is the effective live age bound of the source.
+	FreshnessLiveMaxAge string `json:"freshness_live_max_age,omitempty"`
+	// FreshnessRecentMaxAge is the effective recent age bound of the source.
+	FreshnessRecentMaxAge string `json:"freshness_recent_max_age,omitempty"`
+	// FreshnessFutureTolerance is the effective future tolerance of the source.
+	FreshnessFutureTolerance string `json:"freshness_future_tolerance,omitempty"`
+	// CacheTTL is the effective source response cache TTL of the source.
+	CacheTTL string `json:"cache_ttl,omitempty"`
 }
 
 // CapabilitiesOut is the output of evidence_capabilities.

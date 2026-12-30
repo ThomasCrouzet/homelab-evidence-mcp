@@ -38,7 +38,13 @@
         },
         "source_cache_ttl": {
           "type": "string",
-          "description": "The source response cache keeps the same GET responses for a short time. The default is 15s. A value of 0 deactivates this cache. The source or collection time supplies the evidence timestamp."
+          "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",
+          "description": "The source response cache keeps the same GET responses for a short time. The default is 15s. Use 0s through 5m. A value of 0 deactivates this cache. This value is the default for every source, not a cap on a per-source cache_ttl. The source or collection time supplies the evidence timestamp."
+        },
+        "freshness_profile": {
+          "type": "string",
+          "enum": ["fast", "normal", "slow"],
+          "description": "Set the global freshness profile for the live, recent, and stale age thresholds. fast uses 30s and 2m. normal uses 2m and 15m and keeps the original behavior. slow uses 15m and 1h. A source can override this value with its own freshness_profile. The default is normal."
         },
         "source_cache_max_bytes": {
           "anyOf": [
@@ -149,6 +155,16 @@
             "minimum": 0,
             "maximum": 64,
             "description": "Override limits.max_concurrent_source_requests for this source. A value of 0 inherits the global limit."
+          },
+          "freshness_profile": {
+            "type": "string",
+            "enum": ["fast", "normal", "slow"],
+            "description": "Override limits.freshness_profile for this source. fast uses 30s and 2m thresholds. normal uses 2m and 15m. slow uses 15m and 1h. An absent value inherits the global profile."
+          },
+          "cache_ttl": {
+            "type": "string",
+            "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",
+            "description": "Override limits.source_cache_ttl for this source. Use 0s through 5m. An absent value inherits the global TTL. A value of 0s disables the source response cache for this source. On a cache hit, observed_at keeps the initial collection time."
           },
           "retry": {
             "type": "object",

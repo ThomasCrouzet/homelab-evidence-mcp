@@ -80,6 +80,33 @@ A warm source response cache hit sends no request. A caller that waits for the
 same in-flight request of another caller also sends no request. Neither case
 spends a rate slot or an in-flight slot.
 
+## Per-source cache TTL
+
+`limits.source_cache_ttl` sets the global source response cache TTL. The
+default is `15s` and the maximum is `5m`. A value of `0` disables the cache.
+This value is the default for every source. It is not a cap on a per-source
+`cache_ttl`.
+
+A source can set `cache_ttl` to override the global TTL for that source only.
+The accepted range is `0s` through `5m`, independent of the global value. An
+absent value inherits the global TTL. A value of `0s` disables the source
+response cache for that source. A present value that is empty, null, or not a
+string is rejected. `--lint` warns `long_source_cache_ttl` for a global or
+per-source TTL above 1m.
+
+```yaml
+sources:
+  gatus:
+    kind: gatus
+    base_url: https://gatus.example.internal
+    cache_ttl: 30s
+```
+
+On a cache hit, `observed_at` keeps the initial collection time. The server
+recomputes the time-based freshness categories against `retrieved_at`, so a
+cache hit never marks an old observation as `live`. Only `get_evidence` sets
+`freshness` to `cached`. `source_freshness` keeps the source-derived category.
+
 ## Retries
 
 Retries are disabled by default. A source `retry` block enables them.

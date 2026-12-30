@@ -59,6 +59,20 @@ three commands work offline.
   `limits.evidence_cache_max` defaults to `256`; `0` disables storage.
   `limits.evidence_cache_max_bytes` defaults to 8 MiB with a 64 MiB maximum.
   It limits the JSON payload of stored evidence, not exact process memory.
+- **Freshness profiles:** `limits.freshness_profile` selects the global age
+  thresholds for the `live`, `recent`, and `stale` categories. The accepted
+  values are `fast` (30s live, 2m recent), `normal` (2m live, 15m recent,
+  the default), and `slow` (15m live, 1h recent). The `normal` profile keeps
+  the original thresholds, so an existing configuration keeps its effective
+  values. A source can override the global profile with its own
+  `freshness_profile`. A source can also override the cache TTL with
+  `cache_ttl`, from `0s` through `5m`. An absent `cache_ttl` inherits
+  `limits.source_cache_ttl`. A value of `0s` disables the source response
+  cache for that source. A present `freshness_profile` or `cache_ttl` that is
+  empty, null, or not a string is rejected. `evidence_capabilities` reports
+  the effective global thresholds and the effective per-source profile,
+  thresholds, and cache TTL. See
+  [evidence-model.md](evidence-model.md#freshness-profiles).
 - **Optional files:** `audit.file` enables audit persistence and defaults to none.
   `tls.ca_file` adds a CA bundle; its default uses only system CAs.
 
@@ -111,9 +125,11 @@ identifiers only. It never prints a configured value, a URL, or a credential.
 - `long_evidence_cache_ttl` at `limits.evidence_cache_ttl`: the TTL is longer
   than `default_window`, so a repeated call can serve evidence that predates
   the default window.
-- `long_source_cache_ttl` at `limits.source_cache_ttl`: the TTL is longer than
-  1m, so a cache hit can serve an upstream response that is more than a minute
-  old.
+- `long_source_cache_ttl` at `limits.source_cache_ttl` or
+  `sources.<name>.cache_ttl`: the TTL is longer than 1m, so a cache hit can
+  serve an upstream response that is more than a minute old. The global check
+  covers the sources that inherit the default. The per-source check covers an
+  explicit `cache_ttl` override. An inherited TTL gets no second warning.
 - `unbound_source` at `sources.<name>`: no service binding references the
   source, so no evidence tool can read it.
 - `duplicate_destination` at `sources.<name>`: the source shares its `base_url`

@@ -51,6 +51,70 @@ Each evidence item has these fields:
 - `time_uncertainty_seconds` bounds `observed_at` in whole seconds. It stays
   absent for an `exact` time and for a time without a bound.
 
+## Freshness profiles
+
+The `live`, `recent`, and `stale` categories use age thresholds. The
+configuration selects a named profile globally with `limits.freshness_profile`
+and per source with `freshness_profile`. The accepted profiles are:
+
+| Profile | Live up to | Recent up to | Use for |
+| --- | --- | --- | --- |
+| `fast` | 30s | 2m | A log stream or a live endpoint check |
+| `normal` | 2m | 15m | The default. Keeps the original thresholds |
+| `slow` | 15m | 1h | A firmware state or a daily backup report |
+
+The `normal` profile keeps the thresholds of the first release. An existing
+configuration without a `freshness_profile` key keeps its current effective
+values.
+
+Each profile also sets a future tolerance for the freshness category: `fast`
+uses 30s, `normal` uses 2m, and `slow` uses 5m. This tolerance is separate
+from the fixed 5-second `FutureTolerance` that sets `observed_at_future` and
+`clock_skew_seconds`. Under the `slow` profile, an item 3 minutes ahead of
+the read clock reports `freshness: live` with `observed_at_future: true`.
+
+A snapshot source and a historical source can set different profiles side by
+side:
+
+```yaml
+sources:
+  gatus:
+    kind: gatus
+    base_url: https://gatus.example.internal
+    freshness_profile: fast
+    cache_ttl: 30s
+  loki:
+    kind: loki
+    base_url: https://loki.example.internal
+    freshness_profile: slow
+    cache_ttl: 5m
+```
+
+The server applies the effective thresholds of each source after collection.
+The adapters compute freshness with the `normal` profile. The server
+recomputes the time-based categories with the effective thresholds of the
+source. An adapter that cannot date an event sets `unknown` or `missing`
+directly. The server keeps these categories, because they state that the
+source time cannot date the event. The one exception is the future tolerance
+check. The server recomputes an `unknown` category only when the `normal`
+profile also gives `unknown` for the item. That case comes from the future
+tolerance check, so a wider profile tolerance can reclassify the item. An
+`unknown` category that the `normal` profile would call `live`, `recent`, or
+`stale` is deliberate, and it stays `unknown` under every profile.
+
+A source cache hit keeps the initial `observed_at`. The server recomputes the
+time-based categories against `retrieved_at`, so a cache hit never marks an old
+observation as `live`. Only `get_evidence` sets `freshness` to `cached`.
+`source_freshness` keeps the source-derived category.
+
+`evidence_capabilities` reports the effective global thresholds in `limits` as
+`freshness_profile`, `freshness_live_max_age`, `freshness_recent_max_age`, and
+`freshness_future_tolerance`. Each entry of `adapters_active` reports the
+effective `freshness_profile`, `freshness_live_max_age`,
+`freshness_recent_max_age`, `freshness_future_tolerance`, and `cache_ttl` of
+the source. Each duration renders as a Go duration string, so a 2-minute
+bound reads `2m0s`.
+
 ## Timeline order
 
 Items sort by `observed_at`, then source family, then service identity, then a
@@ -114,8 +178,10 @@ The sources set `observed_at` as follows:
   `retention_limited: true` and `complete: false`.
 - **Prometheus**: `observed_at` contains the evaluation time of a query result,
   or the alert active time. The scraped sample can be older than the evaluation
-  time, so its freshness is `unknown`. A rule has no source time, so
-  `observed_at` contains the collection time and the freshness is `unknown`.
+  time, so its freshness is `unknown`. The server keeps this `unknown` when the
+  evaluation time leads the read time, because the lead does not date the
+  scraped sample. A rule has no source time, so `observed_at` contains the
+  collection time and the freshness is `unknown`.
 - **Kubernetes**: `observed_at` contains the collection time of a pod and the last
   observation of an event.
 - **Proxmox VE**: `observed_at` contains the collection time of a node, a guest,
@@ -220,6 +286,10 @@ A source clock can run ahead of the server clock. Two fields report it:
   `retrieved_at`. Five seconds is `FutureTolerance`.
 - `clock_skew_seconds` gives that lead in whole seconds, rounded down. It stays
   absent when the time has no zone, because the zone can cause the lead.
+
+This fixed 5-second tolerance is separate from the profile future tolerance
+that bounds the freshness category. See
+[Freshness profiles](evidence-model.md#freshness-profiles).
 
 The server keeps the reported time as it is. It does not correct a future time
 and it does not move the record to the server clock.
