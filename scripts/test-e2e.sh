@@ -146,8 +146,8 @@ tracked_diff_sha256=$(git diff --binary HEAD | sha256_stream)
 working_tree_identity_sha256=$(
   {
     git diff --binary HEAD
-    git ls-files --others --exclude-standard | LC_ALL=C sort |
-      while IFS= read -r file_path; do
+    git ls-files -z --others --exclude-standard | LC_ALL=C sort -z |
+      while IFS= read -r -d '' file_path; do
         printf '%s  %s\n' "$(git hash-object "$file_path")" "$file_path"
       done
   } | sha256_stream

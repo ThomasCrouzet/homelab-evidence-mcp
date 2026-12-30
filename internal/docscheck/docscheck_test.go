@@ -1,5 +1,7 @@
 // Package docscheck keeps the release and verification pages equal to the
-// source version, the release tags, and the adapters of the repository.
+// source version, the release tags, and the adapters of the repository. It
+// also keeps the skip patterns of the Makefile from stopping tests outside
+// the stdio suite.
 package docscheck
 
 import (

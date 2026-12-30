@@ -8,6 +8,42 @@ This file records project changes. Its format uses
 
 ### Added
 
+- Add offline memory load tests and document `GOMEMLIMIT`. `make test-load`
+  runs load tests with local fixtures and synthetic data. The scenarios cover
+  many source instances, a host scope at the configured member limit, and a
+  response at the maximum byte budget. The suite covers the
+  source-cache-enabled and the source-cache-disabled path. The tests assert
+  deterministic correctness and no memory threshold, so CI keeps no flaky
+  memory gate. Set `HEM_LOAD_REPORT_DIR` to an external
+  directory to write one JSON report per scenario. The command refuses a report
+  directory inside the repository before it creates anything. The report
+  records the Go version, the platform, the configuration, and the fixture
+  shape. It records the source revision, the tracked diff and working tree
+  identity hashes, and the race build flag. It records the soft memory limit
+  in force as `gomemlimit_bytes` and the GC parallelism as `gomaxprocs`. It
+  records the journal bounds as `journal_max_entries` and `journal_max_bytes`.
+  It records the peak heap, the peak RSS, the GC activity, and the peak
+  goroutine count. The field `rss_source` records `none`, `failed`, or the RSS
+  read method name. The peak fields cover the whole test process during the
+  scenario window. The report also records the baseline values from before the
+  window: heap alloc, heap sys, RSS, and goroutine count. The fields
+  `heap_alloc_delta_bytes`, `heap_sys_delta_bytes`, `rss_delta_bytes`, and
+  `goroutines_delta` subtract the baseline from the peak. A delta is
+  attributable to the scenario. The goroutine fields exclude the sampler
+  goroutine itself. The GC fields name their
+  basis: `num_gc_delta` and `gc_pause_total_delta_ms` count one scenario, and
+  `gc_cpu_fraction_since_start` counts since the process start. The outcome
+  records the reading count as `readings` and reports `no_readings` when a
+  bundle has no reading, because an empty list must not look healthy. The field
+  `result` takes `pass`, `fail`, or `no_readings`. It
+  records `selection_truncated` and `delivery_complete` from the bundle, so
+  the report names the limit that omitted items. The load tests run in
+  `make test`, `make test-quick`, `make coverage`, `make test-load`, and CI.
+  The report stays outside the repository and holds no raw evidence. The
+  operations page states that `GOMEMLIMIT` is a Go runtime target, not a hard
+  RSS ceiling, and explains how to set and interpret it. It names the
+  `runtime_metrics` field of `evidence_capabilities` as the source of the heap
+  and GC numbers. See `docs/operations.md` and `docs/development.md`.
 - Add an optional in-memory transition journal for snapshot sources.
   `limits.journal_max_entries` enables it; the default `0` disables it.
   `limits.journal_max_bytes` bounds its serialized entries and defaults to 1

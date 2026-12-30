@@ -16,6 +16,7 @@ make test
 make test-quick
 make test-e2e
 make test-adapter KIND=gatus
+make test-load
 make lint
 make lint-docs
 make lint-private
@@ -34,11 +35,16 @@ They send no upstream request and resolve no credential.
 `make build` writes `bin/homelab-evidence-mcp` with the source version. `make
 build-matrix` writes five release targets in `dist/`. `make test` runs the
 race-enabled package tests with `-skip '^TestStdio'`, then runs
-`scripts/test-e2e.sh` against the real executable. `make test-quick` and `make
-coverage` skip the stdio E2E suite. `make test-e2e` uses a local httptest
+`scripts/test-e2e.sh` against the real executable. `make test-quick` skips only
+the stdio E2E suite. It runs without race detection. `make coverage` skips the
+stdio E2E suite. `make test-e2e` uses a local httptest
 fixture for each source. `make test-adapter KIND=<kind>` runs the package
 tests, conformance cases, and stdio tests of one kind. It does not replace
-`make test`. `make lint` runs go vet, gofmt check, and golangci-lint
+`make test`. `make test-load` runs the offline memory load tests with race
+detection. It writes one JSON report per scenario to `HEM_LOAD_REPORT_DIR`.
+The default directory is `/var/tmp/hem-load`. The directory must stay outside
+the repository.
+`make lint` runs go vet, gofmt check, and golangci-lint
 2.15.0. `make lint-docs` runs npx markdownlint-cli2 0.23.2. `make lint-private`
 rejects Tailscale addresses and `*.ts.net`. `make demo` is `go run ./demo`: it
 builds the binary and calls it over stdio with local fixtures. `go test ./demo`
