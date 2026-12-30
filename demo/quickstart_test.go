@@ -93,8 +93,8 @@ func TestQuickstartPage(t *testing.T) {
 			checkFields(t, tool.Name+" arguments", decode(t, call[1]), tool.InputSchema)
 			checkFields(t, tool.Name, decode(t, call[2]), tool.OutputSchema)
 		}
-		if examples != len(calls) {
-			t.Fatalf("the page shows %d tool calls, the demo makes %d", examples, len(calls))
+		if examples != len(quickstartCalls) {
+			t.Fatalf("the page shows %d tool calls, the demo makes %d", examples, len(quickstartCalls))
 		}
 	})
 

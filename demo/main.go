@@ -2,7 +2,9 @@
 //
 // It serves four local fixtures, builds the binary, starts it as an MCP stdio
 // child, and prints selected fields of the real responses. docs/quickstart.md
-// shows this output. A value from the run clock prints as a placeholder.
+// shows this output. A value from the run clock prints as a placeholder. The
+// -scenario flag selects another offline scenario from the gallery that
+// scenarios.go defines. docs/scenario-gallery.md describes each scenario.
 package main
 
 import (
@@ -36,7 +38,7 @@ const (
 	token = "quickstart-placeholder-token"
 )
 
-//go:embed quickstart/config.yaml quickstart/fixtures
+//go:embed quickstart/config.yaml quickstart/fixtures gallery
 var files embed.FS
 
 // fixture answers one GET route of one source with a file.
@@ -44,7 +46,7 @@ type fixture struct {
 	configured string // base_url in quickstart/config.yaml
 	path       string
 	query      string // required raw query, when the route has a fixed one
-	file       string
+	file       string // embedded path of the fixture body
 	header     string // header that must carry the placeholder token
 	served     atomic.Int64
 	refused    atomic.Int64
@@ -57,41 +59,36 @@ type toolCall struct {
 	fields []string
 }
 
-var calls = []toolCall{
-	{"list_services", `{}`, []string{"services", "total", "offset", "limit"}},
-	{"service_status", `{"service_id":"media"}`,
-		[]string{"service_id", "display_name", "order_confidence", "complete", "items", "sources"}},
-	{"incident_context", `{"service_id":"media","start":"2026-07-25T02:00:00Z","end":"2026-07-25T03:00:00Z"}`,
-		[]string{"service_id", "effective_start", "effective_end", "retrieved_at", "order_confidence",
-			"complete", "factual_summary", "items", "sources", "warnings"}},
-	{"failed_crons", `{"service_id":"media","duration":"1h"}`,
-		[]string{"effective_start", "effective_end", "time_basis", "complete", "items", "sources"}},
-}
-
-// listFields selects the printed fields of each object in a list.
-var listFields = map[string][]string{
-	"services": {"id", "display_name", "coverage"},
-	"items": {"source", "kind", "observed_at", "observed_at_quality", "summary", "severity",
-		"freshness", "redactions_applied", "untrusted"},
-	"sources": {"source_name", "kind", "status", "reason", "item_count", "complete"},
-}
-
 func main() {
 	log.SetFlags(0)
 	castPath := flag.String("cast", "", "also write the output as an asciicast v2 file")
+	scenarioName := flag.String("scenario", "", "run one named scenario; -scenario list shows the names")
 	flag.Parse()
+	if *scenarioName == "list" {
+		listScenarios(os.Stdout)
+		return
+	}
+	sc, err := selectScenario(*scenarioName)
+	if err != nil {
+		log.Fatalf("demo: %v", err)
+	}
+	command := "$ go run ./demo"
+	if *scenarioName != "" {
+		command += " -scenario " + *scenarioName
+	}
 	var transcript bytes.Buffer
-	if err := run(io.MultiWriter(os.Stdout, &transcript)); err != nil {
+	if err := run(io.MultiWriter(os.Stdout, &transcript), sc); err != nil {
 		log.Fatalf("demo: %v", err)
 	}
 	if *castPath != "" {
-		if err := os.WriteFile(*castPath, cast(transcript.String()), 0o644); err != nil {
+		if err := os.WriteFile(*castPath, cast(command, transcript.String()), 0o644); err != nil {
 			log.Fatalf("demo: %v", err)
 		}
 	}
 }
 
-func run(out io.Writer) error {
+// run builds the binary and replays one scenario against it.
+func run(out io.Writer, sc scenario) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	dir, err := os.MkdirTemp("", "hem-demo-*")
@@ -104,12 +101,26 @@ func run(out io.Writer) error {
 	if runtime.GOOS == "windows" {
 		binary += ".exe"
 	}
+	if err := buildBinary(ctx, binary); err != nil {
+		return err
+	}
+	return runScenario(ctx, out, binary, dir, sc)
+}
+
+// buildBinary compiles the server executable to the given path.
+func buildBinary(ctx context.Context, binary string) error {
 	build := exec.CommandContext(ctx, "go", "build", "-trimpath", "-o", binary, binaryPackage)
 	if output, err := build.CombinedOutput(); err != nil {
 		return fmt.Errorf("build the binary: %w\n%s", err, output)
 	}
+	return nil
+}
+
+// runScenario serves the fixtures of one scenario, starts the binary as an
+// MCP stdio child, and replays the calls of the scenario.
+func runScenario(ctx context.Context, out io.Writer, binary, dir string, sc scenario) error {
 	configPath := filepath.Join(dir, "config.yaml")
-	fixtures, stop, err := serveStack(configPath)
+	fixtures, stop, err := serveStack(configPath, sc.fixtures)
 	if err != nil {
 		return err
 	}
@@ -118,7 +129,7 @@ func run(out io.Writer) error {
 	var serverLog bytes.Buffer
 	session, err := connect(ctx, binary, configPath, &serverLog)
 	if err == nil {
-		err = replay(ctx, out, session)
+		err = replay(ctx, out, session, sc)
 		err = errors.Join(err, session.Close())
 	}
 	if err != nil {
@@ -136,13 +147,8 @@ func run(out io.Writer) error {
 
 // serveStack serves each fixture on a free loopback port. It writes a private
 // copy of the quickstart configuration that names these ports.
-func serveStack(configPath string) ([]*fixture, func(), error) {
-	fixtures := []*fixture{
-		{configured: "http://127.0.0.1:18680", path: "/api/v1/endpoints/statuses", file: "gatus.json"},
-		{configured: "http://127.0.0.1:18681", path: "/containers/json", query: "all=true", file: "docker.json"},
-		{configured: "http://127.0.0.1:18682", path: "/loki/api/v1/query_range", file: "loki.json"},
-		{configured: "http://127.0.0.1:18683", path: "/api/v3/checks/", file: "healthchecks.json", header: "X-Api-Key"},
-	}
+func serveStack(configPath string, specs []*fixture) ([]*fixture, func(), error) {
+	fixtures := specs
 	raw, err := files.ReadFile("quickstart/config.yaml")
 	if err != nil {
 		return nil, nil, err
@@ -155,7 +161,7 @@ func serveStack(configPath string) ([]*fixture, func(), error) {
 		}
 	}
 	for _, source := range fixtures {
-		body, err := files.ReadFile("quickstart/fixtures/" + source.file)
+		body, err := files.ReadFile(source.file)
 		if err == nil && strings.Count(text, source.configured+"\n") != 1 {
 			err = fmt.Errorf("the configuration must name %s once", source.configured)
 		}
@@ -201,7 +207,7 @@ func connect(ctx context.Context, binary, configPath string, serverLog io.Writer
 
 // replay prints the tool list, each call, and the incident timeline. A blank
 // line ends each part.
-func replay(ctx context.Context, out io.Writer, session *mcp.ClientSession) error {
+func replay(ctx context.Context, out io.Writer, session *mcp.ClientSession, sc scenario) error {
 	list, err := session.ListTools(ctx, nil)
 	if err != nil {
 		return err
@@ -214,7 +220,7 @@ func replay(ctx context.Context, out io.Writer, session *mcp.ClientSession) erro
 	_, _ = fmt.Fprintf(out, "tools: %s\n\n", strings.Join(names, ", "))
 
 	var incident []byte
-	for _, call := range calls {
+	for _, call := range sc.calls {
 		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: call.name, Arguments: json.RawMessage(call.args)})
 		if err != nil {
 			return fmt.Errorf("%s: %w", call.name, err)
@@ -229,7 +235,7 @@ func replay(ctx context.Context, out io.Writer, session *mcp.ClientSession) erro
 		if call.name == "incident_context" {
 			incident = []byte(text.Text)
 		}
-		selected, err := selectFields([]byte(text.Text), call.fields, strings.Contains(call.args, `"duration":"1h"`))
+		selected, err := selectFields([]byte(text.Text), call.fields, strings.Contains(call.args, `"duration":"1h"`), sc.listFields)
 		if err != nil {
 			return fmt.Errorf("%s: %w", call.name, err)
 		}
@@ -239,12 +245,16 @@ func replay(ctx context.Context, out io.Writer, session *mcp.ClientSession) erro
 		}
 		_, _ = fmt.Fprintf(out, "call: %s %s\n%s\n\n", call.name, call.args, indented.String())
 	}
+	if incident == nil {
+		return nil
+	}
 	return printTimeline(out, incident)
 }
 
 // selectFields keeps the named fields of one object, in the given order. It
-// replaces each time that comes from the run clock.
-func selectFields(raw []byte, fields []string, lastHour bool) ([]byte, error) {
+// replaces each time that comes from the run clock. lf selects the printed
+// fields of a nested list or object.
+func selectFields(raw []byte, fields []string, lastHour bool, lf map[string][]string) ([]byte, error) {
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &object); err != nil {
 		return nil, err
@@ -261,19 +271,34 @@ func selectFields(raw []byte, fields []string, lastHour bool) ([]byte, error) {
 			value = json.RawMessage(`"<read time>"`)
 		case field == "effective_start" && lastHour:
 			value = json.RawMessage(`"<read time - 1h>"`)
-		case listFields[field] != nil:
-			var list []json.RawMessage
-			if err := json.Unmarshal(value, &list); err != nil {
-				return nil, err
+		case lf[field] != nil:
+			trimmed := bytes.TrimSpace(value)
+			if len(trimmed) == 0 || trimmed[0] != '{' && trimmed[0] != '[' {
+				// A scalar keeps its raw value. The selection applies to
+				// list and object values only.
+				parts = append(parts, fmt.Sprintf("%q:%s", field, value))
+				continue
 			}
-			for index, entry := range list {
-				selected, err := selectFields(entry, listFields[field], false)
+			if trimmed[0] == '{' {
+				selected, err := selectFields(value, lf[field], false, lf)
 				if err != nil {
 					return nil, err
 				}
-				list[index] = selected
+				value = selected
+			} else {
+				var list []json.RawMessage
+				if err := json.Unmarshal(value, &list); err != nil {
+					return nil, err
+				}
+				for index, entry := range list {
+					selected, err := selectFields(entry, lf[field], false, lf)
+					if err != nil {
+						return nil, err
+					}
+					list[index] = selected
+				}
+				value = append(append([]byte("["), bytes.Join(rawParts(list), []byte(","))...), ']')
 			}
-			value = append(append([]byte("["), bytes.Join(rawParts(list), []byte(","))...), ']')
 		}
 		parts = append(parts, fmt.Sprintf("%q:%s", field, value))
 	}
@@ -311,12 +336,13 @@ func printTimeline(out io.Writer, incident []byte) error {
 }
 
 // cast gives the complete output as an asciicast v2 file. The delays are fixed,
-// so the file changes only when the output changes.
-func cast(transcript string) []byte {
+// so the file changes only when the output changes. command is the first line
+// of the recording.
+func cast(command, transcript string) []byte {
 	var out bytes.Buffer
 	out.WriteString(`{"version": 2, "width": 100, "height": 32}` + "\n")
 	at := 0.5
-	for _, line := range strings.Split(strings.TrimSuffix("$ go run ./demo\n"+transcript, "\n"), "\n") {
+	for _, line := range strings.Split(strings.TrimSuffix(command+"\n"+transcript, "\n"), "\n") {
 		if strings.HasPrefix(line, "call: ") || strings.HasPrefix(line, "timeline: ") {
 			at += 1.5
 		}

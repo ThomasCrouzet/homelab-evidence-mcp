@@ -93,6 +93,12 @@ This file records project changes. Its format uses
   mTLS. The binary refuses a symbolic link and an unsafe key file permission at
   startup, and it keeps the pair on a dedicated client of that source. TLS
   server verification stays active. See `docs/authentication.md`.
+- Add an incident scenario gallery to the offline demo. The `-scenario` flag
+  selects one of five local scenarios: a full disk, a failed backup, a DNS
+  outage, clock skew, and a hostile log line. `-scenario list` shows the
+  names. Each scenario runs without credentials or network access. A test
+  compares the output of each scenario with a golden file and checks the
+  printed fields against the tool schemas. See `docs/scenario-gallery.md`.
 
 ### Changed
 

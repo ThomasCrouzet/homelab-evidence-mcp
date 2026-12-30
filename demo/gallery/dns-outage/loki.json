@@ -1,0 +1,31 @@
+{
+  "status": "success",
+  "data": {
+    "resultType": "streams",
+    "result": [
+      {
+        "stream": {
+          "container": "media"
+        },
+        "values": [
+          [
+            "1784945340000000000",
+            "level=error dial tcp: lookup api.example.internal: no such host"
+          ],
+          [
+            "1784945400000000000",
+            "level=warning resolver retry 1 of 3"
+          ],
+          [
+            "1784945520000000000",
+            "level=error dial tcp: lookup api.example.internal: no such host"
+          ],
+          [
+            "1784945700000000000",
+            "level=info resolver answer received"
+          ]
+        ]
+      }
+    ]
+  }
+}

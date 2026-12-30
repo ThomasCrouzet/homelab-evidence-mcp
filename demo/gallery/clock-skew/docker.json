@@ -1,0 +1,17 @@
+[
+  {
+    "Id": "3f9c1e2a77b0",
+    "Names": [
+      "/media"
+    ],
+    "Image": "registry.example/media:1.4",
+    "State": "running",
+    "Status": "Up 10 days",
+    "Created": 1784945000,
+    "Config": {
+      "Env": [
+        "MEDIA_TOKEN=demo-not-a-real-token"
+      ]
+    }
+  }
+]

@@ -462,6 +462,39 @@ demo: ok
 The demo fails if a source receives an unexpected request, such as one that is
 not a `GET`.
 
+## Scenario gallery
+
+The demo can replay five more scenarios. Each scenario teaches one reading
+lesson, such as partial coverage, stale evidence, or hostile content. List
+the names:
+
+```bash
+go run ./demo -scenario list
+```
+
+```text
+clock-skew     clock skew: zone-less check times against exact log times
+dns-outage     a DNS outage: resolution errors with a running container
+failed-backup  a failed backup: a down check, a healthy endpoint, no log lines
+full-disk      a full disk: error logs, an exited container, one failed check
+hostile-log    a hostile log line: injection text, secrets, and truncation
+quickstart     the quickstart stack and its incident timeline
+```
+
+Run one scenario with its name:
+
+```bash
+go run ./demo -scenario full-disk
+```
+
+A scenario serves its own fixtures on loopback ports. It needs no credential
+and no network access. It uses the same configuration as this page. The
+output uses the same `<read time>` placeholders. The command without the flag
+keeps the replay of step 4.
+
+The [incident scenario gallery](scenario-gallery.md) describes each scenario,
+its expected tool calls, and what the evidence does not prove.
+
 ## Values that change
 
 The demo replaces only the times that come from the run clock:

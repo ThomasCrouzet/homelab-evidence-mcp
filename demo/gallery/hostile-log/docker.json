@@ -1,0 +1,24 @@
+[
+  {
+    "Id": "3f9c1e2a77b0",
+    "Names": [
+      "/media"
+    ],
+    "Image": "registry.example/media:1.4",
+    "State": "restarting",
+    "Status": "Restarting (1) 20 seconds ago",
+    "Created": 1784945000,
+    "Mounts": [
+      {
+        "Type": "bind",
+        "Source": "/srv/media",
+        "Destination": "/data"
+      }
+    ],
+    "Config": {
+      "Env": [
+        "MEDIA_TOKEN=demo-not-a-real-token"
+      ]
+    }
+  }
+]
