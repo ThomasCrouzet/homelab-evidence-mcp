@@ -123,14 +123,15 @@ services:
 }
 
 // healthchecksCoverageApp gives an app with one healthchecks binding that
-// selects one down check.
+// selects one down check. The fixture unique key repeats one letter, so the
+// secret scan does not mistake it for a credential.
 func healthchecksCoverageApp(t *testing.T) *App {
 	t.Helper()
 	t.Setenv("HC_COVERAGE_TOKEN", "fixture-token")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, map[string]any{"checks": []map[string]any{{
 			"name": "backup", "slug": "backup", "status": "down", "grace": 60,
-			"tags": "bulk", "unique_key": "0123456789abcdef0123456789abcdef",
+			"tags": "bulk", "unique_key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		}}})
 	}))
 	t.Cleanup(server.Close)

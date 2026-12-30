@@ -8,7 +8,9 @@ import (
 
 // The benchmark inputs use synthetic marker values. No benchmark input holds
 // a credential or raw evidence, and a benchmark report holds timings and
-// allocation counts only.
+// allocation counts only. Each marker value holds letters only and repeats
+// few characters, so the secret scan does not mistake a marker for a
+// credential.
 
 // benchText repeats the lines until the text reaches about 64 KiB. The result
 // is deterministic.
@@ -32,7 +34,7 @@ func BenchmarkApplyLongUTF8(b *testing.B) {
 	in := benchText([]string{
 		"ts=2026-12-23T08:00:00Z level=info msg=\"requête terminée\" " +
 			"detail=\"メッセージとステータス\" path=/api/v1/éléments status=500 " +
-			"token=benchutf8marker\n",
+			"token=benchmarkmarker\n",
 	})
 	b.SetBytes(int64(len(in)))
 	b.ReportAllocs()
