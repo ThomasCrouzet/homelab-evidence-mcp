@@ -66,7 +66,9 @@ three commands work offline.
   Payload cache budgets are not exact RSS limits. The Go runtime holds heap
   spans, stack memory, and runtime structures outside the counted bytes. The
   `runtime_metrics` field of `evidence_capabilities` reports the Go heap and GC
-  statistics. These numbers are not the process RSS.
+  statistics. These numbers are not the process RSS. No configuration limit
+  bounds the exact process memory. See
+  [operations.md](operations.md#memory-and-gomemlimit) for `GOMEMLIMIT`.
 - **Transition journal:** `limits.journal_max_entries` defaults to `0`, which
   disables the journal. Values from `1` through `1000` enable an in-memory
   journal of observed state changes for snapshot sources. `limits.journal_max_bytes`

@@ -17,7 +17,8 @@ resources.
       "command": "/usr/local/bin/homelab-evidence-mcp",
       "args": ["--config", "/home/user/.config/homelab-evidence/config.yaml"],
       "env": {
-        "HEALTHCHECKS_API_TOKEN": "readonly-key"
+        "HEALTHCHECKS_API_TOKEN": "readonly-key",
+        "GOMEMLIMIT": "2GiB"
       }
     }
   }
@@ -41,6 +42,10 @@ Change only the envelope that the client expects. Keep the command, arguments,
 and environment the same. These examples are generic. They are not certified for
 a specific host application version. Check the host's official configuration
 format before you use one.
+
+The `GOMEMLIMIT` entry is optional. It sets a soft memory target for the server
+process. See [operations.md](operations.md#memory-and-gomemlimit) for how to set
+and interpret it.
 
 ## Claude Desktop
 

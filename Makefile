@@ -1,4 +1,4 @@
-.PHONY: build build-matrix print-version test test-e2e test-quick test-adapter race lint lint-docs lint-private vet fmt fuzz bench demo clean coverage test-live
+.PHONY: build build-matrix print-version test test-e2e test-quick test-adapter test-load race lint lint-docs lint-private vet fmt fuzz bench demo clean coverage test-live
 
 # The source file is authoritative. Override VERSION only for a local build.
 VERSION ?= $(shell tr -d '[:space:]' < internal/version/version.txt)
@@ -41,7 +41,9 @@ race:
 test-e2e:
 	./scripts/test-e2e.sh
 
-# Run fast tests without race detection.
+# Run fast tests without race detection. Only the stdio E2E suite stays out,
+# because it builds and runs the executable. The load tests run in this
+# target too.
 test-quick:
 	go test ./... -count=1 -skip '^TestStdio'
 
@@ -49,6 +51,16 @@ test-quick:
 # for example: make test-adapter KIND=gatus
 test-adapter:
 	./scripts/test-adapter.sh "$(KIND)"
+
+# Run the offline memory load tests with race detection. Set
+# HEM_LOAD_REPORT_DIR to an external directory to write one JSON report per
+# scenario. The default directory stays outside the repository. The test
+# creates the report directory and refuses a path inside the repository
+# before it writes. The refusal compares file identity with the repository
+# root. The tests assert deterministic correctness and no memory threshold.
+test-load:
+	@dir="$${HEM_LOAD_REPORT_DIR:-/var/tmp/hem-load}"; \
+	HEM_LOAD_REPORT_DIR="$$dir" go test ./internal/mcpserver -race -count=1 -run 'TestLoad' -v
 
 coverage:
 	go test ./... -coverprofile=coverage.out -count=1 -skip '^TestStdio'

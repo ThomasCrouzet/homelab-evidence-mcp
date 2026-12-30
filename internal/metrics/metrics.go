@@ -1,7 +1,8 @@
 // Package metrics records process-local runtime counters for the server.
 // The counters use logical source names only. They never hold a destination,
 // a credential, a raw query, or an evidence payload. Nothing leaves the
-// process: the snapshot is served by evidence_capabilities and --doctor.
+// process: the snapshot is served by the runtime_metrics field of
+// evidence_capabilities and by --doctor.
 package metrics
 
 import (
