@@ -620,6 +620,86 @@ unknown coverage costs less, because it carries `coverage_unknown` and
 `coverage_reason` instead. Raise `limits.max_incident_response_bytes` when a
 response with many sources approaches its budget.
 
+## Transition journal
+
+The optional transition journal records observed state changes of snapshot
+sources during one server process. `limits.journal_max_entries` enables it.
+The default value `0` disables it. The journal section appears on
+`service_status` only. `incident_context` answers a window question across
+sources, and the journal holds no windowed history, so a windowed call
+carries no journal section.
+
+Use these rules for the journal:
+
+1. The journal is process-local memory. It starts empty when the process
+   starts and disappears on exit. It is not persistent history.
+2. `started_at` in the `journal` section of `service_status` is the journal
+   start time. It is also the coverage start of the entries. A restart clears
+   the journal and moves `started_at` to the new process start. The section
+   appears only while it holds an entry or an eviction count of the service.
+   A response omits an empty section, because its fixed text costs budget
+   that the byte budget cannot trim.
+3. The journal records items that the adapter marks as a current
+   snapshot, such as a Docker container state or a Beszel system status.
+   It also records an observed absence of a snapshot object as its own
+   state. The adapter reports the absence with `found: false` and no
+   snapshot marker. The journal covers the Docker and Beszel kinds only.
+   Every other kind fails closed and records no entry.
+4. An entry records one observed state of one object with
+   `first_observed_at` and `last_observed_at`. A repeated observation of the
+   same state extends `last_observed_at`. An observed change closes the old
+   entry at its last real observation and opens a new entry. The journal keys
+   one object on the binding that the read covers, not on the display name of
+   the item. A present item can carry the observed object name, and an
+   absence item can carry the configured selector. Both belong to the same
+   binding, so an observed absence closes the open entry of that binding. The
+   `source_id` of an entry stays the display identity of the observation that
+   opened it.
+5. The journal infers no transition for a period that the process did not
+   observe. A closed entry keeps its last real observation time. A window
+   before `started_at` is unknown. An observation that reports a time before
+   `started_at` records nothing, because the journal claims no coverage
+   before its start. An entry can span a window in which a read failed,
+   timed out, or was skipped. The entry keeps its observation times,
+   and the journal records no state for that window. The outcome of that read
+   reports the failure.
+6. A source cache hit, a coalesced wait, or a mixed cached read records no
+   transition. A canceled or failed read records no transition. Only a read
+   that missed the source cache records a transition. The source cache
+   belongs to the source, not to the service. Two services can bind one
+   source. A second concurrent read of that source waits for the in-flight
+   response, so its cache state is mixed. It records no transition. Only one
+   of the two reads records, and the journal of the other service stays
+   empty for that read.
+7. The state of an entry is its severity and its stable state attributes.
+   Volatile values, such as a running duration or a metric percentage, do not
+   create transitions.
+8. The journal bounds its entries with `limits.journal_max_entries` and
+   `limits.journal_max_bytes`. It evicts the oldest entries first. The oldest
+   entry is the one with the earliest `first_observed_at`, so the eviction
+   order matches the order of the entries in the response. The `journal`
+   section counts these evictions in `evicted_entries`, so a short entry list
+   does not look like a quiet service. The response byte budget trims the
+   oldest journal entries before it trims items, and counts them in
+   `omitted_entries`. The trim keeps the largest suffix of entries that fits
+   the budget. This order also holds when the cursor fields of a truncated
+   response join the measured payload. When the entry list is empty and the
+   section floor (`started_at`, the counters, and the note) still exceeds the
+   budget, the response drops the whole section. The section floor cannot be
+   trimmed entry by entry, and the journal gives way before any retrieved
+   item. A journal trim omits no retrieved item. It leaves
+   `delivery_complete`, `truncated`, and `byte_budget_truncated` unchanged.
+   A dropped section reports no `omitted_entries` count and no
+   `evicted_entries` count. That response cannot show the evictions of the
+   service.
+9. Journal entries keep the redaction, the size bounds, and the `untrusted`
+   marker of the evidence they derive from. An entry reports its redaction
+   count in `redactions_applied`, like an evidence item. An entry whose
+   summary the journal pass cut at its size bound reports `truncated`. The
+   marker covers that cut only, not an adapter cut of another item field.
+10. The journal does not identify a cause. Severity stays presentation, not
+    diagnosis.
+
 ## Honesty rules
 
 Use these interpretation rules:

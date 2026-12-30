@@ -67,8 +67,11 @@ type App struct {
 	SourceCacheBudget *httpx.CacheBudget
 	Redact            *redaction.Engine
 	Cache             *evidence.Cache
-	Audit             *audit.Logger
-	Log               *slog.Logger
+	// Journal is the optional in-memory transition journal. It is nil when
+	// the configuration disables it.
+	Journal *evidence.Journal
+	Audit   *audit.Logger
+	Log     *slog.Logger
 	// Metrics holds the process-local runtime counters.
 	Metrics *metrics.Recorder
 
@@ -230,6 +233,9 @@ func (a *App) RunSource(ctx context.Context, sourceName string, kind evidence.So
 		return outcome, items
 	}
 	a.Metrics.RecordUpstreamLatency(sourceName, time.Since(t0))
+	// A successful fresh read observes the source state. A cache hit, a
+	// coalesced wait, or a mixed read records no transition.
+	a.observeJournal(sourceName, kind, cacheState, items)
 	return evidence.SourceOutcome{
 		SourceName:  sourceName,
 		Kind:        kind,
@@ -333,6 +339,7 @@ func newAppWithClock(catalog *registry.Catalog, cfg *config.Config, log *slog.Lo
 		SourceCacheBudget: sourceBudget,
 		Redact:            eng,
 		Cache:             evidence.NewCache(cfg.Limits.EvidenceCacheTTL, cfg.Limits.EvidenceCacheMax, cfg.Limits.EvidenceCacheMaxBytes),
+		Journal:           evidence.NewJournal(cfg.Limits.JournalMaxEntries, cfg.Limits.JournalMaxBytes, now),
 		Audit:             aud,
 		Log:               log,
 		Metrics:           recorder,

@@ -25,6 +25,11 @@ limits:
   evidence_cache_max: 256
   # Serialized-payload budget. The default is 8 MiB and the maximum is 64 MiB.
   evidence_cache_max_bytes: 8388608
+  # Optional in-memory transition journal for snapshot sources. It records
+  # observed state changes during one server process. Default 0 deactivates it.
+  # journal_max_entries: 0
+  # Serialized entry budget when the journal is enabled. Default 1 MiB, max 64 MiB.
+  # journal_max_bytes: 1048576
   # This source response cache keeps the same GET responses for a short time. A value of 0 deactivates it.
   # On a cache hit, observed_at keeps the initial collection time.
   # Only get_evidence sets freshness to cached. Use a low value for snapshots.

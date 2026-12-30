@@ -204,6 +204,87 @@ services:
 	if !failed.IsError || failed.StructuredContent != nil {
 		t.Fatalf("error result has a successful output envelope: %s", mustJSON(t, failed))
 	}
+
+	// The enabled journal case: a wire result that carries a journal section
+	// faces the published schema, like the disabled results above. The first
+	// configuration disables the journal, so no result above carries one.
+	dockerUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/containers/json" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode([]map[string]any{{
+			"Names": []string{"/schema-app"}, "Image": "example/app:1",
+			"State": "running", "Status": "Up 2 hours",
+		}})
+	}))
+	defer dockerUpstream.Close()
+	journalConfigPath := filepath.Join(t.TempDir(), "config-journal.yaml")
+	journalConfigText := `version: 1
+limits:
+  journal_max_entries: 16
+  default_window: 15m
+sources:
+  docker:
+    kind: docker
+    base_url: ` + dockerUpstream.URL + `
+services:
+  - id: journal-service
+    sources:
+      docker: { source: docker, container_name: schema-app }
+`
+	if err := os.WriteFile(journalConfigPath, []byte(journalConfigText), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	journalCommand := exec.CommandContext(ctx, binary, "--config", journalConfigPath)
+	var journalStderr bytes.Buffer
+	journalCommand.Stderr = &journalStderr
+	journalSession, err := client.Connect(ctx, &mcp.CommandTransport{Command: journalCommand, TerminateDuration: stdioShutdownTimeout}, nil)
+	if err != nil {
+		t.Fatalf("connect to executable with the journal enabled: %v\nstderr:\n%s", err, journalStderr.String())
+	}
+	defer func() { _ = journalSession.Close() }()
+	journalCall := func(name string, arguments map[string]any) *mcp.CallToolResult {
+		t.Helper()
+		result, err := journalSession.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: arguments})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if result.IsError {
+			t.Fatalf("%s returned an error: %s", name, mustJSON(t, result))
+		}
+		if result.StructuredContent == nil {
+			t.Fatalf("%s returned no structured content", name)
+		}
+		validateWireResult(t, name, result, schemas[name])
+		return result
+	}
+	journalStatus := journalCall("service_status", map[string]any{"service_id": "journal-service"})
+	var journalBody struct {
+		Journal *struct {
+			StartedAt string `json:"started_at"`
+			Entries   []struct {
+				SourceID string            `json:"source_id"`
+				State    map[string]string `json:"state"`
+			} `json:"entries"`
+			Note string `json:"note"`
+		} `json:"journal"`
+	}
+	executableE2EDecode(t, structuredBytes(t, journalStatus), &journalBody)
+	if journalBody.Journal == nil {
+		t.Fatal("service_status with the journal enabled carries no journal section")
+	}
+	if len(journalBody.Journal.Entries) != 1 || journalBody.Journal.Entries[0].SourceID != "schema-app" {
+		t.Fatalf("journal entries=%+v, want one entry for schema-app", journalBody.Journal.Entries)
+	}
+	if journalBody.Journal.Entries[0].State["state"] != "running" {
+		t.Fatalf("journal entry state=%v, want running", journalBody.Journal.Entries[0].State)
+	}
+	if journalBody.Journal.StartedAt == "" || journalBody.Journal.Note == "" {
+		t.Fatalf("journal section misses started_at or note: %+v", journalBody.Journal)
+	}
+	// The capabilities result carries the journal stats while enabled.
+	journalCall("evidence_capabilities", nil)
 }
 
 func structuredBytes(t *testing.T, result *mcp.CallToolResult) []byte {

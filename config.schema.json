@@ -36,6 +36,13 @@
           "maximum": 67108864,
           "description": "Set the serialized evidence payload budget for get_evidence. The default is 8 MiB and the maximum is 64 MiB. This value is not exact process memory."
         },
+        "journal_max_entries": { "type": "integer", "minimum": 0, "maximum": 1000, "description": "Set the entry bound of the optional in-memory transition journal. A value of 0 deactivates the journal. This is the default." },
+        "journal_max_bytes": {
+          "type": "integer",
+          "minimum": 4096,
+          "maximum": 67108864,
+          "description": "Set the serialized entry budget of the transition journal. The default is 1 MiB when the journal is enabled. This value is not exact process memory."
+        },
         "source_cache_ttl": {
           "type": "string",
           "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",

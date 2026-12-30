@@ -41,6 +41,9 @@ type CapabilitiesOut struct {
 	Limits         map[string]any        `json:"limits"`
 	SourceCache    httpx.CacheStats      `json:"source_cache"`
 	EvidenceCache  evidence.CacheStats   `json:"evidence_cache"`
+	// Journal gives the stats of the process-local transition journal. It is
+	// absent when the configuration disables the journal.
+	Journal *evidence.JournalStats `json:"journal,omitempty"`
 	// RuntimeMetrics holds the process-local runtime counters. They use
 	// logical source names only and never leave the process.
 	RuntimeMetrics     metrics.Report `json:"runtime_metrics"`
@@ -104,6 +107,10 @@ type ServiceStatusOut struct {
 	// the pagination without an upstream request.
 	HasMore    *bool  `json:"has_more,omitempty"`
 	NextCursor string `json:"next_cursor,omitempty"`
+	// Journal holds the process-local transition journal of this service. It
+	// is absent when the configuration disables the journal, and while the
+	// section holds no entry and no eviction count of the service.
+	Journal *JournalOut `json:"journal,omitempty"`
 }
 
 // IncidentContextOut is the output of incident_context.

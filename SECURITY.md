@@ -251,6 +251,9 @@ The server uses these controls:
   TTL, and a serialized-payload byte budget. The byte budget defaults to 8 MiB
   and cannot exceed 64 MiB.
 - The value `evidence_cache_max: 0` deactivates the evidence cache.
+- An optional transition journal, disabled by default. `journal_max_entries`
+  bounds it to 1,000 entries at most and `journal_max_bytes` bounds its
+  serialized payload to 64 MiB at most. It evicts the oldest entries first.
 - An item larger than the whole evidence byte budget is not retained.
 - A `max_log_line_bytes` limit for hostile log and notification text. The
   maximum value is 16 KiB.

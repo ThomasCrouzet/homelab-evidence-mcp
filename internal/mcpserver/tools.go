@@ -187,25 +187,17 @@ func (a *App) toolCapabilities(ctx context.Context, _ *mcp.CallToolRequest, _ em
 				"evidence_cache_ttl":             a.Cfg.Limits.EvidenceCacheTTL.String(),
 				"evidence_cache_max":             a.Cfg.Limits.EvidenceCacheMax,
 				"evidence_cache_max_bytes":       a.Cfg.Limits.EvidenceCacheMaxBytes,
+				"journal_max_entries":            a.Cfg.Limits.JournalMaxEntries,
 				"freshness_profile":              a.Cfg.Limits.FreshnessProfile,
 				"freshness_live_max_age":         a.Cfg.Limits.FreshnessThresholds.LiveMaxAge.String(),
 				"freshness_recent_max_age":       a.Cfg.Limits.FreshnessThresholds.RecentMaxAge.String(),
 				"freshness_future_tolerance":     a.Cfg.Limits.FreshnessThresholds.FutureTolerance.String(),
 			},
-			SourceCache:    httpx.CombinedStats(append([]*httpx.LockedClient{a.HTTP}, a.SourceClients...)...),
-			EvidenceCache:  a.Cache.Stats(),
-			RuntimeMetrics: a.Metrics.Snapshot(),
-			Features: append([]string{
-				"canonical_service_registry",
-				"deterministic_timeline",
-				"partial_results",
-				"redaction",
-				"locked_destinations",
-				"get_only_http",
-				"source_response_cache",
-				"compact_incident_context",
-				"tool_budgets",
-			}, a.kindFeatures()...),
+			SourceCache:        httpx.CombinedStats(append([]*httpx.LockedClient{a.HTTP}, a.SourceClients...)...),
+			EvidenceCache:      a.Cache.Stats(),
+			Journal:            a.journalStats(),
+			RuntimeMetrics:     a.Metrics.Snapshot(),
+			Features:           a.capabilityFeatures(),
 			CompatibilityNotes: a.compatibilityNotes(),
 			Warnings: []string{
 				"This server puts evidence from different sources in one timeline. It does not identify a root cause.",
@@ -213,6 +205,12 @@ func (a *App) toolCapabilities(ctx context.Context, _ *mcp.CallToolRequest, _ em
 				"source_cache_ttl sets how long the source response cache keeps adapter GET responses. observed_at keeps the initial collection time. Only get_evidence uses freshness=cached.",
 				"freshness_profile sets the age thresholds for the live, recent, and stale categories. A source can override the global profile with its own freshness_profile. A cache hit never marks an old observation as live.",
 			},
+		}
+		// Every reported limit value must round-trip into a configuration.
+		// The strict parser rejects a zero byte budget, so a disabled
+		// journal reports no journal_max_bytes key.
+		if a.Cfg.Limits.JournalMaxBytes > 0 {
+			out.Limits["journal_max_bytes"] = a.Cfg.Limits.JournalMaxBytes
 		}
 		for _, host := range a.Registry.Hosts() {
 			out.Hosts = append(out.Hosts, host.ID)
@@ -352,7 +350,11 @@ func (a *App) toolServiceStatus(ctx context.Context, _ *mcp.CallToolRequest, in 
 			RetrievedAt:                 time.Now().UTC().Format(time.RFC3339Nano),
 			Note:                        serviceStatusNote,
 		}
+		out.Journal = a.journalView(svc.ID)
 		out.ByteBudget = a.Cfg.Limits.MaxIncidentBytes
+		// The journal is supplementary context: the byte budget trims its
+		// oldest entries before it trims items.
+		trimJournalToBudget(&out)
 		for finalizeServiceStatusSize(&out) > out.ByteBudget && len(out.Items) > 0 {
 			kept, dropped := dropMildest(out.Items, out.ByteSize-out.ByteBudget)
 			out.Items = kept
@@ -385,6 +387,11 @@ func (a *App) toolServiceStatus(ctx context.Context, _ *mcp.CallToolRequest, in 
 				out.HasMore = nil
 				out.NextCursor = ""
 			}
+			// The journal is supplementary context: the byte budget trims
+			// its oldest entries before it trims items, also when the cursor
+			// fields push the response over the budget. The trim runs with
+			// the cursor fields set, so it measures the full payload.
+			trimJournalToBudget(&out)
 			if finalizeServiceStatusSize(&out) <= out.ByteBudget {
 				finalOmitted = omitted
 				break
@@ -1317,6 +1324,28 @@ func (a *App) kindFeatures() []string {
 		}
 	}
 	return features
+}
+
+// capabilityFeatures gives the feature words of the capabilities response.
+// The transition_journal word appears only while the configuration enables
+// the journal, so a client that discovers features by word sees exactly the
+// active optional capabilities.
+func (a *App) capabilityFeatures() []string {
+	features := []string{
+		"canonical_service_registry",
+		"deterministic_timeline",
+		"partial_results",
+		"redaction",
+		"locked_destinations",
+		"get_only_http",
+		"source_response_cache",
+		"compact_incident_context",
+		"tool_budgets",
+	}
+	if a.Journal != nil {
+		features = append(features, "transition_journal")
+	}
+	return append(features, a.kindFeatures()...)
 }
 
 // compatibilityNotes gives the read-route note of every kind in catalog order.

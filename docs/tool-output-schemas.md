@@ -63,6 +63,22 @@ carries the same facts in pretty-printed JSON.
   parse or change. Every cursor page states `has_more`, including the last page
   with false. A response without omitted items omits both fields. See
   [cursor pagination](tools.md#cursor-pagination).
+- `journal` is optional on `service_status`. The snapshot call carries it when
+  `limits.journal_max_entries` enables the transition journal and the section
+  holds an entry or an eviction count of the service. A response omits an
+  empty section. A cursor page omits it. It states `started_at`, the coverage
+  start of the entries, and the `note` that states the interpretation rules.
+  The retained `entries` of the service, `omitted_entries` for the entries
+  that the response byte budget trimmed, and `evicted_entries` for the
+  entries that the journal bounds evicted since `started_at` are optional:
+  the section omits each one while it is empty or zero. When the byte budget
+  trims every entry and the section floor still exceeds the budget, the
+  response drops the whole section. A dropped section reports no
+  `omitted_entries` and no `evicted_entries` count. An entry reports its
+  redaction count in `redactions_applied` and its summary truncation in
+  `truncated`, like an evidence item. The `source_id` of an entry is the
+  display identity of the observation that opened it. See
+  [transition journal](evidence-model.md#transition-journal).
 - `service_id` is optional and identifies a per-binding source outcome.
 - `item_count` of a source outcome counts the items that the source collected
   on `service_status`, `failed_crons`, and `incident_context`, and the items of
