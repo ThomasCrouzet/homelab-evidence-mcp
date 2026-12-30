@@ -173,6 +173,20 @@ read that keeps some items reports status `ok`, reason `retry_exhausted`, and
 | `source_concurrency_limited` | no slot freed before the deadline |
 | `retry_exhausted` | every attempt or the budget ended |
 
+## Circuit breaker
+
+The server has no per-source circuit breaker. Issue #292 evaluated one.
+The [decision record](circuit-breaker-decision.md) states the measurements
+and the decision not to implement it now.
+
+The bounds on this page apply instead: the request rate, the concurrency
+ceiling, the per-source timeout, the opt-in retry policy, and the source
+response cache. A read that reaches a failing source reports its own
+outcome. It keeps status `error` or `timeout` with a stable reason, such as
+`upstream_error`, `retry_exhausted`, `timeout`, or `request_budget_exceeded`.
+The server never converts that failure into a healthy result, and it never
+hides a recovery behind an open circuit.
+
 ## Reported values
 
 `evidence_capabilities` reports the effective global limits, not the configured

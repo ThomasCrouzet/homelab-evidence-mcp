@@ -255,7 +255,7 @@ export function convertPage(relPath, text, ctx) {
   return { slug, title: pageTitle, description: pageDescription, content: front + content, errors };
 }
 
-function walk(dir, base = dir) {
+export function walk(dir, base = dir) {
   const files = [];
   for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
     const full = path.join(dir, entry.name);
