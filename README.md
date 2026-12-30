@@ -40,6 +40,8 @@ See [installation](docs/install.md) for each platform, and [release verification
 homelab-evidence-mcp --list-templates
 homelab-evidence-mcp --init containers --output /path/config.yaml
 homelab-evidence-mcp --config /path/config.yaml --validate   # checks the file, sends no request
+homelab-evidence-mcp --config /path/config.yaml --lint       # warns about risky choices, offline
+homelab-evidence-mcp --config /path/config.yaml --migrate    # explains the schema form, offline
 homelab-evidence-mcp --config /path/config.yaml --doctor     # checks each source
 ```
 

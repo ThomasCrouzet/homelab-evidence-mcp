@@ -188,6 +188,16 @@ func Write(t Template, path string, force bool) error {
 	return writeExclusive(t, path)
 }
 
+// WriteFile writes content to path as a configuration file with mode 0600. On
+// Windows it sets a protected access control list for the current user. It
+// follows the same rules as Write: without force it refuses an existing file,
+// with force it replaces a regular file by an atomic rename, and an
+// interrupted write leaves no partial file at the output path. It does not
+// make a parent directory.
+func WriteFile(content, path string, force bool) error {
+	return Write(Template{Content: content}, path, force)
+}
+
 // classifyExisting refuses a path that Write must not touch.
 func classifyExisting(info os.FileInfo) error {
 	switch {

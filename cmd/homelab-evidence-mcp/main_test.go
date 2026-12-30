@@ -77,6 +77,41 @@ services:
 	}
 }
 
+// TestRun_EmptyOutputFlagCountsAsSet proves that the gates test the presence
+// of --output, not its value. An empty --output refuses like a non-empty one,
+// so a set flag cannot pass silently. The failure mode is a command that
+// ignores a flag the operator set, which no End-to-End test asserts.
+func TestRun_EmptyOutputFlagCountsAsSet(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "cfg.yaml")
+	raw := `
+version: 1
+sources:
+  gatus:
+    kind: gatus
+    base_url: https://gatus.example.internal
+services:
+  - id: media
+    sources:
+      gatus:
+        source: gatus
+        endpoint_key: media_app
+`
+	if err := os.WriteFile(p, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, output := range []string{"", filepath.Join(dir, "out.yaml")} {
+		var out, errb bytes.Buffer
+		code := run([]string{"--config", p, "--validate", "--output", output}, nil, &out, &errb)
+		if code != 2 {
+			t.Fatalf("output=%q code=%d out=%s err=%s", output, code, out.String(), errb.String())
+		}
+		if errb.Len() == 0 {
+			t.Fatalf("output=%q has no diagnostic", output)
+		}
+	}
+}
+
 func TestRun_ValidateDoesNotOpenAuditFile(t *testing.T) {
 	dir := t.TempDir()
 	auditPath := filepath.Join(dir, "audit.jsonl")

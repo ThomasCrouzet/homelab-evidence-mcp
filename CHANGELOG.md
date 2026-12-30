@@ -8,6 +8,25 @@ This file records project changes. Its format uses
 
 ### Added
 
+- Add the offline `--lint` and `--migrate` commands. `--lint` warns about
+  valid but risky configuration choices with stable codes: a broad CIDR, an
+  unsuitable cache TTL, an unbound source, a duplicate destination, a stated
+  retention below the largest incident window, and a retry budget above the
+  per-source timeout. The retention warning covers the loki, prometheus,
+  kubernetes, gotify, and home_assistant bindings. For home_assistant the
+  bound is the smaller of the binding `max_window` and
+  `limits.max_incident_window`. It exits `0` without warnings, `1` with
+  warnings or on an output fault, and `2` on an error. `--json` gives a
+  machine-readable report. `--migrate` explains the current schema form of a
+  configuration file and keeps every `_env` and `_file` reference unresolved.
+  The dry-run mode changes no file and prints a no-changes line when the
+  migration edits no value. The migration re-emits the document, so it
+  renormalizes blank lines, the document marker, and flow mapping spacing.
+  With `--output` it writes the migrated document with the rules of `--init`.
+  `--migrate` refuses `--json`, an existing file without `--force`, a
+  `--force` without an `--output`, an explicitly empty `--output`, and a
+  control character in the output path. Both commands send no upstream request
+  and resolve no credential. See `docs/configuration.md`.
 - Add `make test-adapter KIND=<kind>` for a fast per-adapter test run. The
   command runs the package tests of one adapter, its conformance cases, and
   the stdio tests that configure a source of the kind. The executable E2E

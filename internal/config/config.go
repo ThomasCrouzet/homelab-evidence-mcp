@@ -341,6 +341,17 @@ var (
 // LoadFile reads and validates a YAML file.
 // LoadFile does not accept files that a group or all users can access.
 func LoadFile(path string) (*Config, error) {
+	raw, err := readConfigFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return Parse(raw)
+}
+
+// readConfigFile reads one configuration file with the rules of LoadFile: a
+// regular file, not a symbolic link, at most maxConfigBytes, with owner-only
+// permissions.
+func readConfigFile(path string) ([]byte, error) {
 	if path == "" {
 		return nil, errors.New("config path is required")
 	}
@@ -359,7 +370,7 @@ func LoadFile(path string) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("config read: %w", err)
 	}
-	return Parse(raw)
+	return raw, nil
 }
 
 // Parse validates YAML content and makes Config.

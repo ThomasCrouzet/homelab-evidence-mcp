@@ -578,7 +578,9 @@ config ok
 2. Replace each `base_url`, for example with `https://gatus.example.internal`.
 3. Replace the identities in `services` with the names in your sources.
 4. Supply the credential through `token_env` or an owner-only `token_file`.
-5. Run `--validate`. Then run `--doctor` to read each source and binding.
+5. Run `--validate`. Run `--lint` to warn about risky but valid choices, and
+   `--migrate` to explain the current schema form of the file. Both work
+   offline. Then run `--doctor` to read each source and binding.
 6. Connect your [MCP client](mcp-hosts.md) and call `evidence_capabilities`.
 
 Read the [incident playbook](playbook.md) to choose a tool. Read the

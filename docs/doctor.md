@@ -23,6 +23,8 @@ cannot:
 
 Use `--validate` before every start. Use `--doctor` when setup fails or a
 binding looks wrong.
+`--lint` and `--migrate` stay offline too. They read the configuration file
+and resolve no credential. See [configuration.md](configuration.md).
 
 ## Output
 
