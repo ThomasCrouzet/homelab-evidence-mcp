@@ -133,6 +133,10 @@ func (a *App) toolIncidentScope(ctx context.Context, kind, id string, in inciden
 	if err := finalizeScopeResponse(&bundle, sel.members, origins, maxItems); err != nil {
 		return a.toolErrorWithReason("incident_context", id, "response_budget_exceeded", err)
 	}
+	// The response reports every item that a response limit removed in
+	// omitted_items. The counter records the same items, so an operator can
+	// compare the metric with the response.
+	a.Metrics.RecordTruncatedItems(bundle.OmittedItems)
 	a.Cache.PutAll(bundle.Items)
 
 	a.Audit.Log(audit.Event{
@@ -240,25 +244,27 @@ func (a *App) readScope(ctx context.Context, members []*scopeMember, window regi
 	return origins
 }
 
-// runScopeReads runs the reads concurrently. One call uses at most
-// maxCollectionWorkers slots. A read first waits for a free request slot of its
-// source, so it does not use its own deadline to wait behind another member and
-// a slow source cannot hold every slot.
+// runScopeReads runs the reads concurrently. One call uses at most the
+// configured max_concurrent_sources slots. A read first waits for a free
+// request slot of its source, so it does not use its own deadline to wait
+// behind another member and a slow source cannot hold every slot.
 func (a *App) runScopeReads(ctx context.Context, reads []*scopeRead, window registry.Window) {
-	slots := make(chan struct{}, maxCollectionWorkers)
+	maxWorkers := a.maxCollectors()
+	slots := make(chan struct{}, maxWorkers)
 	sourceSlots := map[string]chan struct{}{}
 	var wg sync.WaitGroup
 	for _, read := range reads {
 		name := read.binding.SourceName()
 		if sourceSlots[name] == nil {
 			limit := a.Cfg.Sources[name].MaxConcurrentRequests
-			if limit <= 0 || limit > maxCollectionWorkers {
-				limit = maxCollectionWorkers
+			if limit <= 0 || limit > maxWorkers {
+				limit = maxWorkers
 			}
 			sourceSlots[name] = make(chan struct{}, limit)
 		}
 		sourceSlot := sourceSlots[name]
 		wg.Go(func() {
+			waitStart := time.Now()
 			for _, slot := range []chan struct{}{sourceSlot, slots} {
 				select {
 				case slot <- struct{}{}:
@@ -266,6 +272,11 @@ func (a *App) runScopeReads(ctx context.Context, reads []*scopeRead, window regi
 				case <-ctx.Done():
 					// The collector reports the ended context as the outcome.
 				}
+			}
+			// A wait that the ended context cut short is not a wait that the
+			// concurrency bound caused, so the counter skips it.
+			if ctx.Err() == nil {
+				a.Metrics.RecordQueueWait(time.Since(waitStart))
 			}
 			read.outcome, read.items = read.kind.Collector.Window(ctx, a, read.serviceID, read.binding, window)
 		})

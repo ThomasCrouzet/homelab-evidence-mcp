@@ -43,6 +43,13 @@ const (
 	// its own reads.
 	defaultSourceInFlight = 8
 	maxSourceInFlight     = 64
+	// DefaultMaxConcurrentSources bounds the collection goroutines of one tool
+	// call or doctor run when limits.max_concurrent_sources is absent. It
+	// keeps the historical fixed value of 8.
+	DefaultMaxConcurrentSources = 8
+	// MaxMaxConcurrentSources is the largest accepted value of
+	// limits.max_concurrent_sources.
+	MaxMaxConcurrentSources = 64
 	// The retry defaults apply to an enabled source retry block.
 	defaultRetryBaseDelay    = 200 * time.Millisecond
 	defaultRetryMaxDelay     = 1500 * time.Millisecond
@@ -97,6 +104,10 @@ type Limits struct {
 	// MaxConcurrentSourceRequests bounds the in-flight upstream requests of one
 	// source instance. A source can set its own value.
 	MaxConcurrentSourceRequests int
+	// MaxConcurrentSources bounds the collection goroutines of one tool call or
+	// doctor run. It is not a source limit: each source enforces its own rate
+	// and in-flight ceiling in httpx.
+	MaxConcurrentSources int
 	// MaxScopeMembers bounds the member services that one scope call reads.
 	MaxScopeMembers   int
 	WarnEmptyBindings bool
@@ -271,6 +282,7 @@ type fileLimits struct {
 	MaxSourceRequestsPerMinute int       `yaml:"max_source_requests_per_minute"`
 	MaxConcurrentSourceReqs    int       `yaml:"max_concurrent_source_requests"`
 	MaxConcurrentTools         int       `yaml:"max_concurrent_tools"`
+	MaxConcurrentSources       int       `yaml:"max_concurrent_sources"`
 	MaxScopeMembers            int       `yaml:"max_scope_members"`
 	WarnEmptyBindings          *bool     `yaml:"warn_empty_bindings"`
 }
@@ -585,6 +597,7 @@ func parseLimits(f fileLimits) (Limits, ValidationErrors) {
 		MaxBodyBytes:                int64(f.MaxBodyBytes),
 		MaxToolCallsPerMinute:       f.MaxToolCallsPerMinute,
 		MaxConcurrentTools:          f.MaxConcurrentTools,
+		MaxConcurrentSources:        f.MaxConcurrentSources,
 		MaxSourceRequestsPerMinute:  f.MaxSourceRequestsPerMinute,
 		MaxConcurrentSourceRequests: f.MaxConcurrentSourceReqs,
 		WarnEmptyBindings:           true,
@@ -756,6 +769,15 @@ func parseLimits(f fileLimits) (Limits, ValidationErrors) {
 	}
 	if l.MaxConcurrentTools > 64 {
 		errs = append(errs, ValidationError{"limits.max_concurrent_tools", "must be <= 64"})
+	}
+	if l.MaxConcurrentSources <= 0 {
+		if l.MaxConcurrentSources < 0 {
+			errs = append(errs, ValidationError{"limits.max_concurrent_sources", "must be positive"})
+		}
+		l.MaxConcurrentSources = DefaultMaxConcurrentSources
+	}
+	if l.MaxConcurrentSources > MaxMaxConcurrentSources {
+		errs = append(errs, ValidationError{"limits.max_concurrent_sources", fmt.Sprintf("must be <= %d", MaxMaxConcurrentSources)})
 	}
 	if l.TotalTimeout < l.PerSourceTimeout {
 		errs = append(errs, ValidationError{"limits.total_timeout", "must be >= per_source_timeout"})

@@ -6,7 +6,7 @@ Every tool uses call budgets and emits audit events.
 
 | Tool | Input | Result |
 | --- | --- | --- |
-| `evidence_capabilities` | None | Version, sources, limits, cache statistics |
+| `evidence_capabilities` | None | Version, sources, limits, caches, metrics |
 | `list_services` | Optional `prefix`, `offset`, `limit` | IDs and coverage |
 | `service_status` | `service_id` | Status snapshot |
 | `incident_context` | One scope id, window, `max_items`, `compact` | Timeline |
@@ -17,6 +17,42 @@ Every tool uses call budgets and emits audit events.
 The scope id of `incident_context` is `service_id`. With configured hosts or
 dependency groups, it can be `host_id` or `group_id` instead. Set exactly one.
 The other `incident_context` inputs are optional.
+
+## Runtime metrics
+
+`evidence_capabilities` reports a `runtime_metrics` object with process-local
+counters. The counters use logical source names only. They never contain a
+destination, a credential, a raw query, or an evidence payload. Nothing leaves
+the process: there is no telemetry and no external metrics destination.
+
+| Field | Meaning |
+| --- | --- |
+| `upstream_requests` | Completed source reads |
+| `upstream_latency_ms_total` | Sum of source read durations in milliseconds |
+| `queue_waits` | Waits for a collection slot |
+| `queue_wait_ms_total` | Sum of collection slot wait durations |
+| `retries` | Repeated upstream attempts under a retry policy |
+| `timeouts` | Source reads that reached their deadline |
+| `budget_rejections` | Refused requests: tool or source budget |
+| `decoded_bytes` | Response body bytes after decompression |
+| `truncated_items` | Evidence items removed by a response limit |
+| `redaction_ops` | Values masked by the redaction engine |
+| `compaction_ops` | Compactions of an incident response |
+| `sources` | Per-source rows keyed by logical source name, sorted by name |
+| `source_overflow` | Events above the bounded per-source cardinality |
+| `heap` | Go heap statistics at the snapshot time |
+| `gc` | Go garbage collector statistics at the snapshot time |
+
+The `sources` field is absent when it is empty, and `source_overflow` is absent
+when it is zero. A scope read records the sum of its wait for a per-source
+request slot and its wait for a collection slot. A wait that the ended call
+context cut short records nothing. The counters are unsigned 64-bit values and
+wrap at the maximum value.
+
+The counter set is fixed and the per-source map holds at most 256 distinct
+names, so the cardinality is bounded. The lifetime is the process. Cache hits
+and coalesced waits stay in the `source_cache` field, which already reports
+them.
 
 ## Windows and limits
 

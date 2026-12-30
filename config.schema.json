@@ -67,6 +67,7 @@
           "description": "Bound the concurrent upstream requests of each source instance. Every source kind uses this limit and a source can override it with max_concurrent_requests. Values 1 through 64 are accepted. A value of 0 uses 8, and evidence_capabilities reports the effective value."
         },
         "max_concurrent_tools": { "type": "integer", "minimum": 0, "maximum": 64, "description": "A value of 0 uses the default of 8." },
+        "max_concurrent_sources": { "type": "integer", "minimum": 0, "maximum": 64, "description": "Bound the collection goroutines of one tool call or doctor run. Values 1 through 64 are accepted. A value of 0 uses the default of 8." },
         "warn_empty_bindings": { "type": "boolean" }
       }
     },

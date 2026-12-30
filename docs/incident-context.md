@@ -58,8 +58,9 @@ omitted no retrieved item.
 64. A call above the limit reads the first members in configuration order and
 reports the rest in `scope.omitted_members`. Such a response is never complete.
 
-The server reads the members concurrently. One call runs at most 8 source reads
-at the same time, and at most `max_concurrent_requests` reads of one source. The
+The server reads the members concurrently. One call runs at most
+`limits.max_concurrent_sources` source reads at the same time, with the default
+of 8. One call runs at most `max_concurrent_requests` reads of one source. The
 request limits of each source also apply. `total_timeout` bounds the whole call.
 A read that does not finish in time reports `timeout` for its member only.
 

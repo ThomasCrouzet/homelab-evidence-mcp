@@ -44,6 +44,9 @@ limits:
   # A value of 0 uses 8. A source can override it.
   max_concurrent_source_requests: 8
   max_concurrent_tools: 8
+  # Collection goroutines of one tool call or doctor run. Use 1 through 64.
+  # A value of 0 uses 8. This is not a per-source limit.
+  max_concurrent_sources: 8
   warn_empty_bindings: true
 
 # Configure an optional rotating JSONL audit file.

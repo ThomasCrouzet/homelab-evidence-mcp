@@ -7,6 +7,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/metrics"
 )
 
 const replacement = "[REDACTED]"
@@ -30,6 +32,8 @@ type Engine struct {
 	scanners   []scanRule
 	configured int
 	builtin    int
+	// metrics records process-local redaction work. Nil disables recording.
+	metrics *metrics.Recorder
 }
 
 // RuleCounts gives the number of configured rules and the number of built-in
@@ -40,6 +44,16 @@ func (e *Engine) RuleCounts() (configured, builtin int) {
 		return 0, 0
 	}
 	return e.configured, e.builtin
+}
+
+// SetMetrics attaches a process-local metrics recorder. The engine records
+// the number of masked regions of each Apply call. A nil recorder disables
+// recording.
+func (e *Engine) SetMetrics(r *metrics.Recorder) {
+	if e == nil {
+		return
+	}
+	e.metrics = r
 }
 
 // MatchedRules gives the index of each rule that redacts a part of s, in
@@ -234,6 +248,7 @@ func (e *Engine) Apply(s string) (string, int) {
 		return SanitizeControl(s), 0
 	}
 	out.WriteString(s[last:])
+	e.metrics.RecordRedactionOps(regions)
 	return SanitizeControl(out.String()), regions
 }
 

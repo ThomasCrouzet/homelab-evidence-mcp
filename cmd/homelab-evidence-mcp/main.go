@@ -282,6 +282,10 @@ func writeDoctorHuman(out io.Writer, report mcpserver.DoctorReport) {
 	for _, warning := range report.Warnings {
 		_, _ = fmt.Fprintf(out, "warning: %s\n", warning)
 	}
+	for _, rec := range report.Recommendations {
+		_, _ = fmt.Fprintf(out, "recommendation %s: %s (measured: %s)\n",
+			rec.Code, rec.Text, rec.Measured)
+	}
 	_, _ = fmt.Fprintln(out, mcpserver.DoctorSummary(report))
 }
 

@@ -18,6 +18,7 @@ import (
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/config"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/evidence"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/httpx"
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/metrics"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/registry"
 )
 
@@ -371,9 +372,13 @@ func collectRegisteredFailedCrons(ctx context.Context, host registry.Host, servi
 		jobs := make(chan string)
 		var wg sync.WaitGroup
 		var mu sync.Mutex
+		maxWorkers := host.Limits().MaxConcurrentSources
+		if maxWorkers <= 0 {
+			maxWorkers = config.DefaultMaxConcurrentSources
+		}
 		workers := len(sourceNames)
-		if workers > maxCollectionWorkers {
-			workers = maxCollectionWorkers
+		if workers > maxWorkers {
+			workers = maxWorkers
 		}
 		for worker := 0; worker < workers; worker++ {
 			wg.Add(1)
@@ -414,9 +419,13 @@ func collectRegisteredFailedCrons(ctx context.Context, host registry.Host, servi
 		jobs := make(chan binding)
 		var wg sync.WaitGroup
 		var mu sync.Mutex
+		maxWorkers := host.Limits().MaxConcurrentSources
+		if maxWorkers <= 0 {
+			maxWorkers = config.DefaultMaxConcurrentSources
+		}
 		workers := len(bindings)
-		if workers > maxCollectionWorkers {
-			workers = maxCollectionWorkers
+		if workers > maxWorkers {
+			workers = maxWorkers
 		}
 		for worker := 0; worker < workers; worker++ {
 			wg.Add(1)
@@ -498,17 +507,22 @@ func collectBeszelWindow(ctx context.Context, host registry.Host, serviceID stri
 	return outcome, items
 }
 
-// runCollectorSet runs each collector function with at most
-// maxCollectionWorkers reads in flight. A canceled call stops the wait for a
-// free slot, and the collector then reports the ended context as its outcome,
-// so every bound source has one outcome.
-func runCollectorSet(ctx context.Context, reads []func()) {
-	slots := make(chan struct{}, maxCollectionWorkers)
+// runCollectorSet runs each collector function with at most maxWorkers reads
+// in flight. A canceled call stops the wait for a free slot, and the collector
+// then reports the ended context as its outcome, so every bound source has one
+// outcome. The recorder measures the wait for a free slot.
+func runCollectorSet(ctx context.Context, reads []func(), maxWorkers int, recorder *metrics.Recorder) {
+	if maxWorkers <= 0 {
+		maxWorkers = config.DefaultMaxConcurrentSources
+	}
+	slots := make(chan struct{}, maxWorkers)
 	var wg sync.WaitGroup
 	for _, read := range reads {
 		wg.Go(func() {
+			waitStart := time.Now()
 			select {
 			case slots <- struct{}{}:
+				recorder.RecordQueueWait(time.Since(waitStart))
 				defer func() { <-slots }()
 			case <-ctx.Done():
 				// The collector reports the ended context as the outcome.

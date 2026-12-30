@@ -184,6 +184,24 @@ sentinel:
 Each value is the global default that a source inherits. A per-source override
 applies to that source only and does not change the reported value.
 
-`max_concurrent_sources` keeps its value of 8. It is the maximum number of
-sources that one tool call reads at the same time. It is not configurable and it
-is not a limit for the complete server.
+`max_concurrent_sources` bounds the collection goroutines of one tool call or
+doctor run. It is not a per-source limit and it is not a limit for the complete
+server. Each source enforces its own rate and in-flight ceiling in httpx.
+
+| Value | Result |
+| --- | --- |
+| missing or `0` | effective limit 8 |
+| 1 to 64 | that limit |
+| negative or above 64 | validation fails |
+
+The default of 8 keeps the historical fixed value. Raise the limit when reads
+wait for a collection slot, or lower it for a small homelab. The
+`runtime_metrics` field of `evidence_capabilities` reports the queue wait that
+this limit causes, and `--doctor` recommends a change when the measured wait
+crosses a threshold.
+
+The queue wait counter sees only the wait for a collection slot. A read that
+waits behind the in-flight ceiling of its source waits inside the HTTP client.
+It runs under its own deadline there, and the counter does not see this wait.
+Raising `max_concurrent_sources` above `max_concurrent_source_requests` moves
+the wait to that place. Check `timeouts` and `budget_rejections` for that case.

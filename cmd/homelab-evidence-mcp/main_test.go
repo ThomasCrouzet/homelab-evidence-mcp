@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRun_Version(t *testing.T) {
@@ -310,6 +313,79 @@ func TestRedactTestRejectsConflictingFlags(t *testing.T) {
 		}
 		if errb.Len() == 0 {
 			t.Fatalf("args=%v has no diagnostic", args)
+		}
+	}
+}
+
+// TestRun_DoctorPrintsRecommendations proves that the CLI prints the doctor
+// recommendations in the human line and in the JSON report. The fixture server
+// answers slowly, and one collection slot serializes three services, so the
+// queue-wait recommendation fires.
+func TestRun_DoctorPrintsRecommendations(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(120 * time.Millisecond)
+		_ = json.NewEncoder(w).Encode([]map[string]any{{
+			"name": "api", "key": "api",
+			"results": []map[string]any{{"success": true, "status": 200, "timestamp": time.Now().UTC().Format(time.RFC3339)}},
+		}})
+	}))
+	defer server.Close()
+	p := filepath.Join(t.TempDir(), "config.yaml")
+	config := fmt.Sprintf(`version: 1
+limits:
+  max_concurrent_sources: 1
+  per_source_timeout: 5s
+  total_timeout: 30s
+  source_cache_ttl: 0s
+sources:
+  alpha:
+    kind: gatus
+    base_url: %s
+services:
+  - id: svc-1
+    sources:
+      gatus: { source: alpha, endpoint_key: api }
+  - id: svc-2
+    sources:
+      gatus: { source: alpha, endpoint_key: api }
+  - id: svc-3
+    sources:
+      gatus: { source: alpha, endpoint_key: api }
+`, server.URL)
+	if err := os.WriteFile(p, []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errb bytes.Buffer
+	if code := run([]string{"--config", p, "--doctor"}, nil, &out, &errb); code != 0 {
+		t.Fatalf("code=%d err=%s out=%s", code, errb.String(), out.String())
+	}
+	if !strings.Contains(out.String(), "recommendation raise_max_concurrent_sources: ") {
+		t.Fatalf("human output has no recommendation line: %s", out.String())
+	}
+	if !strings.Contains(out.String(), "(measured: queue_waits=") {
+		t.Fatalf("human output has no measured input: %s", out.String())
+	}
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"--config", p, "--doctor", "--json"}, nil, &out, &errb); code != 0 {
+		t.Fatalf("json code=%d err=%s", code, errb.String())
+	}
+	var report struct {
+		Recommendations []struct {
+			Code     string `json:"code"`
+			Text     string `json:"text"`
+			Measured string `json:"measured"`
+		} `json:"recommendations"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatalf("stdout is not JSON: %v", err)
+	}
+	if len(report.Recommendations) == 0 {
+		t.Fatalf("JSON report has no recommendations: %s", out.String())
+	}
+	for _, rec := range report.Recommendations {
+		if rec.Code == "" || rec.Text == "" || rec.Measured == "" {
+			t.Fatalf("incomplete recommendation: %+v", rec)
 		}
 	}
 }

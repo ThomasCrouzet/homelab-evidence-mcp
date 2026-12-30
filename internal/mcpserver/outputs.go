@@ -8,6 +8,7 @@ import (
 
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/evidence"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/httpx"
+	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/metrics"
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/registry"
 )
 
@@ -29,20 +30,23 @@ type AdapterRow struct {
 
 // CapabilitiesOut is the output of evidence_capabilities.
 type CapabilitiesOut struct {
-	Name               string                `json:"name"`
-	Version            string                `json:"version"`
-	ReadOnly           bool                  `json:"readonly"`
-	Transport          string                `json:"transport"`
-	AdaptersActive     []AdapterRow          `json:"adapters_active"`
-	AdapterKinds       []evidence.SourceKind `json:"adapter_kinds"`
-	ServicesCount      int                   `json:"services_count"`
-	Tools              []string              `json:"tools"`
-	Limits             map[string]any        `json:"limits"`
-	SourceCache        httpx.CacheStats      `json:"source_cache"`
-	EvidenceCache      evidence.CacheStats   `json:"evidence_cache"`
-	Features           []string              `json:"features"`
-	CompatibilityNotes []string              `json:"compatibility_notes"`
-	Warnings           []string              `json:"warnings"`
+	Name           string                `json:"name"`
+	Version        string                `json:"version"`
+	ReadOnly       bool                  `json:"readonly"`
+	Transport      string                `json:"transport"`
+	AdaptersActive []AdapterRow          `json:"adapters_active"`
+	AdapterKinds   []evidence.SourceKind `json:"adapter_kinds"`
+	ServicesCount  int                   `json:"services_count"`
+	Tools          []string              `json:"tools"`
+	Limits         map[string]any        `json:"limits"`
+	SourceCache    httpx.CacheStats      `json:"source_cache"`
+	EvidenceCache  evidence.CacheStats   `json:"evidence_cache"`
+	// RuntimeMetrics holds the process-local runtime counters. They use
+	// logical source names only and never leave the process.
+	RuntimeMetrics     metrics.Report `json:"runtime_metrics"`
+	Features           []string       `json:"features"`
+	CompatibilityNotes []string       `json:"compatibility_notes"`
+	Warnings           []string       `json:"warnings"`
 	// Hosts and DependencyGroups list the configured scopes. They are absent
 	// when the configuration declares none.
 	Hosts            []string        `json:"hosts,omitempty"`

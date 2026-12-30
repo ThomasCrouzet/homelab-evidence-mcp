@@ -131,7 +131,7 @@ func TestLocalTools_RespectCancellation(t *testing.T) {
 
 	// A pre-canceled call must not consume the concurrent budget slot.
 	app2 := fullFixtureApp(t)
-	app2.budget = newToolBudget(100, 1)
+	app2.budget = newToolBudget(100, 1, nil)
 	_, _, _ = app2.toolListServices(ctx, nil, listServicesIn{})
 	if res, _, err := app2.toolListServices(context.Background(), nil, listServicesIn{}); err != nil || res.IsError {
 		t.Fatalf("budget slot leaked after cancellation: %v %+v", err, res)

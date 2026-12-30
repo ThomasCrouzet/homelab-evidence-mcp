@@ -111,6 +111,122 @@ func TestIncident_NonCompactResponseByteBudget(t *testing.T) {
 	if bundle.ByteSize > bundle.ByteBudget || !bundle.ByteBudgetTruncated || bundle.DeliveryComplete {
 		t.Fatalf("budget=%d size=%d truncated=%v delivery=%v", bundle.ByteBudget, bundle.ByteSize, bundle.ByteBudgetTruncated, bundle.DeliveryComplete)
 	}
+	// The counter records the items that the response limit removed, so it
+	// matches the omitted_items of the same response.
+	snap := app.Metrics.Snapshot()
+	if snap.TruncatedItems == 0 || snap.TruncatedItems != uint64(bundle.OmittedItems) {
+		t.Fatalf("truncated_items=%d, want the reported omitted_items=%d", snap.TruncatedItems, bundle.OmittedItems)
+	}
+}
+
+// TestIncident_CompactResponseByteBudget proves that a compact call trims to
+// the byte budget and records the removed items in truncated_items.
+func TestIncident_CompactResponseByteBudget(t *testing.T) {
+	app := budgetApp(t, lokiBulkServer(t).URL)
+	res, out, err := app.toolIncidentContext(context.Background(), nil, incidentIn{ServiceID: "logs", Compact: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.IsError {
+		t.Fatalf("budget should trim, not fail: %+v", res)
+	}
+	body, ok := out.(IncidentContextOut)
+	if !ok {
+		t.Fatalf("output type %T", out)
+	}
+	bundle := evidence.Bundle(body)
+	if bundle.ByteSize > bundle.ByteBudget || !bundle.ByteBudgetTruncated || bundle.DeliveryComplete {
+		t.Fatalf("budget=%d size=%d truncated=%v delivery=%v", bundle.ByteBudget, bundle.ByteSize, bundle.ByteBudgetTruncated, bundle.DeliveryComplete)
+	}
+	snap := app.Metrics.Snapshot()
+	if snap.CompactionOps != 1 {
+		t.Fatalf("compaction_ops=%d, want 1", snap.CompactionOps)
+	}
+	if snap.TruncatedItems == 0 || snap.TruncatedItems != uint64(bundle.OmittedItems) {
+		t.Fatalf("truncated_items=%d, want the reported omitted_items=%d", snap.TruncatedItems, bundle.OmittedItems)
+	}
+}
+
+// TestIncident_SelectionTruncationRecorded proves that the items that the
+// max_items selection removes count in truncated_items as well, not only the
+// items that the byte budget removes.
+func TestIncident_SelectionTruncationRecorded(t *testing.T) {
+	app := budgetApp(t, lokiBulkServer(t).URL)
+	res, out, err := app.toolIncidentContext(context.Background(), nil, incidentIn{ServiceID: "logs", MaxItems: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.IsError {
+		t.Fatalf("budget should trim, not fail: %+v", res)
+	}
+	bundle := evidence.Bundle(out.(IncidentContextOut))
+	if !bundle.SelectionTruncated {
+		t.Fatal("max_items=10 must truncate the selection of the bulk fixture")
+	}
+	snap := app.Metrics.Snapshot()
+	if snap.TruncatedItems == 0 || snap.TruncatedItems != uint64(bundle.OmittedItems) {
+		t.Fatalf("truncated_items=%d, want the reported omitted_items=%d", snap.TruncatedItems, bundle.OmittedItems)
+	}
+}
+
+// TestIncident_CompactFailureRecordsNoCompaction proves that a compaction that
+// fails the response budget records no compaction work.
+func TestIncident_CompactFailureRecordsNoCompaction(t *testing.T) {
+	app := budgetApp(t, lokiBulkServer(t).URL)
+	// A budget below the source metadata makes the compaction fail.
+	app.Cfg.Limits.MaxIncidentBytes = 600
+	res, _, err := app.toolIncidentContext(context.Background(), nil, incidentIn{ServiceID: "logs", Compact: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res == nil || !res.IsError {
+		t.Fatalf("want a response budget error: %+v", res)
+	}
+	if ops := app.Metrics.Snapshot().CompactionOps; ops != 0 {
+		t.Fatalf("compaction_ops=%d after a failed compaction, want 0", ops)
+	}
+}
+
+// TestIncidentScope_RecordsTruncatedItems proves that a host scope call records
+// the items that its response limits removed, like the service call does.
+func TestIncidentScope_RecordsTruncatedItems(t *testing.T) {
+	app := limitsApp(t, fmt.Sprintf(`version: 1
+limits:
+  default_window: 15m
+  max_log_lines: 200
+  max_evidence_items: 200
+  max_incident_response_bytes: 8192
+  source_cache_ttl: 0s
+sources:
+  loki:
+    kind: loki
+    base_url: %s
+services:
+  - id: svc-a
+    sources:
+      loki: { source: loki, selector: '{container="app"}', retention: 24h }
+  - id: svc-b
+    sources:
+      loki: { source: loki, selector: '{container="app"}', retention: 24h }
+hosts:
+  - id: host-main
+    members: [svc-a, svc-b]
+`, lokiBulkServer(t).URL))
+	res, out, err := app.toolScopedIncidentContext(context.Background(), nil, scopedIncidentIn{HostID: "host-main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.IsError {
+		t.Fatalf("budget should trim, not fail: %+v", res)
+	}
+	bundle := evidence.Bundle(out.(IncidentContextOut))
+	if bundle.OmittedItems == 0 || !bundle.ByteBudgetTruncated {
+		t.Fatalf("want omitted items after the byte budget: omitted=%d truncated=%v", bundle.OmittedItems, bundle.ByteBudgetTruncated)
+	}
+	snap := app.Metrics.Snapshot()
+	if snap.TruncatedItems != uint64(bundle.OmittedItems) {
+		t.Fatalf("truncated_items=%d, want the reported omitted_items=%d", snap.TruncatedItems, bundle.OmittedItems)
+	}
 }
 
 func TestGetEvidence_RejectsItemAboveBudget(t *testing.T) {

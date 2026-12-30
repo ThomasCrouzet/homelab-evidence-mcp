@@ -30,7 +30,8 @@ and resolve no credential. See [configuration.md](configuration.md).
 
 The human output gives one line per source and one line per service binding.
 Each line includes status, reason, and completeness. A source line adds the
-capabilities. A binding line adds the item count.
+capabilities. A binding line adds the item count. Each recommendation adds one
+line with its code, text, and measured input.
 The JSON output has this shape:
 
 ```json
@@ -64,6 +65,37 @@ A `warnings` list follows `sources` when the report has a warning.
 
 The report contains logical source names and sanitized errors. It does not
 contain base URLs, tokens, selectors, UUIDs, or notification bodies.
+
+## Limit recommendations
+
+The report can carry a `recommendations` list. Each recommendation is
+non-blocking: it never changes the configuration and never affects the exit
+code. Each entry has a stable `code`, a `text` explanation, and a `measured`
+field that names the measured input.
+
+| Code | When it fires | Measured input |
+| --- | --- | --- |
+| `raise_max_concurrent_sources` | Services waited for a slot | `queue_waits` |
+| `raise_per_source_timeout` | A read reached its deadline | `timeouts` |
+| `raise_source_limits` | A source used its budget | `budget_rejections` |
+| `raise_tool_budget` | The tool budget refused a call | `budget_rejections` |
+| `review_retry_policy` | A retry repeated a request | `retries` |
+
+The queue-wait recommendation fires when the average measured wait reaches
+50 ms and the service count exceeds `limits.max_concurrent_sources`. The doctor
+measures the wait of each service from the run start to its pickup by a worker.
+The named target never exceeds 64, the largest accepted value.
+
+The timeout counter counts every read that a deadline ended. The cause can be
+the per-source timeout, the total timeout, or a wait behind a source in-flight
+ceiling. The recommendation names the limit that each cause needs.
+
+The budget counter counts source refusals and tool call budget refusals. A
+source refusal produces one recommendation per source. A tool budget refusal
+produces the tool budget recommendation.
+
+The recommendations use the process-local runtime counters of the doctor run.
+They use logical source names only.
 
 ## Status and reasons
 
@@ -142,9 +174,10 @@ The command exits before an MCP session starts. It needs no daemon.
 
 ## Limits
 
-The doctor runs at most eight service bindings at once. It reports at most 100
-bindings per source and sets `omitted_bindings` with a warning above that
-limit. The source status still summarizes every checked binding.
+The doctor runs at most `limits.max_concurrent_sources` service bindings at
+once. The default is 8. It reports at most 100 bindings per source and sets
+`omitted_bindings` with a warning above that limit. The source status still
+summarizes every checked binding.
 
 `--doctor` converts snapshots and logs like the MCP tools. It does not prove that
 a credential is read-only at the upstream service. A successful ntfy check does

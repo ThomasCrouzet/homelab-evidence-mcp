@@ -14,7 +14,7 @@ import (
 )
 
 func TestToolBudget_RateLimit(t *testing.T) {
-	b := newToolBudget(3, 8)
+	b := newToolBudget(3, 8, nil)
 	for i := 0; i < 3; i++ {
 		if err := b.acquire(); err != nil {
 			t.Fatalf("acquire %d: %v", i, err)
@@ -31,7 +31,7 @@ func TestToolBudget_RateLimit(t *testing.T) {
 }
 
 func TestToolBudget_ConcurrentLimit(t *testing.T) {
-	b := newToolBudget(1000, 2)
+	b := newToolBudget(1000, 2, nil)
 	if err := b.acquire(); err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestToolBudget_ConcurrentLimit(t *testing.T) {
 }
 
 func TestWithBudget_DeniesWhenConcurrentExceeded(t *testing.T) {
-	app := &App{budget: newToolBudget(1000, 1)}
+	app := &App{budget: newToolBudget(1000, 1, nil)}
 	started := make(chan struct{})
 	releaseHold := make(chan struct{})
 	var wg sync.WaitGroup
@@ -91,7 +91,7 @@ func TestWithBudget_DeniesWhenConcurrentExceeded(t *testing.T) {
 }
 
 func TestWithBudget_DeniesWhenRateExceeded(t *testing.T) {
-	app := &App{budget: newToolBudget(2, 8)}
+	app := &App{budget: newToolBudget(2, 8, nil)}
 	for i := 0; i < 2; i++ {
 		res, _, err := app.withBudget(context.Background(), "service_status", func() (*mcp.CallToolResult, any, error) {
 			return textResult(map[string]string{"ok": "yes"}), nil, nil
@@ -150,7 +150,7 @@ type errString string
 func (e errString) Error() string { return string(e) }
 
 func TestWithBudget_CanceledHandlerKeepsSlotUntilExit(t *testing.T) {
-	app := &App{budget: newToolBudget(1000, 1)}
+	app := &App{budget: newToolBudget(1000, 1, nil)}
 	ctx, cancel := context.WithCancel(context.Background())
 	started := make(chan struct{})
 	release := make(chan struct{})
@@ -186,7 +186,7 @@ func TestWithBudget_CanceledHandlerKeepsSlotUntilExit(t *testing.T) {
 }
 
 func TestToolBudget_SlidingMinuteWindow(t *testing.T) {
-	b := newToolBudget(2, 8)
+	b := newToolBudget(2, 8, nil)
 	now := time.Date(2026, 11, 9, 10, 0, 0, 0, time.UTC)
 	b.clock = func() time.Time { return now }
 	for i := 0; i < 2; i++ {
