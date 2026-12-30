@@ -185,6 +185,7 @@ services:
                     for phrase in (
                         "partial coverage", "missing data", "warnings",
                         "observed_at", "retrieved_at", "truncated", "omitted",
+                        "coverage_unknown", "coverage_reason",
                         "root cause", "read-only", "untrusted",
                     ):
                         if phrase not in body:

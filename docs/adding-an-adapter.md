@@ -216,10 +216,13 @@ and needs no credential.
 
 The fast command has limits. It selects stdio tests by a `kind:` line in the
 test source file, so a test that reads the kind without that line does not
-run. It runs one kind, not the interactions between kinds. An unexpected skip
-fails the run. The runner records the skipped tests and the expected skips in
-its metadata. Run `make test` before you commit: it runs every package and
-the full executable E2E suite.
+run. The conformance case of each kind names its executable test. A rule
+refuses the kind when the file of that test holds no `kind:` line for it.
+Every kind therefore keeps at least its declared test in a fast run. It runs
+one kind, not the interactions between kinds. An unexpected skip fails the
+run. The runner records the skipped tests and the expected skips in its
+metadata. Run `make test` before you commit: it runs every package and the
+full executable E2E suite.
 
 The script `scripts/test-adapter.sh` holds the kind list. The tests
 `TestTestAdapterScriptListsEveryKind` and

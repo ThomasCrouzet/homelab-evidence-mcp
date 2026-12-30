@@ -22,9 +22,12 @@ cases, and the stdio tests that configure a source of the kind. It uses local
 fixtures and needs no credential. It does not replace `make test`: the fast
 command selects tests by kind name in the test source files, so it can miss a
 test that reads the kind without a `kind:` line in its file. The full target
-remains the gate before a commit. Set `HEM_E2E_KIND` to filter the executable
-E2E runner to one kind without the other phases. An unknown kind exits 2
-with the list of valid kinds, before the runner builds.
+remains the gate before a commit. The conformance case of each kind names its
+executable test. A rule refuses the kind when the file of that test holds no
+`kind:` line for it. Every kind therefore keeps at least its declared test in
+a fast run. Set `HEM_E2E_KIND` to filter the executable E2E runner to one
+kind without the other phases. An unknown kind exits 2 with the list of valid
+kinds, before the runner builds.
 
 `make lint-docs` needs Node.js 22 or later and `npx`.
 It downloads markdownlint-cli2 on first use.

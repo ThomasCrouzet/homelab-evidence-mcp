@@ -113,3 +113,66 @@ func TestParse_LokiRetention(t *testing.T) {
 		})
 	}
 }
+
+// TestLokiRetentionSchemaRuntimeParity gives the same retention cases to the
+// runtime parser and to config.schema.json. A pattern cannot bound the sum of
+// the duration components, so the schema still accepts a positive duration
+// outside 1h through 8760h, and it rejects a value with surrounding spaces
+// that the runtime trims. The description states the range, and the runtime
+// refuses an out-of-range value at startup with an error that names the
+// field. These differences are documented gaps, not failures.
+func TestLokiRetentionSchemaRuntimeParity(t *testing.T) {
+	resolved := resolveAuthSchema(t)
+	cases := []struct {
+		name          string
+		config        []byte
+		wantRuntimeOK bool
+		wantSchemaOK  bool
+	}{
+		{name: "absent", config: lokiSelectorConfig(`{container="app"}`), wantRuntimeOK: true, wantSchemaOK: true},
+		{name: "minimum", config: lokiRetentionConfig(`"1h"`), wantRuntimeOK: true, wantSchemaOK: true},
+		{name: "maximum", config: lokiRetentionConfig(`"8760h"`), wantRuntimeOK: true, wantSchemaOK: true},
+		{name: "ordinary", config: lokiRetentionConfig(`"24h"`), wantRuntimeOK: true, wantSchemaOK: true},
+		{name: "minutes", config: lokiRetentionConfig(`"90m"`), wantRuntimeOK: true, wantSchemaOK: true},
+		{name: "compound", config: lokiRetentionConfig(`"1h30m"`), wantRuntimeOK: true, wantSchemaOK: true},
+		{name: "fraction", config: lokiRetentionConfig(`"1.5h"`), wantRuntimeOK: true, wantSchemaOK: true},
+		{name: "leading plus", config: lokiRetentionConfig(`"+1h"`), wantRuntimeOK: true, wantSchemaOK: true},
+		{name: "bare zero", config: lokiRetentionConfig(`"0"`), wantRuntimeOK: false, wantSchemaOK: false},
+		{name: "negative", config: lokiRetentionConfig(`"-1h"`), wantRuntimeOK: false, wantSchemaOK: false},
+		{name: "negative zero", config: lokiRetentionConfig(`"-0"`), wantRuntimeOK: false, wantSchemaOK: false},
+		{name: "plus zero", config: lokiRetentionConfig(`"+0"`), wantRuntimeOK: false, wantSchemaOK: false},
+		{name: "not a duration", config: lokiRetentionConfig(`"soon"`), wantRuntimeOK: false, wantSchemaOK: false},
+		{
+			// Documented gap: a pattern cannot bound the sum of the
+			// components, so the schema accepts a positive duration below 1h.
+			name: "below the minimum", config: lokiRetentionConfig(`".5h"`), wantRuntimeOK: false, wantSchemaOK: true,
+		},
+		{
+			// Documented gap: the same bound, stated in minutes.
+			name: "below the minimum in minutes", config: lokiRetentionConfig(`"30m"`), wantRuntimeOK: false, wantSchemaOK: true,
+		},
+		{
+			// Documented gap: a zero component with a unit sums to zero.
+			name: "zero hours", config: lokiRetentionConfig(`"0h"`), wantRuntimeOK: false, wantSchemaOK: true,
+		},
+		{
+			// Documented gap: the schema accepts a duration above 8760h.
+			name: "above the maximum", config: lokiRetentionConfig(`"9000h"`), wantRuntimeOK: false, wantSchemaOK: true,
+		},
+		{
+			// Documented gap: the runtime trims surrounding spaces, and the
+			// schema pattern rejects them.
+			name: "surrounding spaces", config: lokiRetentionConfig(`" 24h"`), wantRuntimeOK: true, wantSchemaOK: false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := Parse(tc.config); (err == nil) != tc.wantRuntimeOK {
+				t.Errorf("runtime error=%v, want accepted=%v", err, tc.wantRuntimeOK)
+			}
+			if err := validateSchema(resolved, tc.config); (err == nil) != tc.wantSchemaOK {
+				t.Errorf("schema error=%v, want accepted=%v", err, tc.wantSchemaOK)
+			}
+		})
+	}
+}

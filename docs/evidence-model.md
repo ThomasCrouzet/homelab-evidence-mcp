@@ -411,7 +411,10 @@ its coverage fields describe the proven instants of the current snapshot, not
 a part of a requested window. One proven instant gives a covered interval of
 that instant. Distinct proven instants give `coverage_unknown` with
 `distinct_instants`, because no record proves the interval between them. The
-outcome fields hold only what the source proves.
+factual summary of `incident_context` counts each source with unknown coverage
+as incomplete. An ordinary snapshot with several items can therefore raise the
+count of sources with incomplete coverage. The count states proven intervals,
+not read failures. The outcome fields hold only what the source proves.
 
 The server sets the coverage with these rules:
 
@@ -484,11 +487,13 @@ loses lines to the share reports `coverage_unknown` with `truncated`.
 The coverage fields do not change `complete`. A complete empty read keeps
 `complete: true` and reports `coverage_unknown` with `empty_result`: the source
 answered the whole request, but no record proves an interval. Every source
-keeps its own outcome in `sources`. The byte budget of a response can drop a
-full outcome when the items are gone. It drops a complete outcome first and a
-failed one last. A scope response counts each drop in
-`scope.omitted_source_outcomes`. An `incident_context` response states the
-trim with `byte_budget_truncated`. A source with unknown coverage stays
+keeps its own outcome in `sources`. The byte budget of an `incident_context`
+response can drop a full outcome when the items are gone. It drops a complete
+outcome first and a failed one last. `service_status`, `search_logs`, and
+`failed_crons` drop no outcome. They report `response_budget_exceeded` when
+the source metadata alone exceeds the budget. A scope response counts each
+drop in `scope.omitted_source_outcomes`. An `incident_context` response states
+the trim with `byte_budget_truncated`. A source with unknown coverage stays
 visible next to the proven intervals of the other sources, unless the byte
 budget drops its outcome.
 

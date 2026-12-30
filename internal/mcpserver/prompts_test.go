@@ -127,12 +127,13 @@ func TestPromptsViaMCPSession(t *testing.T) {
 
 	for name, text := range texts {
 		// The text requires partial coverage and missing data to stay visible.
-		// It requires inspection of source outcomes, warnings, freshness, and
-		// omission fields before a conclusion. It asks for no root cause and
-		// no remediation action.
+		// It requires inspection of source outcomes, warnings, freshness,
+		// omission fields, and coverage fields before a conclusion. It asks
+		// for no root cause and no remediation action.
 		for _, want := range []string{
 			"partial coverage", "missing data", "warnings",
 			"observed_at", "retrieved_at", "truncated", "omitted",
+			"coverage_unknown", "coverage_reason",
 			"root cause", "read-only", "untrusted",
 		} {
 			if !strings.Contains(text, want) {

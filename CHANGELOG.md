@@ -29,11 +29,13 @@ This file records project changes. Its format uses
   prompts can discover them with `prompts/list` and call them with
   `prompts/get` over stdio. A client without prompt support keeps the existing
   tool behavior. Each prompt returns static text that requires the client to
-  inspect source outcomes, warnings, freshness, and omission fields before a
-  conclusion, and to keep partial coverage and missing data visible. The texts
-  contain no destination, credential, service topology, or evidence payload,
-  and they never interpolate a caller argument. The prompts do not replace
-  host-side prompt-injection defenses. See `docs/tools.md` and
+  inspect source outcomes, their reasons, warnings, freshness, omission
+  fields, and coverage fields before a conclusion, and to keep partial
+  coverage and missing data visible. A source with `complete: true` and
+  `coverage_unknown: true` proves no interval, and an `empty_result` is not
+  health. The texts contain no destination, credential, service topology, or
+  evidence payload, and they never interpolate a caller argument. The prompts
+  do not replace host-side prompt-injection defenses. See `docs/tools.md` and
   `docs/mcp-hosts.md`.
 - Enforce a versioned attribute schema for each source kind and evidence kind.
   The server omits undocumented attribute keys and wrong value shapes at
@@ -70,7 +72,23 @@ This file records project changes. Its format uses
   wire result of every existing Loki deployment.
 - Reduce hot-path allocations in the redaction engine. The secret-key checks
   fold case without an allocation. `SanitizeControl` returns clean text
-  without a copy. Benchmarks measure the change against a recorded baseline.
+  without a copy. On an Apple M4 with go1.26.12, `make bench` measures the
+  change against a recorded baseline. The baseline is revision d080834, the
+  parent commit of the optimization. Both sides run the same benchmark file.
+  Allocations per operation fall on every benchmark, and bytes per operation
+  fall with them. The long UTF-8 input falls from 1656 to about 424
+  allocations, and from about 275 KB to 189 KB. The 64 exact rules fall from
+  1906 to 7 allocations, and from about 246 KB to 149 KB. Many regular
+  expressions fall from 2293 to about 347 allocations, and from about 268 KB
+  to 170 KB. Overlapping matches fall from 3223 to about 1622 allocations,
+  and from about 343 KB to 268 KB. The ordinary input falls from 1973 to
+  about 801 allocations, and from about 295 KB to 211 KB. The dense input
+  falls from 2231 to about 2228 allocations, and from about 377 KB to 327 KB.
+  The short field falls from 7 to 6 allocations, and from 1017 B to 550 B.
+  The short clean field falls from 5 to 4 allocations, and from 681 B to
+  601 B. The Loki line falls from 66 to 20 allocations, and from about 8.5 KB
+  to 5.4 KB. The timing columns vary under load, so this entry records the
+  allocation columns only.
 - Add the redaction benchmarks to `make bench`. They cover long UTF-8 input,
   many exact rules, many regular expressions, overlapping matches, and short
   fields.
@@ -145,6 +163,23 @@ This file records project changes. Its format uses
   item and counted a false omission. The rule and its table now declare a
   derived boolean. The conformance suite refuses a normal read whose item
   omits an attribute.
+- Name the coverage fields and the `reason` field in the three investigation
+  prompt texts. A source with `complete: true` and `coverage_unknown: true`
+  proves no interval, and an `empty_result` is not health. The prompt tests
+  and the interop check now require the coverage phrases, so an omission
+  fails a test.
+- Tighten the duration pattern of the Loki `retention` field in
+  `config.schema.json`. The pattern now refuses a leading minus sign and a
+  bare zero, which the binary already refuses. A pattern cannot bound the sum
+  of the duration components, so the description keeps the 1h through 8760h
+  range, and a parity test documents the remaining gaps between the schema
+  and the binary.
+- Clarify the coverage documentation. `docs/evidence-model.md` names
+  `incident_context` as the tool that drops a source outcome under the byte
+  budget, and states that the aggregate summary counts a `distinct_instants`
+  source as incomplete. The development guides state that the conformance
+  rule keeps the declared executable test of each kind in a fast per-adapter
+  run.
 
 ## [0.4.0] - 2026-12-23
 
