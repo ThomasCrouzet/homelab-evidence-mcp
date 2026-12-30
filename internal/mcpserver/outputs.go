@@ -80,17 +80,26 @@ type ServiceStatusOut struct {
 	// OrderConfidence is exact or approximate for the cross-source order.
 	OrderConfidence       string `json:"order_confidence"`
 	ApproximateOrderPairs int    `json:"approximate_order_pairs,omitempty"`
-	Complete              bool   `json:"complete"`
-	SourceComplete        bool   `json:"source_complete"`
-	DeliveryComplete      bool   `json:"delivery_complete"`
-	Truncated             bool   `json:"truncated"`
-	ByteBudget            int    `json:"byte_budget"`
-	ByteSize              int    `json:"byte_size"`
-	ByteBudgetTruncated   bool   `json:"byte_budget_truncated"`
-	OmittedItems          int    `json:"omitted_items"`
-	Reason                string `json:"reason,omitempty"`
-	RetrievedAt           string `json:"retrieved_at"`
-	Note                  string `json:"note"`
+	// UncertainOrderRefs lists bounded references to the uncertain cross-source
+	// order comparisons. Each entry names the positions of two items in the
+	// Items array whose relative order is uncertain. The list names every
+	// uncertain comparison in timeline order. The display order is not a causal
+	// order.
+	UncertainOrderRefs []evidence.UncertainOrderRef `json:"uncertain_order_refs,omitempty"`
+	// UncertainOrderRefsTruncated reports that more comparisons remain
+	// uncertain than the list holds.
+	UncertainOrderRefsTruncated bool   `json:"uncertain_order_refs_truncated,omitempty"`
+	Complete                    bool   `json:"complete"`
+	SourceComplete              bool   `json:"source_complete"`
+	DeliveryComplete            bool   `json:"delivery_complete"`
+	Truncated                   bool   `json:"truncated"`
+	ByteBudget                  int    `json:"byte_budget"`
+	ByteSize                    int    `json:"byte_size"`
+	ByteBudgetTruncated         bool   `json:"byte_budget_truncated"`
+	OmittedItems                int    `json:"omitted_items"`
+	Reason                      string `json:"reason,omitempty"`
+	RetrievedAt                 string `json:"retrieved_at"`
+	Note                        string `json:"note"`
 	// HasMore reports that omitted retained items remain. NextCursor continues
 	// the pagination without an upstream request.
 	HasMore    *bool  `json:"has_more,omitempty"`

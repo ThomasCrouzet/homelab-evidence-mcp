@@ -71,7 +71,7 @@ func (a *App) serveServiceStatusCursorPage(ctx context.Context, serviceID, curso
 	for {
 		consumed := off + len(out.Items)
 		out.OmittedItems = len(req.entry.items) - consumed
-		out.OrderConfidence, out.ApproximateOrderPairs = evidence.OrderConfidence(out.Items)
+		setServiceStatusOrderDetails(&out)
 		hasMore := consumed < len(req.entry.items)
 		out.HasMore = boolPtr(hasMore)
 		if hasMore {

@@ -182,22 +182,32 @@ type Bundle struct {
 	OrderConfidence string `json:"order_confidence"`
 	// ApproximateOrderPairs counts the returned items whose order relative to an
 	// earlier item of another source is uncertain.
-	ApproximateOrderPairs int       `json:"approximate_order_pairs,omitempty"`
-	Complete              bool      `json:"complete"`
-	SourceComplete        bool      `json:"source_complete"`
-	DeliveryComplete      bool      `json:"delivery_complete"`
-	Reason                string    `json:"reason,omitempty"`
-	Truncated             bool      `json:"truncated"`
-	Compact               bool      `json:"compact"`
-	ByteBudget            int       `json:"byte_budget"`
-	ByteSize              int       `json:"byte_size"`
-	SelectionTruncated    bool      `json:"selection_truncated"`
-	ByteBudgetTruncated   bool      `json:"byte_budget_truncated"`
-	OmittedItems          int       `json:"omitted_items"`
-	OmittedSources        []string  `json:"omitted_sources"`
-	Warnings              []string  `json:"warnings,omitempty"`
-	FactualSummary        string    `json:"factual_summary,omitempty"`
-	RetrievedAt           time.Time `json:"retrieved_at"`
+	ApproximateOrderPairs int `json:"approximate_order_pairs,omitempty"`
+	// UncertainOrderRefs lists bounded references to the uncertain cross-source
+	// order comparisons. Each entry names the positions of two items in the
+	// Items array whose relative order is uncertain. The list names every
+	// uncertain comparison in timeline order and holds at most
+	// MaxUncertainOrderRefs entries. The display order is not a causal order.
+	UncertainOrderRefs []UncertainOrderRef `json:"uncertain_order_refs,omitempty"`
+	// UncertainOrderRefsTruncated reports that more comparisons remain
+	// uncertain than the list holds. The list then names the first
+	// MaxUncertainOrderRefs comparisons in timeline order.
+	UncertainOrderRefsTruncated bool      `json:"uncertain_order_refs_truncated,omitempty"`
+	Complete                    bool      `json:"complete"`
+	SourceComplete              bool      `json:"source_complete"`
+	DeliveryComplete            bool      `json:"delivery_complete"`
+	Reason                      string    `json:"reason,omitempty"`
+	Truncated                   bool      `json:"truncated"`
+	Compact                     bool      `json:"compact"`
+	ByteBudget                  int       `json:"byte_budget"`
+	ByteSize                    int       `json:"byte_size"`
+	SelectionTruncated          bool      `json:"selection_truncated"`
+	ByteBudgetTruncated         bool      `json:"byte_budget_truncated"`
+	OmittedItems                int       `json:"omitted_items"`
+	OmittedSources              []string  `json:"omitted_sources"`
+	Warnings                    []string  `json:"warnings,omitempty"`
+	FactualSummary              string    `json:"factual_summary,omitempty"`
+	RetrievedAt                 time.Time `json:"retrieved_at"`
 	// Scope is set only for a host or dependency-group call. A service call
 	// leaves it empty, so its output does not change.
 	Scope *ScopeSummary `json:"scope,omitempty"`

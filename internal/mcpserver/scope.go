@@ -419,7 +419,7 @@ func fairSelectItems(members []*scopeMember, maxItems int, compact bool) []evide
 func finalizeScopeResponse(bundle *evidence.Bundle, members []*scopeMember, origins map[scopeOriginKey]evidence.OrderOrigin, maxItems int) error {
 	for {
 		writeScopeState(bundle, members)
-		bundle.OrderConfidence, bundle.ApproximateOrderPairs = evidence.OrderConfidenceBy(bundle.Items, func(item evidence.Item) evidence.OrderOrigin {
+		setOrderDetailsBy(bundle, func(item evidence.Item) evidence.OrderOrigin {
 			return origins[scopeOriginKey{item.ServiceID, item.Source}]
 		})
 		correlation.RebuildScopeDerived(bundle, maxItems)

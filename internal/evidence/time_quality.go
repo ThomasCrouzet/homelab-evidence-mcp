@@ -202,34 +202,12 @@ type OrderOrigin struct {
 }
 
 // OrderConfidenceBy is OrderConfidence for a timeline in which several reads
-// can have the same source kind.
+// can have the same source kind. It shares one pass with the uncertain order
+// references, so the count and the references cannot disagree about the same
+// items.
 func OrderConfidenceBy(items []Item, origin func(Item) OrderOrigin) (string, int) {
-	type reachKey struct {
-		OrderOrigin
-		exact bool
-	}
-	// latest holds the latest possible event time per origin. A check of
-	// adjacent items alone would miss a pair with a same-origin item between.
-	latest := make(map[reachKey]time.Time)
-	pairs := 0
-	for _, item := range items {
-		low, high := timeBounds(item)
-		key := reachKey{origin(item), low.Equal(high)}
-		for other, reach := range latest {
-			sameClock := other.Clock == key.Clock && other.exact && key.exact
-			if other.Read != key.Read && !sameClock && low.Sub(reach) < FutureTolerance {
-				pairs++
-				break
-			}
-		}
-		if high.After(latest[key]) {
-			latest[key] = high
-		}
-	}
-	if pairs > 0 {
-		return OrderConfidenceApproximate, pairs
-	}
-	return OrderConfidenceExact, 0
+	confidence, pairs, _, _ := OrderDetailsBy(items, origin, 0)
+	return confidence, pairs
 }
 
 // timeBounds gives the earliest and the latest possible event time. A

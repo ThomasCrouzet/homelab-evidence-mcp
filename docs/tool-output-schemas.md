@@ -14,7 +14,9 @@ carries the same facts in pretty-printed JSON.
   `time_uncertainty_seconds` are optional. See
   [timestamp quality](evidence-model.md#timestamp-quality).
 - `order_confidence` is `exact` or `approximate` on `incident_context` and
-  `service_status`. `approximate_order_pairs` is optional. See
+  `service_status`. `approximate_order_pairs` is optional. `uncertain_order_refs`
+  is optional. Its entries hold `earlier` and `later` positions in `items`, in
+  the deterministic sort order. `uncertain_order_refs_truncated` is optional. See
   [order across sources](evidence-model.md#order-across-sources).
 - A source outcome reports optional `timestamp_quality`, the counters
   `exact_timestamps`, `low_confidence_timestamps`,

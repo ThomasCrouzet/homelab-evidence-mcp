@@ -326,12 +326,23 @@ extra request. Limits:
 
 ## Order across sources
 
-A multi-source timeline adds two fields:
+A multi-source timeline adds four fields:
 
 - `order_confidence` is `exact` or `approximate` for the cross-source order.
 - `approximate_order_pairs` counts the returned items whose order relative to an
   earlier item of another source is uncertain. Each item counts once, although
   it can be uncertain relative to several earlier items.
+- `uncertain_order_refs` lists bounded references to the comparisons that remain
+  uncertain. Each entry has `earlier` and `later` fields. They are positions in
+  the `items` array of the same response, not random opaque identifiers. The
+  entry states that the order of the item at `later` relative to the item at
+  `earlier` is uncertain. The list names every uncertain comparison, ordered by
+  the later position and then the earlier position. One item can take part in
+  several comparisons, so the list can hold more entries than
+  `approximate_order_pairs`. The list holds at most 32 entries.
+- `uncertain_order_refs_truncated` is true when more comparisons remain
+  uncertain than the list holds. The list then names the first 32 comparisons
+  in timeline order.
 
 The order of two items from different sources is uncertain in these cases:
 
@@ -340,9 +351,9 @@ The order of two items from different sources is uncertain in these cases:
    Five seconds is `FutureTolerance`. Two `exact` times less than 5 seconds apart
    are in this case, because the server does not mark a lead up to that value.
 
-Both fields describe the returned items. The server computes them again after a
-selection limit or the byte budget omits items, so they do not describe the
-order of an omitted item. The source outcome counters keep the omitted items.
+All four fields describe the returned items. The server computes them again
+after a selection limit or the byte budget omits items, so they do not describe
+the order of an omitted item. The source outcome counters keep the omitted items.
 
 A host or dependency-group timeline can hold several reads of one source kind.
 The server then compares the items of different reads. Two `exact` times from
@@ -361,6 +372,31 @@ device clocks agree. A clock that runs behind stays unmarked. A larger lead also
 stays unmarked when the item is older than that lead. Thus, items that are 5
 seconds or more apart can still have the wrong order.
 
+The display order is not a causal order. Consider a response with three items:
+
+```json
+{
+  "order_confidence": "approximate",
+  "approximate_order_pairs": 2,
+  "uncertain_order_refs": [
+    {"earlier": 0, "later": 1},
+    {"earlier": 0, "later": 2}
+  ],
+  "items": [
+    {"source": "docker", "observed_at_quality": "collection_derived"},
+    {"source": "loki", "observed_at_quality": "exact"},
+    {"source": "gatus", "observed_at_quality": "exact"}
+  ]
+}
+```
+
+The Docker item has a collection-derived time, so its position relative to the
+Loki and Gatus items is uncertain. The references identify both comparisons.
+The Loki and Gatus items share no clock, but their times are far enough apart
+for a certain mutual order. The display shows Docker first, then Loki, then
+Gatus. This order does not state that the Docker state changed before the Loki
+line or the Gatus result. It states only the order of the reported times.
+
 ## Multi-source envelope
 
 A grouped response contains:
@@ -368,7 +404,8 @@ A grouped response contains:
 - The requested and effective windows
 - Items sorted by date, source, stable source position, identity, and
   identifier
-- `order_confidence` and `approximate_order_pairs` for the cross-source order
+- `order_confidence`, `approximate_order_pairs`, `uncertain_order_refs`, and
+  `uncertain_order_refs_truncated` for the cross-source order
 - The state and truncation of each source: `ok`, `error`, `timeout`,
   `canceled`, `skipped`, or `absent`
 - `source_complete` reports whether every queried source answered with

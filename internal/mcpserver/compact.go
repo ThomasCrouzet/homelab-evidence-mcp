@@ -105,7 +105,7 @@ func finalizeIncidentResponse(cat *registry.Catalog, bundle *evidence.Bundle, ma
 
 // RebuildCompactDerived refreshes the item-derived fields after selection.
 func RebuildCompactDerived(cat *registry.Catalog, bundle *evidence.Bundle, maxItems int) {
-	bundle.OrderConfidence, bundle.ApproximateOrderPairs = evidence.OrderConfidence(bundle.Items)
+	setOrderDetails(bundle)
 	finalizeOmittedSources(bundle)
 	correlation.RebuildDerived(cat, bundle, maxItems)
 	if bundle.Items == nil {
