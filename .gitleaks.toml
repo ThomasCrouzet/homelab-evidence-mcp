@@ -1,0 +1,26 @@
+title = "homelab-evidence-mcp secret scan config"
+
+[extend]
+useDefault = true
+
+# The default generic-api-key rule flags two synthetic fixture values that
+# earlier commits of this branch added to test files. The scan reads the
+# added lines of every commit in its range, so a later commit cannot remove
+# those additions. Each allowlist below names one exact fixture value, only
+# in the test file that holds it, and only for the generic-api-key rule.
+# Every other value, file, and rule keeps the full default scan.
+
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+description = "Synthetic healthchecks fixture unique key in a coverage test. Not a credential."
+condition = "AND"
+paths = ['''^internal/mcpserver/coverage_call_sites_test\.go$''']
+regexes = ['''0123456789abcdef0123456789abcdef''']
+
+[[rules.allowlists]]
+description = "Synthetic benchmark marker token in a redaction benchmark. Not a credential."
+condition = "AND"
+paths = ['''^internal/redaction/bench_test\.go$''']
+regexes = ['''benchutf8marker''']
