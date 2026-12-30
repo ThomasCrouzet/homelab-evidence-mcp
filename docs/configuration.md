@@ -95,6 +95,11 @@ See the [YAML template](../config.example.yaml),
 `base_url` accepts only HTTP or HTTPS, without userinfo, queries, or fragments.
 Path prefixes remain intact: `https://proxy.example/gatus` keeps `/gatus`
 before each Gatus route.
+`version_route` is an optional fixed GET path of one source. It opts the source
+into the upstream version check of `--doctor`. It is empty by default, so no
+version request occurs. The path must be relative. It cannot hold a query
+string, a fragment, or a dot segment. See
+[doctor.md](doctor.md#upstream-version-check).
 Use `headers` for non-secret static headers and `token_header` for authentication.
 The default `Authorization` header adds `Bearer` unless the token already
 starts with `Bearer` or `Basic`.

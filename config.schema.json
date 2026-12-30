@@ -119,6 +119,13 @@
             "pattern": "^v?[0-9]+\\.[0-9]+$",
             "description": "Use only for a docker source. Add an explicit Engine API prefix such as v1.56 to read routes. Do not also put a version in base_url."
           },
+          "version_route": {
+            "type": "string",
+            "maxLength": 1024,
+            "pattern": "^$|^/([^/\\s?#\\\\\\x00-\\x1F\\x7F-\\x9F\\xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000][^\\s?#\\\\\\x00-\\x1F\\x7F-\\x9F\\xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]*)?$",
+            "not": { "pattern": "(^|/)\\.\\.?(/|$)" },
+            "description": "Opt in to the upstream version check of --doctor for this source. Use one fixed relative GET path, for example /loki/api/v1/status/buildinfo on a loki source. The path cannot hold a query string, a fragment, whitespace, a control character, a backslash, or a dot segment. An absent or empty value sends no version request. Set it only where the adapter documentation names a safe GET endpoint."
+          },
           "ca_file": {
             "type": "string",
             "minLength": 1,

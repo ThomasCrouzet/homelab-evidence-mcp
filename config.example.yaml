@@ -115,6 +115,10 @@ sources:
     #   scheme: basic
     #   username: loki-reader
     #   password_file: /run/secrets/loki_reader_password
+    # Optional fixed GET route that reports the upstream version in --doctor.
+    # It is opt-in: without it, the doctor sends no version request. Loki
+    # serves this route. See docs/sources/loki.md and docs/doctor.md.
+    # version_route: /loki/api/v1/status/buildinfo
 
   docker-main:
     kind: docker
