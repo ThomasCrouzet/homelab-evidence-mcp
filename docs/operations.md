@@ -8,6 +8,13 @@ Audit write failures produce a bounded stderr diagnostic while tool calls
 continue. Audit storage can be incomplete after a failure.
 
 The server has no database. Both caches are process-local and disappear on exit.
+The optional transition journal (`limits.journal_max_entries`) is also
+process-local. It starts empty at process start, records only observed state
+changes of snapshot sources, and disappears on exit. It is not persistent
+history and it does not identify a cause. A window before the journal start
+time is unknown. An entry can span a window in which a read failed, timed out,
+or was skipped. The journal keys each object on the binding that the read
+covers, so an observed absence closes the open entry of that binding.
 Source cache keys use process-local HMAC fingerprints for authentication,
 paths, and query strings.
 A source cache hit keeps the initial `observed_at`; `retrieved_at` records the

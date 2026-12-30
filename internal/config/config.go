@@ -87,7 +87,13 @@ type Limits struct {
 	EvidenceCacheTTL      time.Duration
 	EvidenceCacheMax      int
 	EvidenceCacheMaxBytes int64
-	SourceCacheTTL        time.Duration
+	// JournalMaxEntries bounds the retained entries of the optional
+	// in-memory transition journal. Zero disables the journal.
+	JournalMaxEntries int
+	// JournalMaxBytes bounds the serialized entries of the journal. Zero
+	// while the journal is disabled.
+	JournalMaxBytes int64
+	SourceCacheTTL  time.Duration
 	// FreshnessProfile is the global freshness profile name. A source can
 	// override it with its own freshness_profile.
 	FreshnessProfile string
@@ -280,6 +286,8 @@ type fileLimits struct {
 	EvidenceCacheTTL           string    `yaml:"evidence_cache_ttl"`
 	EvidenceCacheMax           *int      `yaml:"evidence_cache_max"`
 	EvidenceCacheMaxBytes      *int64    `yaml:"evidence_cache_max_bytes"`
+	JournalMaxEntries          *int      `yaml:"journal_max_entries"`
+	JournalMaxBytes            *int64    `yaml:"journal_max_bytes"`
 	SourceCacheTTL             string    `yaml:"source_cache_ttl"`
 	FreshnessProfile           yaml.Node `yaml:"freshness_profile"`
 	SourceCacheMaxBytes        *int64    `yaml:"source_cache_max_bytes"`
@@ -739,6 +747,40 @@ func parseLimits(f fileLimits) (Limits, ValidationErrors) {
 		})
 	} else {
 		l.EvidenceCacheMaxBytes = *f.EvidenceCacheMaxBytes
+	}
+	// The journal byte budget is validated on its own, like the evidence
+	// cache budget. The effective value stays zero while the journal is
+	// disabled.
+	journalBytes := int64(0)
+	if f.JournalMaxBytes != nil {
+		switch {
+		case *f.JournalMaxBytes < evidence.MinCacheBytes:
+			errs = append(errs, ValidationError{
+				"limits.journal_max_bytes",
+				fmt.Sprintf("must be >= %d", evidence.MinCacheBytes),
+			})
+		case *f.JournalMaxBytes > evidence.MaxCacheBytes:
+			errs = append(errs, ValidationError{
+				"limits.journal_max_bytes",
+				fmt.Sprintf("must be <= %d", evidence.MaxCacheBytes),
+			})
+		default:
+			journalBytes = *f.JournalMaxBytes
+		}
+	}
+	switch {
+	case f.JournalMaxEntries == nil || *f.JournalMaxEntries == 0:
+		// A zero entry bound disables the journal.
+	case *f.JournalMaxEntries < 0:
+		errs = append(errs, ValidationError{"limits.journal_max_entries", "must be >= 0"})
+	case *f.JournalMaxEntries > evidence.MaxJournalEntries:
+		errs = append(errs, ValidationError{"limits.journal_max_entries", fmt.Sprintf("must be <= %d", evidence.MaxJournalEntries)})
+	default:
+		l.JournalMaxEntries = *f.JournalMaxEntries
+		if journalBytes == 0 {
+			journalBytes = evidence.DefaultJournalMaxBytes
+		}
+		l.JournalMaxBytes = journalBytes
 	}
 	if l.MaxToolCallsPerMinute <= 0 {
 		if l.MaxToolCallsPerMinute < 0 {

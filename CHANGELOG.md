@@ -8,6 +8,48 @@ This file records project changes. Its format uses
 
 ### Added
 
+- Add an optional in-memory transition journal for snapshot sources.
+  `limits.journal_max_entries` enables it; the default `0` disables it.
+  `limits.journal_max_bytes` bounds its serialized entries and defaults to 1
+  MiB when enabled. The journal records observed state changes of items that
+  an adapter marks as a current snapshot, such as a Docker container state or
+  a Beszel system status. An observed absence of a snapshot object, reported
+  with `found: false`, is its own recorded state. Each entry states
+  `first_observed_at` and `last_observed_at`. A repeated state extends one
+  entry. An observed change closes the old entry at its last real observation
+  and opens a new one. The journal keys one object on the binding that the
+  read covers, not on the display name of the item, so an observed absence
+  closes the open entry of that binding. The `source_id` of an entry stays
+  the display identity of the observation that opened it, and an observation
+  whose display identity is empty still records an entry. The journal infers
+  no transition for a period that the process did not observe, and an
+  observation that reports a time before `started_at` records nothing. A
+  source cache hit, a coalesced wait, a mixed cached read, and a canceled or
+  failed read record no transition. Two services can bind one source. A
+  second concurrent read of that source waits for the in-flight response, so
+  its cache state is mixed and only one of the two reads records.
+  `service_status` carries a `journal` section with `started_at`, the coverage
+  start of the entries, the retained entries of the service,
+  `omitted_entries` for the entries that the response byte budget trimmed, and
+  `evicted_entries` for the entries that the journal bounds evicted. A
+  response omits the section while it holds no entry and no eviction count of
+  the service. The section reads its start time, the entries, and the
+  eviction count under one lock. The budget trims the oldest journal entries
+  before it trims items, also when the cursor fields of a truncated response
+  join the measured payload, and it keeps the largest suffix of entries that
+  fits the budget. When the entry list is empty and the section floor still
+  exceeds the budget, the response drops the whole section, so a journal trim
+  omits no retrieved item and leaves `delivery_complete`, `truncated`, and
+  `byte_budget_truncated` unchanged. Each entry reports its redaction count
+  in `redactions_applied` and the summary truncation of the journal pass in
+  `truncated`. The journal starts empty at process start, evicts the entry
+  with the earliest `first_observed_at` first when its bounds fill, and
+  disappears on exit. It is not persistent history and it does not identify a
+  cause. A restart clears it and moves `started_at`. `evidence_capabilities`
+  reports the journal stats and the `journal_max_entries` limit, and the
+  `journal_max_bytes` limit only while the journal is enabled, so every
+  reported limit value round-trips into a configuration. Its features list
+  names `transition_journal` while the journal is enabled.
 - Add signed cursors for truncated evidence results. `service_status`,
   `incident_context`, `search_logs`, and `failed_crons` state `has_more: true`
   and carry a `next_cursor` when item selection or the byte budget omits

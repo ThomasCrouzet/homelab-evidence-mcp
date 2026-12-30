@@ -67,6 +67,17 @@ three commands work offline.
   spans, stack memory, and runtime structures outside the counted bytes. The
   `runtime_metrics` field of `evidence_capabilities` reports the Go heap and GC
   statistics. These numbers are not the process RSS.
+- **Transition journal:** `limits.journal_max_entries` defaults to `0`, which
+  disables the journal. Values from `1` through `1000` enable an in-memory
+  journal of observed state changes for snapshot sources. `limits.journal_max_bytes`
+  defaults to 1 MiB when the journal is enabled, with a 64 MiB maximum. A
+  `journal_max_bytes` value without `journal_max_entries` keeps the journal
+  disabled. The byte budget limits the JSON payload of the retained entries,
+  not exact process memory. `evidence_capabilities` reports
+  `journal_max_bytes` only while the journal is enabled, so every reported
+  limit value round-trips into a configuration.
+  The journal starts empty at process start and disappears on exit. See
+  [evidence-model.md](evidence-model.md#transition-journal).
 - **Freshness profiles:** `limits.freshness_profile` selects the global age
   thresholds for the `live`, `recent`, and `stale` categories. The accepted
   values are `fast` (30s live, 2m recent), `normal` (2m live, 15m recent,
