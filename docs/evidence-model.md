@@ -394,6 +394,11 @@ A grouped response contains:
   payloads, so it includes its own decimal digits, plus the documented 512-byte
   MCP envelope allowance. A result does not exceed its budget. When the source
   metadata alone is too large, the tool returns an explicit error.
+- `has_more` and `next_cursor` for cursor pagination. When item selection or
+  the byte budget omits retained items, `has_more` is true and `next_cursor`
+  continues the pagination. A response without omitted items omits both fields
+  and keeps its previous byte size. Every cursor page states `has_more`,
+  including the last page with false. See [cursor pagination](tools.md#cursor-pagination).
 
 A canceled request is not a successful collection, even when a warm source
 cache could answer it. The server checks the caller context before a cache read
@@ -434,7 +439,7 @@ Execution status and evidence coverage are separate:
   outcome collected, before a selection limit or the byte budget omits items.
   The counters `exact_timestamps`, `low_confidence_timestamps`,
   `collection_derived_timestamps`, and `missing_timestamps` state how many items
-  had each quality.
+  had each quality. A cursor page keeps these counters of the original call.
   `clock_offset_seconds` and `clock_offset_resolution_seconds` report the
   measured clock lead. See
   [Timestamp quality](evidence-model.md#timestamp-quality).

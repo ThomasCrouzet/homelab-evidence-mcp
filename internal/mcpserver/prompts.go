@@ -70,6 +70,7 @@ Before you draw a conclusion, inspect these fields in each tool result:
 - The warnings array, when the result has one.
 - The freshness of each item. Compare observed_at with retrieved_at. A cached response can look newer than it is.
 - The omission fields: complete, truncated, delivery_complete, omitted_items, and attributes_omitted.
+- The pagination fields: has_more and next_cursor. When has_more is true, pass next_cursor as the cursor argument of the same tool to read the next page. Send the same scope id with the cursor. service_status and search_logs refuse a cursor with no scope id. incident_context accepts a cursor with no scope id only when the configuration defines hosts or dependency groups.
 - The coverage fields: coverage_unknown, coverage_reason, covered_start, and covered_end.
 
 Rules for your answer:
@@ -95,6 +96,7 @@ Before you draw a conclusion, inspect these fields in the tool result:
 - The warnings array, when the result has one.
 - The freshness of each item. Compare observed_at with retrieved_at. A cached response can look newer than it is.
 - The omission fields: complete, truncated, delivery_complete, omitted_items, and attributes_omitted.
+- The pagination fields: has_more and next_cursor. When has_more is true, pass next_cursor as the cursor argument of the same tool to read the next page. Send the same scope id with the cursor, or omit it. The verified cursor names the scope of the original call.
 - The coverage fields: coverage_unknown, coverage_reason, covered_start, and covered_end.
 
 Rules for your answer:
@@ -119,6 +121,7 @@ Before you draw a conclusion, inspect these fields in each tool result:
 - The warnings array, when the result has one.
 - The freshness of each item. Compare observed_at with retrieved_at. A cached response can look newer than it is.
 - The omission fields: complete, truncated, delivery_complete, omitted_items, and attributes_omitted.
+- The pagination fields: has_more and next_cursor. When has_more is true, pass next_cursor as the cursor argument of the same tool to read the next page. Send the same scope id with the cursor. service_status and search_logs refuse a cursor with no scope id. incident_context accepts a cursor with no scope id only when the configuration defines hosts or dependency groups.
 - The coverage fields: coverage_unknown, coverage_reason, covered_start, and covered_end.
 
 Rules for your answer:

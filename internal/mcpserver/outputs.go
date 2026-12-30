@@ -91,6 +91,10 @@ type ServiceStatusOut struct {
 	Reason                string `json:"reason,omitempty"`
 	RetrievedAt           string `json:"retrieved_at"`
 	Note                  string `json:"note"`
+	// HasMore reports that omitted retained items remain. NextCursor continues
+	// the pagination without an upstream request.
+	HasMore    *bool  `json:"has_more,omitempty"`
+	NextCursor string `json:"next_cursor,omitempty"`
 }
 
 // IncidentContextOut is the output of incident_context.
@@ -114,6 +118,10 @@ type SearchLogsOut struct {
 	ByteBudgetTruncated bool                     `json:"byte_budget_truncated"`
 	OmittedItems        int                      `json:"omitted_items"`
 	Note                string                   `json:"note"`
+	// HasMore reports that omitted retained items remain. NextCursor continues
+	// the pagination without an upstream request.
+	HasMore    *bool  `json:"has_more,omitempty"`
+	NextCursor string `json:"next_cursor,omitempty"`
 }
 
 // FailedCronsOut is the output of failed_crons.
@@ -133,6 +141,10 @@ type FailedCronsOut struct {
 	OmittedItems        int                      `json:"omitted_items"`
 	Reason              string                   `json:"reason,omitempty"`
 	Note                string                   `json:"note"`
+	// HasMore reports that omitted retained items remain. NextCursor continues
+	// the pagination without an upstream request.
+	HasMore    *bool  `json:"has_more,omitempty"`
+	NextCursor string `json:"next_cursor,omitempty"`
 }
 
 // GetEvidenceOut is the output of get_evidence.

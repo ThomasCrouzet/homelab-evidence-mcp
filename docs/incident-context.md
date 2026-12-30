@@ -15,6 +15,15 @@ source. Both modes enforce a response byte budget.
   The other evidence tools use the same budget.
 - A compact client must read the new omission fields before it claims complete
   coverage.
+- When item selection or the byte budget omits retained items, a `service_id`
+  response states `has_more: true` and carries a `next_cursor`. Pass the cursor
+  as the `cursor` argument to read the next page without an upstream request.
+  Send the same `service_id` with the cursor, or omit it: the cursor names the
+  scope of the original call. See
+  [cursor pagination](tools.md#cursor-pagination).
+- A `host_id` or `group_id` call does not paginate. It refuses a `cursor`
+  argument with `invalid_arguments` before any upstream request. Its omitted
+  items stay visible through `omitted_items` and the member rows.
 
 ## Scopes
 
@@ -153,6 +162,10 @@ Compact mode uses these steps:
    from a source that still has another selected item. Keep the last selected
    item of each source until no other choice remains.
 
+These steps select the first response of a call. A cursor page is not a new
+selection: it delivers the next prefix of the omitted items in the deterministic
+evidence order. See [cursor pagination](tools.md#cursor-pagination).
+
 The selection is deterministic. Equal timestamps use the documented
 [timeline order](evidence-model.md#timeline-order).
 
@@ -198,13 +211,20 @@ minimum.
 - `byte_budget`: the configured limit.
 - `byte_size`: the accounted result size.
 - `selection_truncated`: `max_items` or the per-source reservation omitted items.
-- `byte_budget_truncated`: the byte budget omitted items.
-- `omitted_items`: total selected losses.
-- `omitted_sources`: contributing source kinds with no selected item.
+  A cursor page keeps the value of the original call.
+- `byte_budget_truncated`: the byte budget omitted items. A cursor page keeps
+  the value of the original call. A page trim defers items to a later page, so
+  it raises no flag and adds no loss warning.
+- `omitted_items`: total selected losses. A cursor page states the items that
+  remain omitted after that page.
+- `omitted_sources`: contributing source kinds with no selected item. A cursor
+  page keeps the value of the original call.
 - `truncated`: source or timeline truncation, including selection and byte loss.
 
 `warnings` and source outcomes still describe source limits, discarded records,
-incomplete coverage, and the coverage state of each source.
+incomplete coverage, and the coverage state of each source. A cursor page keeps
+the loss warnings of the original call and rebuilds the stale evidence warnings
+from its own items.
 
 ## References
 

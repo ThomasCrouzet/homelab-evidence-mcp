@@ -128,7 +128,7 @@ call: incident_context {"service_id":"media","start":"2026-07-25T02:00:00Z","end
   "retrieved_at": "<read time>",
   "order_confidence": "exact",
   "complete": false,
-  "factual_summary": "Service media: 2 returned evidence item(s) between 2026-07-25T02:00:00Z and 2026-07-25T03:00:00Z UTC. Sources with status ok=4. Sources with status error, timeout, or canceled=0. Sources with incomplete coverage=4. Item counts describe returned evidence, not total upstream records. The collected set has no error-severity items. If there is no evidence, this does not prove that no event occurred. The timeline uses observed_at order. Correlation does not identify a root cause.",
+  "factual_summary": "Service media: 2 returned evidence item(s) between 2026-07-25T02:00:00Z and 2026-07-25T03:00:00Z UTC. Sources with status ok=4. Sources with status error, timeout, or canceled=0. Sources with incomplete coverage=4. Item counts describe returned evidence, not total upstream records. The returned items have no error-severity items. If there is no evidence, this does not prove that no event occurred. The timeline uses observed_at order. Correlation does not identify a root cause.",
   "items": [
     {
       "source": "gatus",

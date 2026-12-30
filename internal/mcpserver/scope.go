@@ -69,12 +69,25 @@ func (a *App) toolScopedIncidentContext(ctx context.Context, request *mcp.CallTo
 	service, host, group := strings.TrimSpace(in.ServiceID), strings.TrimSpace(in.HostID), strings.TrimSpace(in.GroupID)
 	common := incidentIn{
 		ServiceID: service, Start: in.Start, End: in.End, Duration: in.Duration,
-		MaxItems: in.MaxItems, Compact: in.Compact,
+		MaxItems: in.MaxItems, Compact: in.Compact, Cursor: in.Cursor,
 	}
 	if service != "" && host == "" && group == "" {
 		return a.toolIncidentContext(ctx, request, common)
 	}
 	return a.withBudget(ctx, "incident_context", func() (*mcp.CallToolResult, any, error) {
+		if in.Cursor != "" {
+			// A host or group call cannot serve a cursor page: the scope
+			// selection is not stored. Refuse the argument before any read.
+			if host != "" || group != "" {
+				return a.toolErrorWithReason("incident_context", "", "invalid_arguments",
+					fmt.Errorf("a host or group call does not accept a cursor; send the original query"))
+			}
+			// A cursor without a scope id continues the service scope that
+			// the verified payload names. The page reads no upstream source.
+			pageCtx, cancel := context.WithTimeout(ctx, a.Cfg.Limits.TotalTimeout)
+			defer cancel()
+			return a.serveIncidentContextCursorPage(pageCtx, "", in.Cursor)
+		}
 		switch {
 		case service == "" && host != "" && group == "":
 			return a.toolIncidentScope(ctx, scopeKindHost, host, common, time.Now())

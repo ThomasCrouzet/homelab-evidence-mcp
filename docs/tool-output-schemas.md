@@ -54,7 +54,20 @@ carries the same facts in pretty-printed JSON.
   response budget. `byte_size` measures the final text and structured payloads,
   so it includes the digits of `byte_size` itself, plus a documented 512-byte
   MCP envelope allowance. A result does not exceed its budget.
+- `has_more` and `next_cursor` are optional on `service_status`,
+  `incident_context`, `search_logs`, and `failed_crons`. They are present when
+  item selection or the byte budget omitted retained items. `has_more` is a
+  boolean and `next_cursor` is a signed base64 string that the client must not
+  parse or change. Every cursor page states `has_more`, including the last page
+  with false. A response without omitted items omits both fields. See
+  [cursor pagination](tools.md#cursor-pagination).
 - `service_id` is optional and identifies a per-binding source outcome.
+- `item_count` of a source outcome counts the items that the source collected
+  on `service_status`, `failed_crons`, and `incident_context`, and the items of
+  the source in the response on `search_logs`. A cursor page of the first three
+  tools keeps the count of the original call. A cursor page of `search_logs`
+  states the count of the items of the page, and its timestamp counters keep
+  the counts of the original call.
 - `discarded` counts unusable source records. `cache_state` is `hit`, `miss`,
   `mixed`, `coalesced`, or `disabled`; `cache_age_seconds` is optional.
 - Compact `incident_context` adds `compact`, `byte_budget`, `byte_size`,
@@ -97,6 +110,14 @@ stable `reason` from this closed set:
   another tool or correct the configuration.
 - `evidence_not_found`: the evidence id expired or was evicted. Collect the
   evidence again.
+- `invalid_cursor`: the cursor is malformed, forged, or bound to another tool,
+  scope, window, filter, limit, or configuration. A server restart also reports
+  this reason, because the signing key is process-local. Send the original
+  query again.
+- `cursor_expired`: the cursor expired, or its page store entry expired or was
+  evicted from the bounded store. Send the original query again.
+- `cursor_page_limit`: the cursor names a page beyond the retained items. Send
+  the original query again.
 - `response_budget_exceeded`: the response cannot fit the byte budget. Narrow
   the window or lower `max_items`.
 - `concurrent_tool_limit`: the concurrent tool budget is full. Retry after
