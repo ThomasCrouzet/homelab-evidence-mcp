@@ -1,0 +1,27 @@
+{
+  "status": "success",
+  "data": {
+    "resultType": "streams",
+    "result": [
+      {
+        "stream": {
+          "container": "media"
+        },
+        "values": [
+          [
+            "1784945400000000000",
+            "level=error write /data/segments/0001.log: no space left on device"
+          ],
+          [
+            "1784945460000000000",
+            "level=error fsync /data: no space left on device"
+          ],
+          [
+            "1784945520000000000",
+            "level=info compaction deferred until space is free"
+          ]
+        ]
+      }
+    ]
+  }
+}

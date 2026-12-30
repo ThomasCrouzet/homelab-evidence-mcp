@@ -1,0 +1,23 @@
+{
+  "status": "success",
+  "data": {
+    "resultType": "streams",
+    "result": [
+      {
+        "stream": {
+          "container": "media"
+        },
+        "values": [
+          [
+            "1784945460000000000",
+            "level=info request completed status=200"
+          ],
+          [
+            "1784945580000000000",
+            "level=error request failed status=503"
+          ]
+        ]
+      }
+    ]
+  }
+}

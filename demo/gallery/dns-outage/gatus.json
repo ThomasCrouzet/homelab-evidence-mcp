@@ -1,0 +1,21 @@
+[
+  {
+    "name": "Media app",
+    "group": "media",
+    "key": "media-app",
+    "results": [
+      {
+        "success": true,
+        "status": 200,
+        "timestamp": "2026-07-25T02:05:00Z"
+      },
+      {
+        "success": false,
+        "timestamp": "2026-07-25T02:14:00Z",
+        "errors": [
+          "dial tcp: lookup api.example.internal: no such host"
+        ]
+      }
+    ]
+  }
+]
