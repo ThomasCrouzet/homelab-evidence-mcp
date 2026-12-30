@@ -74,6 +74,10 @@ every leak, so a reviewer must read each record.
 Do not create a record from a fixture. Do not create a record from a replay.
 Do not create a record for a source that the server cannot read with HTTP GET.
 
+A version string that `--doctor` reports comes from one opt-in read. It is not
+a verification record. Only a sanitized record on this page can support a live
+claim about an adapter.
+
 ## Records
 
 No live record exists. The corpus has no live-verified source.

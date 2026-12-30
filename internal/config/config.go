@@ -197,6 +197,11 @@ type Source struct {
 	Auth *AuthConfig
 	// Headers contains only static headers without secrets.
 	Headers map[string]string
+	// VersionRoute is the opt-in fixed GET route that reports the upstream
+	// version in the doctor output. Empty deactivates the version request.
+	// The route stays relative to the registered destination, so it cannot
+	// change the destination, the method, or the credential scope.
+	VersionRoute string
 }
 
 // Service contains one registry entry.
@@ -309,6 +314,7 @@ type fileSource struct {
 	Kind                  string            `yaml:"kind"`
 	BaseURL               string            `yaml:"base_url"`
 	APIVersion            string            `yaml:"api_version"`
+	VersionRoute          string            `yaml:"version_route"`
 	CAFile                string            `yaml:"ca_file"`
 	ClientCertFile        string            `yaml:"client_cert_file"`
 	ClientKeyFile         string            `yaml:"client_key_file"`
@@ -879,6 +885,28 @@ func parseSource(name string, fs fileSource, keys func() yamlKeys) (Source, Vali
 			errs = append(errs, ValidationError{"sources." + name + ".api_version", "base_url already contains an API version prefix"})
 		}
 	}
+	// The version route is an opt-in fixed GET path of the registered
+	// destination. The checks use the raw value, like the mTLS file
+	// references, so the schema pattern gives the same verdict. They refuse
+	// a value that could retarget the request.
+	versionRoute := fs.VersionRoute
+	if versionRoute != "" && strings.TrimSpace(versionRoute) == "" {
+		errs = append(errs, ValidationError{"sources." + name + ".version_route", "must not be blank"})
+	}
+	if versionRoute != "" {
+		switch {
+		case len([]rune(versionRoute)) > 1024:
+			errs = append(errs, ValidationError{"sources." + name + ".version_route", "must be a path of at most 1024 characters"})
+		case !strings.HasPrefix(versionRoute, "/") || strings.HasPrefix(versionRoute, "//"):
+			errs = append(errs, ValidationError{"sources." + name + ".version_route", "must be a relative path that starts with one slash"})
+		case strings.ContainsAny(versionRoute, "?#"):
+			errs = append(errs, ValidationError{"sources." + name + ".version_route", "must not contain a query string or a fragment"})
+		case strings.IndexFunc(versionRoute, unicode.IsSpace) >= 0:
+			errs = append(errs, ValidationError{"sources." + name + ".version_route", "must not contain whitespace"})
+		case invalidLockedPath(versionRoute):
+			errs = append(errs, ValidationError{"sources." + name + ".version_route", "path contains a control character, backslash, or dot segment"})
+		}
+	}
 	if fs.CAFile != "" {
 		if len([]rune(fs.CAFile)) > 4096 || hasControl(fs.CAFile) {
 			errs = append(errs, ValidationError{"sources." + name + ".ca_file", "must be a valid path of at most 4096 characters"})
@@ -1065,6 +1093,7 @@ func parseSource(name string, fs fileSource, keys func() yamlKeys) (Source, Vali
 		Kind:                  kind,
 		BaseURL:               strings.TrimRight(base, "/"),
 		APIVersion:            apiVersion,
+		VersionRoute:          versionRoute,
 		MaxRequestsPerMinute:  perMinute,
 		MaxConcurrentRequests: inFlight,
 		FreshnessProfile:      profile,

@@ -47,6 +47,10 @@ type DoctorSource struct {
 	Capabilities    []string        `json:"capabilities"`
 	Bindings        []DoctorBinding `json:"bindings"`
 	OmittedBindings int             `json:"omitted_bindings,omitempty"`
+	// UpstreamVersion reports the opt-in version check of the source. It is
+	// nil when the source sets no version_route. The check is additional
+	// information: it does not change the source status or the completeness.
+	UpstreamVersion *DoctorVersion `json:"upstream_version,omitempty"`
 }
 
 // DoctorReport is the machine-readable result of a network diagnostic.
@@ -131,6 +135,42 @@ func (a *App) Doctor(ctx context.Context) DoctorReport {
 	close(services)
 	wg.Wait()
 
+	// The version check runs one opt-in read per source that sets
+	// version_route, bound or unbound. The source retry policy can repeat
+	// the GET of a read. The phase builds its own worker pool with the same
+	// cap as the binding phase.
+	versionNames := make([]string, 0, len(names))
+	for _, name := range names {
+		if a.Cfg.Sources[name].VersionRoute != "" {
+			versionNames = append(versionNames, name)
+		}
+	}
+	if len(versionNames) > 0 {
+		var vwg sync.WaitGroup
+		versions := make(chan string)
+		vworkers := len(versionNames)
+		if vworkers > maxWorkers {
+			vworkers = maxWorkers
+		}
+		for worker := 0; worker < vworkers; worker++ {
+			vwg.Add(1)
+			go func() {
+				defer vwg.Done()
+				for name := range versions {
+					result := a.checkSourceVersion(ctx, name, a.Cfg.Sources[name])
+					mu.Lock()
+					byName[name].UpstreamVersion = &result
+					mu.Unlock()
+				}
+			}()
+		}
+		for _, name := range versionNames {
+			versions <- name
+		}
+		close(versions)
+		vwg.Wait()
+	}
+
 	report := DoctorReport{
 		Version:       version.Version,
 		Transport:     "stdio",
@@ -156,7 +196,7 @@ func (a *App) Doctor(ctx context.Context) DoctorReport {
 		case "unbound":
 			source.Complete = true
 			report.Warnings = append(report.Warnings,
-				"source "+name+" has no service binding; no source request was made")
+				"source "+name+" has no service binding; no binding request was made")
 		default:
 			source.Complete = false
 			report.Complete = false

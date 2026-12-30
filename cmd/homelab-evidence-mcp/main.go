@@ -274,6 +274,20 @@ func writeDoctorHuman(out io.Writer, report mcpserver.DoctorReport) {
 		_, _ = fmt.Fprintf(out, "source %s (%s): status=%s reason=%s complete=%v capabilities=%s\n",
 			source.Name, source.Kind, source.Status, source.Reason, source.Complete,
 			strings.Join(source.Capabilities, ","))
+		if source.UpstreamVersion != nil {
+			version := source.UpstreamVersion
+			line := "  upstream version: status=" + version.Status
+			if version.Reason != "" {
+				line += " reason=" + version.Reason
+			}
+			if version.Version != "" {
+				line += " version=" + version.Version
+			}
+			if version.Error != "" {
+				line += " error=" + version.Error
+			}
+			_, _ = fmt.Fprintln(out, line)
+		}
 		for _, binding := range source.Bindings {
 			_, _ = fmt.Fprintf(out, "  service %s: status=%s reason=%s complete=%v items=%d\n",
 				binding.ServiceID, binding.Status, binding.Reason, binding.Complete, binding.ItemCount)

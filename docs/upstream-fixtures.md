@@ -18,7 +18,9 @@ Loki, Healthchecks, Beszel, and ntfy, 2026-12-22 for all other adapters, and
 The current corpus has no live-verified combination. Every adapter has at least
 one documented replay. The fixture files and provenance are under
 `internal/adapters/upstream/testdata/`. A live claim needs a sanitized record;
-see [verification records](verification-records.md).
+see [verification records](verification-records.md). A version string that the
+doctor reports does not change the compatibility level of an adapter row. Only
+a sanitized verification record supports a live claim.
 
 ## Matrix
 

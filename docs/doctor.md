@@ -29,6 +29,7 @@ and resolve no credential. See [configuration.md](configuration.md).
 ## Output
 
 The human output gives one line per source and one line per service binding.
+A source that sets `version_route` adds one `upstream version:` line.
 Each line includes status, reason, and completeness. A source line adds the
 capabilities. A binding line adds the item count. Each recommendation adds one
 line with its code, text, and measured input.
@@ -55,13 +56,20 @@ The JSON output has this shape:
           "complete": true,
           "item_count": 1
         }
-      ]
+      ],
+      "upstream_version": {
+        "status": "ok",
+        "version": "5.38.0"
+      }
     }
   ]
 }
 ```
 
 A `warnings` list follows `sources` when the report has a warning.
+
+A source row adds an `upstream_version` object only when the source sets
+`version_route`. See [Upstream version check](#upstream-version-check).
 
 The report contains logical source names and sanitized errors. It does not
 contain base URLs, tokens, selectors, UUIDs, or notification bodies.
@@ -103,7 +111,8 @@ A source status is `ok`, `partial`, `timeout`, `canceled`, `error`, or `unbound`
 A binding uses the source outcome status from the
 [evidence model](evidence-model.md#outcome-and-coverage).
 
-- `unbound` means the source has no service binding. No request is made.
+- `unbound` means the source has no service binding. No binding request is
+  made. A source that sets `version_route` still sends its version request.
 - `partial` means that the worst binding is incomplete, but no binding failed.
   A source with one failed binding and one successful binding is `error`.
 - A responsive HTTP server is not enough. A binding that selects no object is
@@ -141,6 +150,49 @@ The doctor reads Gotify messages and metrics samples with the limits of the
 evidence tools. A read with more records than `limits.max_evidence_items` remains
 incomplete with `truncated`.
 
+## Upstream version check
+
+A source can set `version_route` to one fixed GET path. A loki source can use
+`/loki/api/v1/status/buildinfo`, which [the Loki page](sources/loki.md) names.
+The route is opt-in. A source without it sends no version request. Set it only
+where the adapter documentation names a safe GET endpoint.
+
+When the route is set, `--doctor` sends a GET request for that source. The
+source retry policy applies, so one run sends up to `retry.max_attempts`
+requests to the route. Each attempt spends the rate and concurrency limits of
+the source. The request uses the same locked HTTP client, the same registered
+destination, and the same credential headers as the adapter reads of the
+source. It cannot change the destination, the method, or the credential scope.
+The per-source rate limit, the concurrency limit, and
+`limits.per_source_timeout` bound it. The route must be a relative path. It
+cannot hold a query string, a fragment, or a dot segment.
+
+The route must answer with one of these shapes:
+
+- A JSON object with a top-level `version` or `Version` string field.
+- A plain text body that holds only the version string.
+
+The version string must start with a letter or a digit. It can use only
+letters, digits, `.`, `_`, `+`, and `-`, with at most 64 characters. Any other
+body is malformed.
+
+The source row adds an `upstream_version` object with `status`, `reason`,
+`error`, and `version` fields. The human output adds one `upstream version:`
+line for that source. The status and the reason use the source outcome
+vocabulary of the [evidence model](evidence-model.md#outcome-and-coverage).
+Errors are redacted like every other doctor error. The doctor redacts the
+version string before it reports it.
+
+The version check is additional information. It does not change the source
+status, the report completeness, or the exit code. It runs for a bound and an
+unbound source, because the operator enabled it on the source itself.
+
+A reported version string comes from one opt-in read. The read bypasses the
+source cache, so each doctor run reads the route again. It is not a live
+verification of the adapter. Only a sanitized verification record can support
+a live claim. See [verification records](verification-records.md) and
+[upstream fixtures](upstream-fixtures.md).
+
 ## Deadlines
 
 `--doctor` uses the configured `limits.per_source_timeout` for each adapter call
@@ -159,7 +211,8 @@ binding in one run.
   diagnostically complete. Unbound sources produce a warning and do not fail
   the command.
 - `1`: a source failed or a binding is incomplete. The report still lists all
-  sources that answered.
+  sources that answered. A failed version check does not produce this exit
+  code. It stays visible in the report.
 - `2`: usage or configuration error, including a bad flag combination, a
   configuration load failure, or a startup prerequisite failure. The doctor
   performed no source diagnostics in this case.
@@ -177,7 +230,10 @@ The command exits before an MCP session starts. It needs no daemon.
 The doctor runs at most `limits.max_concurrent_sources` service bindings at
 once. The default is 8. It reports at most 100 bindings per source and sets
 `omitted_bindings` with a warning above that limit. The source status still
-summarizes every checked binding.
+summarizes every checked binding. The version check sends at most
+`retry.max_attempts` requests per source. Without a retry block, it sends one
+request. Each attempt counts toward the rate and concurrency limits of the
+source.
 
 `--doctor` converts snapshots and logs like the MCP tools. It does not prove that
 a credential is read-only at the upstream service. A successful ntfy check does

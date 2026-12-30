@@ -75,6 +75,13 @@ type App struct {
 	reported *registry.Catalog
 	// clients holds the adapter of each configured source by kind and name.
 	clients map[evidence.SourceKind]map[string]any
+	// httpBySource gives the locked HTTP client of each configured source by
+	// name. A source with an isolated client keeps that client here.
+	httpBySource map[string]*httpx.LockedClient
+	// headersBySource gives the request headers of each configured source by
+	// name, including the resolved credential headers. The doctor version
+	// check reuses them, so the version request keeps the credential scope.
+	headersBySource map[string]map[string]string
 
 	budget *toolBudget
 }
@@ -325,6 +332,8 @@ func newAppWithClock(catalog *registry.Catalog, cfg *config.Config, log *slog.Lo
 		catalog:           catalog,
 		reported:          reported,
 		clients:           make(map[evidence.SourceKind]map[string]any, len(cfg.Sources)),
+		httpBySource:      make(map[string]*httpx.LockedClient, len(cfg.Sources)),
+		headersBySource:   headersBySource,
 		budget:            newToolBudget(cfg.Limits.MaxToolCallsPerMinute, cfg.Limits.MaxConcurrentTools, recorder),
 	}
 	for name, src := range cfg.Sources {
@@ -399,6 +408,7 @@ func newAppWithClock(catalog *registry.Catalog, cfg *config.Config, log *slog.Lo
 			app.clients[kind.Name] = make(map[string]any, 1)
 		}
 		app.clients[kind.Name][name] = adapter
+		app.httpBySource[name] = client
 	}
 	if cfg.Limits.WarnEmptyBindings {
 		for _, svc := range cfg.Services {

@@ -93,3 +93,10 @@ The Loki adapter has this behavior:
   The operator states this value, because the adapter cannot read a retention
   from the server. A more specific loss, such as a truncation or a discarded
   record, replaces the reason.
+
+## Upstream version
+
+The doctor command can read the build information of the server. Set
+`version_route: /loki/api/v1/status/buildinfo` on the source to opt in. Loki
+serves this GET route, and the JSON body holds a top-level `version` string.
+See [the doctor command](../doctor.md) for the version check.

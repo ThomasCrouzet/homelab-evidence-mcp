@@ -8,6 +8,19 @@ This file records project changes. Its format uses
 
 ### Added
 
+- Add the opt-in `version_route` source setting. `--doctor` sends a GET
+  request to that fixed path for each source that sets it, and reports the
+  parsed upstream version in the human and JSON output as
+  `upstream_version`. The source retry policy applies, so one run sends up to
+  `retry.max_attempts` requests. The request uses the same locked client,
+  registered destination, and credential headers as the adapter reads of the
+  source, and the existing source limits and the per-source timeout bound it.
+  The read bypasses the source cache. A source without the setting sends no
+  version request. The check is additional information: it does not change
+  the source status, the report completeness, or the exit code. Errors use
+  the source outcome vocabulary and stay redacted. A reported version string
+  is not a live verification; only a sanitized verification record supports a
+  live claim. See `docs/doctor.md`.
 - Expose process-local runtime metrics in `evidence_capabilities` under
   `runtime_metrics`. The counters cover upstream latency, queue wait, retries,
   timeouts, budget rejections, decoded bytes, truncated items, redaction work,
