@@ -268,17 +268,20 @@ This file records project changes. Its format uses
   repository. The checks ran the checksum-verified published v0.4.0 binary
   against disposable services with synthetic data and generated credentials on
   a loopback binding. Each record compares the evidence items with the raw
-  upstream response, and the checks covered the documented minimum credential
-  scope, a wrong credential, and a stopped service for gatus, loki,
-  healthchecks, beszel, prometheus, ntfy, alertmanager, uptimekuma, scrutiny,
-  and gotify. No adapter defect was found. One upstream behavior is now
-  documented: a wrong Beszel token answers HTTP 200 with an empty list,
-  because PocketBase resolves an unsatisfied list rule as a filter, so the
-  adapter reports `unmatched_binding` with `complete: false`. The
+  upstream response, and the checks covered a wrong credential and a stopped
+  service for gatus, loki, healthchecks, beszel, prometheus, ntfy,
+  alertmanager, uptimekuma, scrutiny, and gotify. Nine of the ten checks used
+  the documented minimum credential scope of their source page. The gotify
+  check used the client token alone, without the documented reverse proxy
+  rule, and its record states the scope that ran. No adapter defect was
+  found. One upstream behavior is now documented: a wrong Beszel token answers
+  HTTP 200 with an empty list, because PocketBase resolves an unsatisfied list
+  rule as a filter, so the adapter reports `unmatched_binding` with
+  `complete: false`. The
   compatibility rows of the ten adapters in `docs/upstream-fixtures.md` now
   claim `live-verified` and name their record, and the offline replays stay as
   proof. The `internal/docscheck` tests follow the new rows: the
-  unsupported-claim cases use the Docker row, which stays unverified, and the
+  unsupported-claim cases move to a row that stays unverified, and the
   release-order walk updates the records page with the release.
 - Add live verification records for seven more adapters against release
   v0.4.0, for issues #262, #239, #245, and #251. The records VR-0011 through

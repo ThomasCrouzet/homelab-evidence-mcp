@@ -239,7 +239,7 @@ func TestUnsupportedClaims(t *testing.T) {
 		{"live source, old record", withRecord(strings.Replace(record, release, "v0.0.1", 1)), noRecord},
 		{"live source, other record", withRecord(strings.Replace(record, "proxmox", "ntfy", 1)), noRecord},
 		{"live source, no evidence", withRecord(strings.Replace(record, "Evidence: private", "", 1)), noRecord},
-		{"live claim after a replay level", func(s *state) {
+		{"live claim on an unverified row", func(s *state) {
 			s.fixtures = strings.Replace(s.fixtures, "Gap: no live node, token ACL, or task retention check", "Also live-verified.", 1)
 		}, "states unverified and also claims"},
 	}

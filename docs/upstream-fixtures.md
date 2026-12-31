@@ -1,10 +1,11 @@
 # Upstream compatibility matrix
 
 This page records what the project verifies for each adapter. It separates test
-replays from live execution. The review date is 2026-11-05 for Gatus, Docker,
-Loki, Healthchecks, Beszel, and ntfy, 2026-12-22 for all other adapters, and
-2026-12-29 for the metrics profile fixtures. The live checks of release v0.4.0
-ran on 2026-12-31.
+replays from live execution. The fixture review date is 2026-11-05 for Gatus,
+Docker, Loki, Healthchecks, Beszel, and ntfy, 2026-12-22 for all other
+adapters, and 2026-12-29 for the metrics profile fixtures. The live checks of
+release v0.4.0 ran on 2026-12-31. A live-verified row names its record, and
+the record states the check date.
 
 ## Verification levels
 
@@ -168,10 +169,12 @@ release that the live check used.
   `internal/adapters/upstream/testdata/proxmox/`
   Access path: `GET /cluster/resources`, `GET /nodes/{node}/status`,
   `GET /nodes/{node}/storage`, and `GET /nodes/{node}/tasks`
-  Gap: no live node, token ACL, or task retention check. The API document does
-  not state its own exact version string. The source read at 2026-12-22 shows
-  that `since` and `until` compare `starttime` only (`PVE/API2/Tasks.pm`, lines
-  196-197), and that a running task has no `endtime` (same file, line 233).
+  Gap: no live node, token ACL, or task retention check. No record is possible
+  because no disposable Proxmox VE server was available for the check. The API
+  document does not state its own exact version string. The source read at
+  2026-12-22 shows that `since` and `until` compare `starttime` only
+  (`PVE/API2/Tasks.pm`, lines 196-197), and that a running task has no `endtime`
+  (same file, line 233).
 - **ProxmoxBackup**:
   Compatibility: unverified
   Upstream version: Proxmox Backup Server 4.2.15-1
@@ -180,10 +183,12 @@ release that the live check used.
   of an empty task list and a stale backup task
   Access path: `GET /status/datastore-usage`, `GET /admin/datastore`, and
   `GET /nodes/{node}/tasks` with `pbs_api_token`
-  Gap: no live check. `GET /version` is documented but the adapter does not call
-  it. The token needs the `Audit` role on `/system/tasks` to see tasks of other
-  users. The adapter never calls `stop_task`. The source read at 2026-12-22 shows
-  that `since` filters on `starttime` and stops on a task that ended before it
+  Gap: no live check. No record is possible because no disposable Proxmox
+  Backup Server was available for the check. `GET /version` is documented but
+  the adapter does not call it. The token needs the `Audit` role on
+  `/system/tasks` to see tasks of other users. The adapter never calls
+  `stop_task`. The source read at 2026-12-22 shows that `since` filters on
+  `starttime` and stops on a task that ended before it
   (`src/api2/node/tasks.rs`, lines 550-572), and that a running task has no
   state, so it has no end time.
 - **OPNsense**:
@@ -196,9 +201,10 @@ release that the live check used.
   `GET /api/routes/gateway/status`,
   `GET /api/interfaces/overview/interfacesInfo`, and
   `GET /api/core/service/search` with basic authentication
-  Gap: no live check. The adapter never calls `/api/core/system/status`, a log
-  route, or a route that needs `POST`. The firmware state is as fresh as the
-  last `firmware check`
+  Gap: no live check. No record is possible because no disposable OPNsense
+  firewall was available for the check. The adapter never calls
+  `/api/core/system/status`, a log route, or a route that needs `POST`. The
+  firmware state is as fresh as the last `firmware check`
 - **AdGuardHome**:
   Compatibility: live-verified
   Upstream version: AdGuard Home v1.0.3
@@ -286,10 +292,11 @@ release that the live check used.
   `GET /v1/sites/{siteId}/devices/{deviceId}/statistics/latest`, and
   `GET /v1/sites/{siteId}/clients?limit=0&offset=0` on a local console, with
   `X-API-KEY` authentication
-  Gap: no live console check. The API key has full controller authority and no
-  read-only role. The adapter reads no client record and no cloud connector
-  host. The first Network release that exposed `/proxy/network/integration` is
-  not verified
+  Gap: no live console check. No record is possible because no disposable UniFi
+  console was available for the check. The API key has full controller authority
+  and no read-only role. The adapter reads no client record and no cloud
+  connector host. The first Network release that exposed
+  `/proxy/network/integration` is not verified
 - **UptimeKuma**:
   Compatibility: live-verified
   Upstream version: Uptime Kuma 2.5.13 (public status page)
