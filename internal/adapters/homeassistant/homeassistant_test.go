@@ -683,6 +683,33 @@ func TestWindowInvalidHistoryBodyNextToLogbookItemIsPartial(t *testing.T) {
 	}
 }
 
+// One damaged element next to a good one keeps the good rows. The read counts
+// the damaged element and reports it.
+func TestWindowKeepsGoodRowsNextToADamagedElement(t *testing.T) {
+	anchor := testNow.Add(-5 * time.Minute)
+	entry := `{"when":` + jsonString(anchor.Format(time.RFC3339Nano)) + `,"state":"on","entity_id":"` + fixtureEntity + `","name":"n"}`
+	binding := Binding{Entities: []string{fixtureEntity}, Logbook: true, LogbookLimit: 100}
+	for _, damaged := range []string{"null", "[]", `"text"`} {
+		srv := newTestServer(t, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte("[" + damaged + "," + entry + "]"))
+		})
+		result, err := srv.client.Window(context.Background(), "boiler", binding, anchor.Add(-time.Hour), anchor.Add(time.Hour), 50)
+		if err != nil {
+			t.Fatalf("logbook with %s: %v", damaged, err)
+		}
+		if len(result.Items) != 1 || result.Discarded != 1 {
+			t.Fatalf("logbook with %s gives %d items and %d discarded, want 1 and 1", damaged, len(result.Items), result.Discarded)
+		}
+	}
+	row := `[{"entity_id":"` + fixtureEntity + `","state":"on","last_changed":` + jsonString(anchor.Format(time.RFC3339Nano)) + `}]`
+	for _, damaged := range []string{"null", "{}", `"text"`} {
+		rows, empty, discarded, err := decodeHistory([]byte("["+damaged+","+row+"]"), []string{fixtureEntity}, anchor.Add(-time.Hour), anchor.Add(time.Hour))
+		if err != nil || empty || discarded != 1 || len(rows[fixtureEntity]) != 1 {
+			t.Fatalf("history with %s gives rows %v, empty %v, discarded %d, error %v", damaged, rows, empty, discarded, err)
+		}
+	}
+}
+
 // Each body holds personal data, so no read goes in the source response cache.
 func TestReadsStayOutOfTheSourceCache(t *testing.T) {
 	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {

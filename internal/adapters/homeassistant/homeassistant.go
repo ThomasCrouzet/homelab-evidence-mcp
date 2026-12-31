@@ -600,10 +600,11 @@ func historyEntityChunks(entities []string) [][]string {
 // array by the entity id of its first row and never by its position. Rows are
 // either full state objects or reduced objects with state and last_changed. A
 // row that repeats the last change is an attribute update and not a change.
-// A body that is not an array of lists is not the documented shape, so the
-// route failed and the error says so; an unreadable answer is not an empty
-// history. A real empty array keeps its meaning. A row inside a list that does
-// not decode counts as a discarded record.
+// A body that is not an array, or an array that holds no list at all, is not
+// the documented shape, so the route failed and the error says so; an
+// unreadable answer is not an empty history. A real empty array keeps its
+// meaning. A damaged element next to a good one, or a row that does not decode,
+// counts as a discarded record, so the good rows stay.
 func decodeHistory(body []byte, entities []string, start, end time.Time) (map[string][]stateRow, bool, int, error) {
 	trimmed := bytes.TrimSpace(body)
 	if len(trimmed) == 0 {
@@ -622,15 +623,13 @@ func decodeHistory(body []byte, entities []string, start, end time.Time) (map[st
 		known[entity] = true
 	}
 	rows := make(map[string][]stateRow, len(entities))
-	discarded := 0
+	discarded, misshapen := 0, 0
 	for _, rawInner := range outer {
 		var inner []json.RawMessage
-		if isNull(rawInner) {
-			return nil, false, 0, errors.New("home_assistant history decode: invalid response")
-		}
-		if err := json.Unmarshal(rawInner, &inner); err != nil {
-			// An element that is not a list is not the documented shape.
-			return nil, false, 0, errors.New("home_assistant history decode: invalid response")
+		if err := json.Unmarshal(rawInner, &inner); err != nil || inner == nil {
+			misshapen++
+			discarded++
+			continue
 		}
 		if len(inner) == 0 {
 			discarded++
@@ -657,6 +656,9 @@ func decodeHistory(body []byte, entities []string, start, end time.Time) (map[st
 			}
 			rows[entity] = append(entityRows, row)
 		}
+	}
+	if misshapen > 0 && misshapen == len(outer) {
+		return nil, false, 0, errors.New("home_assistant history decode: invalid response")
 	}
 	return rows, len(outer) == 0, discarded, nil
 }
@@ -734,10 +736,11 @@ type logbookRow struct {
 
 // decodeLogbook reads only the when field of each logbook entry. It never
 // reads text, name, message, state, entity_id, domain or attributes of the
-// upstream entry. A body that is not an array of entry objects is not the
-// documented shape, so the route failed and the error says so; an unreadable
-// answer is not an empty logbook. A real empty array keeps its meaning. An
-// entry without a usable when counts as a discarded record.
+// upstream entry. A body that is not an array, or an array that holds no entry
+// object at all, is not the documented shape, so the route failed and the error
+// says so; an unreadable answer is not an empty logbook. A real empty array
+// keeps its meaning. A damaged entry next to a good one, or an entry without a
+// usable when, counts as a discarded record, so the good entries stay.
 func decodeLogbook(body []byte) ([]logbookRow, bool, int, error) {
 	trimmed := bytes.TrimSpace(body)
 	if len(trimmed) == 0 {
@@ -753,15 +756,13 @@ func decodeLogbook(body []byte) ([]logbookRow, bool, int, error) {
 	}
 	emptyResponse := len(entries) == 0
 	var rows []logbookRow
-	discarded := 0
+	discarded, misshapen := 0, 0
 	for _, raw := range entries {
-		if isNull(raw) {
-			// An element that is not an object is not the documented shape.
-			return nil, false, 0, errors.New("home_assistant logbook decode: invalid response")
-		}
 		var fields map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &fields); err != nil {
-			return nil, false, 0, errors.New("home_assistant logbook decode: invalid response")
+		if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+			misshapen++
+			discarded++
+			continue
 		}
 		rawWhen, ok := fields["when"]
 		if !ok {
@@ -779,6 +780,9 @@ func decodeLogbook(body []byte) ([]logbookRow, bool, int, error) {
 			continue
 		}
 		rows = append(rows, logbookRow{at: parsed.at})
+	}
+	if misshapen > 0 && misshapen == len(entries) {
+		return nil, false, 0, errors.New("home_assistant logbook decode: invalid response")
 	}
 	return rows, emptyResponse, discarded, nil
 }
