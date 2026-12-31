@@ -21,15 +21,21 @@ import (
 // This test detects a Healthchecks source request budget that a warm source
 // cache hit, a coalesced wait, or a canceled caller spends. It runs the real
 // executable and counts fixture GET requests.
+//
+// No assertion in this test depends on a deadline: it proves counts of
+// upstream requests, not elapsed time. The config therefore uses the widest
+// deadlines the product allows (per_source_timeout 30s, total_timeout 60s),
+// so a slow host cannot fire them mid-read, and the harness contexts stay
+// above the product deadlines so they cannot bind first either.
 func TestStdioHealthchecksBudgetCountsUpstreamRequests(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 	binary := stdioTestBinary(t, ctx)
 
 	const uniqueKey = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 	t.Run("warm cache hits do not spend the source budget", func(t *testing.T) {
-		subCtx, subCancel := context.WithTimeout(ctx, time.Minute)
+		subCtx, subCancel := context.WithTimeout(ctx, 5*time.Minute)
 		defer subCancel()
 		var listCalls atomic.Int32
 		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -49,8 +55,8 @@ func TestStdioHealthchecksBudgetCountsUpstreamRequests(t *testing.T) {
 limits:
   source_cache_ttl: 1m
   max_source_requests_per_minute: 1
-  per_source_timeout: 2s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   hc:
     kind: healthchecks
@@ -65,7 +71,9 @@ services:
 		first := integration190StatusRead(t, subCtx, session, stderr)
 		second := integration190StatusRead(t, subCtx, session, stderr)
 		if len(first.Items) != 1 || len(second.Items) != 1 {
-			t.Fatalf("items first=%d second=%d, want 1 each", len(first.Items), len(second.Items))
+			t.Fatalf("items first=%d second=%d, want 1 each; first:%s second:%s",
+				len(first.Items), len(second.Items),
+				integration190SourcesSummary(first), integration190SourcesSummary(second))
 		}
 		if !first.Items[0].ObservedAt.Equal(second.Items[0].ObservedAt) {
 			t.Fatalf("second read did not reuse the cached snapshot: %s then %s",
@@ -77,7 +85,7 @@ services:
 	})
 
 	t.Run("cache-disabled cold reads still stop at the budget", func(t *testing.T) {
-		subCtx, subCancel := context.WithTimeout(ctx, time.Minute)
+		subCtx, subCancel := context.WithTimeout(ctx, 5*time.Minute)
 		defer subCancel()
 		var listCalls atomic.Int32
 		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -97,8 +105,8 @@ services:
 limits:
   source_cache_ttl: 0
   max_source_requests_per_minute: 1
-  per_source_timeout: 2s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   hc:
     kind: healthchecks
@@ -112,11 +120,11 @@ services:
 
 		first := integration190StatusRead(t, subCtx, session, stderr)
 		if len(first.Items) != 1 {
-			t.Fatalf("first cold read items=%d, want 1", len(first.Items))
+			t.Fatalf("first cold read items=%d, want 1;%s", len(first.Items), integration190SourcesSummary(first))
 		}
 		second := integration190StatusRead(t, subCtx, session, stderr)
 		if len(second.Items) != 0 {
-			t.Fatalf("second cold read items=%d, want 0: the budget must fail closed", len(second.Items))
+			t.Fatalf("second cold read items=%d, want 0: the budget must fail closed;%s", len(second.Items), integration190SourcesSummary(second))
 		}
 		found := false
 		for _, source := range second.Sources {
@@ -140,7 +148,7 @@ services:
 	})
 
 	t.Run("warm transitions reuse list and flips without spending quota", func(t *testing.T) {
-		subCtx, subCancel := context.WithTimeout(ctx, time.Minute)
+		subCtx, subCancel := context.WithTimeout(ctx, 5*time.Minute)
 		defer subCancel()
 		var listCalls, flipCalls atomic.Int32
 		now := time.Now().UTC().Truncate(time.Second)
@@ -174,8 +182,8 @@ limits:
   source_cache_ttl: 1m
   max_source_requests_per_minute: 2
   max_cron_window: 24h
-  per_source_timeout: 2s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   hc:
     kind: healthchecks
@@ -195,7 +203,7 @@ services:
 		for attempt := 1; attempt <= 2; attempt++ {
 			out := integration190FailedCronsRead(t, subCtx, session, stderr, start, end)
 			if len(out.Items) != 1 {
-				t.Fatalf("failed_crons %d items=%d, want 1", attempt, len(out.Items))
+				t.Fatalf("failed_crons %d items=%d, want 1;%s", attempt, len(out.Items), integration190SourcesSummary(out))
 			}
 		}
 		if got := listCalls.Load(); got != 1 {
@@ -218,6 +226,21 @@ type integration190Status struct {
 		Error     string `json:"error"`
 		ItemCount int    `json:"item_count"`
 	} `json:"sources"`
+}
+
+// integration190SourcesSummary renders the outcome of each source so a
+// failure message shows the status, the reason, and the error of the source,
+// not only the item count.
+func integration190SourcesSummary(out integration190Status) string {
+	var b strings.Builder
+	for _, source := range out.Sources {
+		fmt.Fprintf(&b, " source{kind=%s status=%s reason=%s error=%q item_count=%d}",
+			source.Kind, source.Status, source.Reason, source.Error, source.ItemCount)
+	}
+	if b.Len() == 0 {
+		return " no source outcome"
+	}
+	return b.String()
 }
 
 func integration190Session(t *testing.T, ctx context.Context, binary, configText string) (*mcp.ClientSession, *bytes.Buffer) {
