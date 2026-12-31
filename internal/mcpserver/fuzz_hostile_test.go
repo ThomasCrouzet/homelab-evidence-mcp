@@ -73,7 +73,7 @@ func fuzzHostileKind(f *testing.F, name evidence.SourceKind) {
 			for _, problem := range run.problems {
 				t.Errorf("%s: %s", read, problem)
 			}
-			checkHostileAnswer(t, read, run.c.PlainText, body, result)
+			checkHostileAnswer(t, name, read, run.c.PlainText, body, result)
 			if t.Failed() {
 				return
 			}
@@ -87,9 +87,10 @@ func fuzzHostileKind(f *testing.F, name evidence.SourceKind) {
 // payload stays out of the error text, because an error that quotes the body
 // would disclose it. A body that is not valid JSON never reads as ok for a
 // kind that reads JSON, because an answer the adapter cannot read is a failed
-// route and not an empty result. An ok read names no item when the answer
-// holds nothing, because missing data stays missing.
-func checkHostileAnswer(t *testing.T, read conformanceRead, plainText bool, body string, result conformanceResult) {
+// route and not an empty result. A null answer never reads as ok, because
+// missing data stays missing. The history and the logbook of Home Assistant are
+// lists, so an answer that is not a list never reads as an empty one.
+func checkHostileAnswer(t *testing.T, kind evidence.SourceKind, read conformanceRead, plainText bool, body string, result conformanceResult) {
 	t.Helper()
 	for _, req := range result.requests {
 		// A server-side request keeps the address in the Host header, not in
@@ -123,9 +124,11 @@ func checkHostileAnswer(t *testing.T, read conformanceRead, plainText bool, body
 		t.Errorf("%s: a body that is not valid JSON gives status ok", read)
 		return
 	}
-	trimmed := strings.TrimSpace(body)
-	if result.outcome.ItemCount > 0 && (trimmed == "" || trimmed == "null") {
-		t.Errorf("%s: an ok read names %d items from an answer that holds nothing", read, result.outcome.ItemCount)
+	if strings.TrimSpace(body) == "null" {
+		t.Errorf("%s: a null answer gives status ok with %d items", read, result.outcome.ItemCount)
+	}
+	if kind == "home_assistant" && read == readWindow && !strings.HasPrefix(strings.TrimSpace(body), "[") {
+		t.Errorf("%s: an answer that is not a list gives status ok", read)
 	}
 }
 
@@ -136,7 +139,7 @@ func hostileSeeds(kind registry.Kind, c conformanceCase) []string {
 	seen := map[string]bool{}
 	var seeds []string
 	add := func(body string) {
-		if body != "" && !seen[body] {
+		if !seen[body] {
 			seen[body] = true
 			seeds = append(seeds, body)
 		}
@@ -156,6 +159,7 @@ func hostileSeeds(kind registry.Kind, c conformanceCase) []string {
 		add(rc.Partial)
 		add(rc.Truncated)
 	}
+	// The empty answer is a hostile answer too, so add keeps it.
 	for _, answer := range hostileAnswers() {
 		add(answer)
 	}
