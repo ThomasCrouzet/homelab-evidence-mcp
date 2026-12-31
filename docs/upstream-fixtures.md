@@ -3,7 +3,8 @@
 This page records what the project verifies for each adapter. It separates test
 replays from live execution. The review date is 2026-11-05 for Gatus, Docker,
 Loki, Healthchecks, Beszel, and ntfy, 2026-12-22 for all other adapters, and
-2026-12-29 for the metrics profile fixtures.
+2026-12-29 for the metrics profile fixtures. The live checks of release v0.4.0
+ran on 2026-12-31.
 
 ## Verification levels
 
@@ -15,8 +16,8 @@ Loki, Healthchecks, Beszel, and ntfy, 2026-12-22 for all other adapters, and
   example.
 - **Unverified**: no live check. The `Evidence:` line names the offline proof.
 
-The current corpus has no live-verified combination. Every adapter has at least
-one documented replay. The fixture files and provenance are under
+Ten adapters have a live-verified row for release v0.4.0, and every adapter has
+at least one documented replay. The fixture files and provenance are under
 `internal/adapters/upstream/testdata/`. A live claim needs a sanitized record;
 see [verification records](verification-records.md). A version string that the
 doctor reports does not change the compatibility level of an adapter row. Only
@@ -32,12 +33,16 @@ of the record. The version is the release that the fixture follows, or the
 release that the live check used.
 
 - **Gatus**:
-  Compatibility: unverified
+  Compatibility: live-verified
   Upstream version: Gatus v5.38.0
-  Evidence: documented replay of
-  `internal/adapters/upstream/testdata/gatus/statuses-v5.38.0.json`
+  Evidence: live record VR-0001; the documented replay of
+  `internal/adapters/upstream/testdata/gatus/statuses-v5.38.0.json` stays as
+  offline proof
   Access path: `GET /api/v1/endpoints/statuses` with an optional token
-  Gap: no live token-scope check
+  Gap: the live check read the public status route and proved the item
+  mapping, a wrong credential, and a stopped service. With security.basic the
+  route needs the full basic auth credential, because Gatus has no read-only
+  scope. No per-endpoint token scope exists to check
 - **Docker Engine**:
   Compatibility: unverified
   Upstream version: API v1.56 (docker-v29.9.3)
@@ -46,55 +51,76 @@ release that the live check used.
   Access path: `GET /containers/json?all=true` through a socket proxy
   Gap: the corpus does not prove that the proxy denies other methods
 - **Loki**:
-  Compatibility: unverified
+  Compatibility: live-verified
   Upstream version: Loki v3.7.9
-  Evidence: documented replay of
-  `internal/adapters/upstream/testdata/loki/query-range-v3.7.9.json`
+  Evidence: live record VR-0002; the documented replay of
+  `internal/adapters/upstream/testdata/loki/query-range-v3.7.9.json` stays as
+  offline proof
   Access path: `GET /loki/api/v1/query_range` with an optional token
-  Gap: no live tenant or token-scope check
+  Gap: the live check read the query route through a GET-only proxy and proved
+  three log lines with exact source timestamps, a wrong token, and a stopped
+  service. The v0.4.0 binding has no retention key, because that key was added
+  after v0.4.0. No live tenant check ran
 - **Healthchecks**:
-  Compatibility: unverified
+  Compatibility: live-verified
   Upstream version: Healthchecks v5.0.3 (Management API v3)
-  Evidence: documented replay of
+  Evidence: live record VR-0003; the documented replay of
   `internal/adapters/upstream/testdata/healthchecks/checks-v3-readonly.json`
+  stays as offline proof
   Access path: `GET /api/v3/checks/` with a read-only API key
-  Gap: the fixture decodes `unique_key`, but it does not prove that the key is
-  read-only at the server
+  Gap: the live check proved that the read-only key reads without uuid and
+  ping_url, that the server refuses a write with it, and that a wrong key and
+  a stopped service fail. observed_at stays the snapshot collection time, and
+  the adapter calls no ping route
 - **Beszel**:
-  Compatibility: unverified
+  Compatibility: live-verified
   Upstream version: Beszel v0.21.1 (PocketBase records API)
-  Evidence: documented replay of the two pages under
+  Evidence: live record VR-0004; the documented replay of the two pages under
   `internal/adapters/upstream/testdata/beszel/`, with synthetic coverage of
-  the paginated `systems` and `data` envelopes
+  the paginated `systems` and `data` envelopes, stays as offline proof
   Access path: `GET /api/collections/systems/records` or a compatible systems
   route
-  Gap: no live PocketBase access-rule check. Upstream documentation does not
-  publish the `systems` or `data` pagination wrappers
+  Gap: the live check proved the readonly member token read and the item
+  mapping. A wrong token returns HTTP 200 with an empty list, because
+  PocketBase resolves an unsatisfied list rule as a filter, so the adapter
+  reports unmatched_binding with complete false. Upstream documentation does
+  not publish the `systems` or `data` pagination wrappers, and no live
+  pagination check ran
 - **Prometheus**:
-  Compatibility: unverified
+  Compatibility: live-verified
   Upstream version: Prometheus v3.17.0
-  Evidence: documented replay of the six responses under
-  `internal/adapters/upstream/testdata/prometheus/`
+  Evidence: live record VR-0005; the documented replay of the six responses
+  under `internal/adapters/upstream/testdata/prometheus/` stays as offline
+  proof
   Access path: `GET /api/v1/query`, `GET /api/v1/query_range`,
   `GET /api/v1/rules`, and `GET /api/v1/alerts` with an optional credential
-  Gap: no live Prometheus or token-scope check. No scrape target is queried.
+  Gap: the live check read all four routes behind a GET-only proxy and proved
+  the item mapping, a wrong credential, and a stopped service. No scrape
+  target is queried, and no TLS check ran
 - **ntfy**:
-  Compatibility: unverified
+  Compatibility: live-verified
   Upstream version: ntfy v2.37.2
-  Evidence: documented replay of
-  `internal/adapters/upstream/testdata/ntfy/replay-v2.37.2.ndjson`
+  Evidence: live record VR-0006; the documented replay of
+  `internal/adapters/upstream/testdata/ntfy/replay-v2.37.2.ndjson` stays as
+  offline proof
   Access path: `GET /{topic}/json?poll=1&since=<unix>`
-  Gap: no live topic ACL or token-scope check
+  Gap: the live check proved the read-only topic ACL token read, three
+  notification items, a wrong token, and a stopped service. Every evidence
+  read reports `retention_limited`, because the replay endpoint is a
+  short-lived cache. The doctor clears the flag for a healthy binding.
+  No live retention boundary check ran
 - **Alertmanager**:
-  Compatibility: unverified
+  Compatibility: live-verified
   Upstream version: Alertmanager v0.35.1 (API v2)
-  Evidence: documented replay of the four files under
+  Evidence: live record VR-0007; the documented replay of the four files under
   `internal/adapters/upstream/testdata/alertmanager/`, with synthetic coverage
   of a silenced alert, a record whose `endsAt` has passed, and two malformed
-  records
+  records, stays as offline proof
   Access path: `GET /api/v2/status`, `GET /api/v2/alerts`, `GET /api/v2/silences`
-  Gap: no live check. The API does not return a resolved alert, so no replay can
-  watch a recovery
+  Gap: the live check proved the three reads, a silenced alert with its
+  silence, a wrong credential, and a stopped service. The silence filter needs
+  an equality matcher, because a regex filter answers an empty list. The API
+  does not return a resolved alert, so no live read can watch a recovery
 - **Metrics**:
   Compatibility: unverified
   Upstream version: Prometheus text format 0.0.4 and OpenMetrics v1.0.0
@@ -208,9 +234,11 @@ release that the live check used.
   `internal/adapters/upstream/testdata/tailscale/devices-client-v2.13.0.json`
   Access path: `GET /api/v2/tailnet/{tailnet}/devices` with `bearer` and scope
   `devices:core:read`
-  Gap: no live tailnet check. The API has no version marker in the response.
-  Headscale and older `fields` variants are not verified. The adapter reads no
-  local API and calls no write route.
+  Gap: no live tailnet check. No record is possible because the check needs a
+  tailnet account, which is a personal account that the campaign cannot
+  create. The API has no version marker in the response. Headscale and older
+  `fields` variants are not verified. The adapter reads no local API and calls
+  no write route.
 - **UniFi**:
   Compatibility: unverified
   Upstream version: UniFi Network 11.1.61
@@ -226,29 +254,37 @@ release that the live check used.
   host. The first Network release that exposed `/proxy/network/integration` is
   not verified
 - **UptimeKuma**:
-  Compatibility: unverified
+  Compatibility: live-verified
   Upstream version: Uptime Kuma 2.5.13 (public status page)
-  Evidence: documented replay of
+  Evidence: live record VR-0008; the documented replay of
   `internal/adapters/upstream/testdata/uptimekuma/status-page-2.5.13.json` and
-  `internal/adapters/upstream/testdata/uptimekuma/heartbeat-2.5.13.json`
+  `internal/adapters/upstream/testdata/uptimekuma/heartbeat-2.5.13.json` stays
+  as offline proof
   Access path: `GET /api/status-page/{slug}` and
   `GET /api/status-page/heartbeat/{slug}` with public access or a proxy
   `basic` or `header` credential
-  Gap: no live check. The adapter reads no Socket.IO stream, no `/metrics`
-  route, no badge, and no write route. The server keeps at most 100
-  heartbeats for each monitor and gives no total.
+  Gap: the live check proved two real monitors, one up and one down, with exact
+  heartbeat times, a wrong proxy credential, and a stopped service. The adapter
+  reads no Socket.IO stream, no `/metrics` route, no badge, and no write route.
+  The server keeps at most 100 heartbeats for each monitor and gives no total,
+  so a window read reports `retention_limited` when the oldest returned
+  heartbeat is later than the window start. A snapshot read reports the latest
+  heartbeat and sets no retention flag
 - **Scrutiny**:
-  Compatibility: unverified
+  Compatibility: live-verified
   Upstream version: Scrutiny v0.11.0
-  Evidence: documented replay of the summary and health fixtures under
-  `internal/adapters/upstream/testdata/scrutiny/`, with synthetic coverage of
-  passed, failed, unknown, stale, missing, archived, override, and future dates
+  Evidence: live record VR-0009; the documented replay of the summary and
+  health fixtures under `internal/adapters/upstream/testdata/scrutiny/`, with
+  synthetic coverage of passed, failed, unknown, stale, missing, archived,
+  override, and future dates, stays as offline proof
   Access path: `GET /api/summary` and `GET /api/health` with no authentication
-  Gap: no live check. The server has no authentication, so bind it to loopback
-  or an authenticating read-only proxy. The adapter reads no history route,
-  device detail route, or write route. The summary wrapper has no error object
-  in the handler, and a failed health route holds raw driver text that the
-  adapter never reports.
+  Gap: the live check proved two disk items, one healthy and one failed, with
+  exact collector timestamps, a wrong proxy credential, and a stopped service.
+  The server has no authentication, so bind it to loopback or an
+  authenticating read-only proxy. The adapter reads no history route, device
+  detail route, or write route. The summary wrapper has no error object in the
+  handler, and a failed health route holds raw driver text that the adapter
+  never reports
 - **Grafana**:
   Compatibility: unverified
   Upstream version: Grafana v13.4.0 (annotations list)
@@ -263,17 +299,25 @@ release that the live check used.
   the history of a state change, never the current alert state. Only
   `incident_context` is served. The adapter calls no write route.
 - **Gotify**:
-  Compatibility: unverified
+  Compatibility: live-verified
   Upstream version: gotify/server v3.2.0 (message history)
-  Evidence: documented replay of the paged, empty, and not-found fixtures under
-  `internal/adapters/upstream/testdata/gotify/`, with synthetic coverage of
-  malformed and hostile records
+  Evidence: live record VR-0010; the documented replay of the paged, empty,
+  and not-found fixtures under `internal/adapters/upstream/testdata/gotify/`,
+  with synthetic coverage of malformed and hostile records, stays as offline
+  proof
   Access path: `GET /application/{id}/message` with `limit` and `since` for one
   configured application id, with at most five pages of 200 messages
-  Gap: no live check. The API has no version marker in the message response.
-  The adapter never calls `GET /application`. A client token can delete
-  messages because Gotify has no token scopes. The server retention value is
-  not readable, so every source reports `retention_limited: true`.
+  Gap: the live check proved the client token read of a non-admin user, three
+  notification items with exact timestamps, a wrong token, and a stopped
+  service. The API has no version marker in the message response. The adapter
+  never calls `GET /application`. A client token can delete messages because
+  Gotify has no token scopes. The narrowest scope is a reverse proxy rule that
+  permits `GET` on `/application/{id}/message` only. The live check used the
+  client token alone.
+  The server retention value is not readable. Without a binding `retention`,
+  every window reports `retention_limited: true`. With a stated `retention`,
+  only a window that starts before `now - retention` reports it. No live read
+  crossed a page boundary
 
 ## Read-only scopes
 
@@ -324,8 +368,10 @@ make test-live
 
 The lane runs `--validate` and `--doctor --json`, records the revision,
 environment, binary version, exit codes and result outside the repository, and
-never uploads them. Normal CI does not run it. The matrix must not claim live
-verification for a version until this lane has run against that version.
+never uploads them. Normal CI does not run it. The lane is a diagnostic. The
+matrix must not claim live verification for a version until a complete record
+for that version is on the [verification records](verification-records.md)
+page.
 
 ## Adding a fixture
 

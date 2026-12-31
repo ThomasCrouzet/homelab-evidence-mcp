@@ -34,17 +34,17 @@ A record is a level-two section with an identifier of the form `VR-0001`. It has
 these lines:
 
 ```text
-## VR-0001
+## VR-0000
 
 Release: v0.4.0
-Source: gatus
-Upstream version: 5.38.0
+Source: docker
+Upstream version: 1.56
 Date: 2026-12-23
-Method: GET /api/v1/endpoints/statuses
-Endpoints: /api/v1/endpoints/statuses
-Credential scope: read-only status token, no configuration access
+Method: GET /containers/json?all=true
+Endpoints: /containers/json?all=true
+Credential scope: read-only proxy rule, no configuration access
 Evidence: redacted transcript, stored outside the repository
-Result: pass, status parsed, endpoint selected, freshness equal to the source time
+Result: pass, container list parsed, freshness equal to the source time
 ```
 
 These rules apply to a record:
@@ -80,9 +80,184 @@ claim about an adapter.
 
 ## Records
 
-No live record exists. The corpus has no live-verified source.
+The records below are live checks of release v0.4.0. Each check ran against a
+disposable service with synthetic data on a loopback binding. Each record
+names its sanitized transcript, which stays outside the repository. A record
+supports the live claim of the adapter row that names it, and only for the
+release that the record names.
 
-The opt-in live lane in [upstream fixtures](upstream-fixtures.md) can produce
-the material for a record. It writes its report outside the repository. A
-maintainer reviews the report, removes every address, token, and identifier, and
-adds a record by hand in a pull request.
+A maintainer ran the published release binary against a disposable service
+for each check. The maintainer added each sanitized record by hand in a pull
+request. The opt-in live lane in [upstream fixtures](upstream-fixtures.md) is
+a diagnostic. `--validate` and `--doctor` alone never produce a record.
+
+## VR-0001
+
+Release: v0.4.0
+Source: gatus
+Upstream version: 5.38.0
+Date: 2026-12-31
+Method: GET /api/v1/endpoints/statuses
+Endpoints: /api/v1/endpoints/statuses
+Credential scope: none for the public status route. With security.basic the
+  read needs the full basic auth credential, because Gatus has no read-only
+  scope.
+Evidence: sanitized transcript VR-0001-gatus.txt, stored outside the
+  repository
+Result: pass, one endpoint item matched the raw status response field by
+  field. With security.basic enabled, a wrong basic auth credential returned
+  authentication_failed. A stopped service returned upstream_error.
+
+## VR-0002
+
+Release: v0.4.0
+Source: loki
+Upstream version: 3.7.9
+Date: 2026-12-31
+Method: GET /loki/api/v1/query_range
+Endpoints: /loki/api/v1/query_range
+Credential scope: a generated token that a GET-only proxy accepts on the
+  query route only. The Loki server itself has no authentication.
+Evidence: sanitized transcript VR-0002-loki.txt, stored outside the
+  repository
+Result: pass, three log line items matched the raw query response with exact
+  source timestamps. A wrong token returned authentication_failed. A stopped
+  service returned upstream_error.
+
+## VR-0003
+
+Release: v0.4.0
+Source: healthchecks
+Upstream version: 5.0.3
+Date: 2026-12-31
+Method: GET /api/v3/checks/
+Endpoints: /api/v3/checks/
+Credential scope: a read-only project API key on the X-Api-Key header. The
+  server refuses a write with this key and omits uuid and ping_url from the
+  read response.
+Evidence: sanitized transcript VR-0003-healthchecks.txt, stored outside the
+  repository
+Result: pass, two check items matched the raw response, and the read-only
+  key was refused on a write route. A wrong key returned
+  authentication_failed. A stopped service returned upstream_error.
+
+## VR-0004
+
+Release: v0.4.0
+Source: beszel
+Upstream version: 0.21.1
+Date: 2026-12-31
+Method: GET /api/collections/systems/records
+Endpoints: /api/collections/systems/records
+Credential scope: a record token of a readonly-role user who is a member of
+  the one system. The member rule limits the list to that system, and the
+  role blocks writes.
+Evidence: sanitized transcript VR-0004-beszel.txt, stored outside the
+  repository
+Result: pass, one system item matched the raw record field by field. A wrong
+  token returned HTTP 200 with an empty list, which the adapter reported as
+  unmatched_binding with complete false. A stopped service returned
+  upstream_error.
+
+## VR-0005
+
+Release: v0.4.0
+Source: prometheus
+Upstream version: 3.17.0
+Date: 2026-12-31
+Method: GET /api/v1/query
+Endpoints: /api/v1/query, /api/v1/query_range, /api/v1/rules, /api/v1/alerts
+Credential scope: a basic auth user behind a GET-only proxy that permits only
+  the four adapter routes. Prometheus has no roles, so the proxy rule is the
+  narrowest scope.
+Evidence: sanitized transcript VR-0005-prometheus.txt, stored outside the
+  repository
+Result: pass, three items matched the raw query and alerts responses. The
+  check compared the rules read by presence and produced no item, because the
+  health of the rule was ok. A wrong credential returned
+  authentication_failed. A stopped service returned upstream_error.
+
+## VR-0006
+
+Release: v0.4.0
+Source: ntfy
+Upstream version: 2.37.2
+Date: 2026-12-31
+Method: GET /{topic}/json?poll=1&since={unix}
+Endpoints: /{topic}/json?poll=1&since={unix}
+Credential scope: an access token of a user with read-only permission on the
+  one configured topic. The token inherits the ACL of its user.
+Evidence: sanitized transcript VR-0006-ntfy.txt, stored outside the
+  repository
+Result: pass, three notification items matched the raw poll response, and the
+  source reported retention_limited with complete false. A wrong token
+  returned authentication_failed. A stopped service returned upstream_error.
+
+## VR-0007
+
+Release: v0.4.0
+Source: alertmanager
+Upstream version: 0.35.1
+Date: 2026-12-31
+Method: GET /api/v2/status
+Endpoints: /api/v2/status, /api/v2/alerts, /api/v2/silences
+Credential scope: a basic auth user behind a GET-only proxy that permits only
+  the three adapter routes. Alertmanager has no roles, so the proxy rule is
+  the narrowest scope.
+Evidence: sanitized transcript VR-0007-alertmanager.txt, stored outside the
+  repository
+Result: pass, two alert items and one silence item matched the raw responses.
+  A wrong credential returned authentication_failed. A stopped service
+  returned upstream_error.
+
+## VR-0008
+
+Release: v0.4.0
+Source: uptimekuma
+Upstream version: 2.5.13
+Date: 2026-12-31
+Method: GET /api/status-page/{slug}
+Endpoints: /api/status-page/{slug}, /api/status-page/heartbeat/{slug}
+Credential scope: none for the public status page. The documented proxy
+  option was also tested with a correct and a wrong credential.
+Evidence: sanitized transcript VR-0008-uptimekuma.txt, stored outside the
+  repository
+Result: pass, two monitor items matched the raw status page and heartbeat
+  responses. A wrong proxy credential returned authentication_failed. A
+  stopped service returned upstream_error.
+
+## VR-0009
+
+Release: v0.4.0
+Source: scrutiny
+Upstream version: 0.11.0
+Date: 2026-12-31
+Method: GET /api/summary
+Endpoints: /api/summary, /api/health
+Credential scope: none. The server has no authentication, so the check bound
+  it to a loopback interface. The documented proxy option was also tested
+  with a correct and a wrong credential.
+Evidence: sanitized transcript VR-0009-scrutiny.txt, stored outside the
+  repository
+Result: pass, two disk items matched the raw summary response. A wrong proxy
+  credential returned authentication_failed. A stopped service returned
+  upstream_error.
+
+## VR-0010
+
+Release: v0.4.0
+Source: gotify
+Upstream version: 3.2.0
+Date: 2026-12-31
+Method: GET /application/{id}/message
+Endpoints: /application/{id}/message
+Credential scope: a client token of a dedicated non-admin user on the
+  X-Gotify-Key header. Gotify has no token scopes, so a client token can also
+  delete messages. The check used no proxy. The narrowest scope is a reverse
+  proxy rule that permits `GET` on `/application/{id}/message` only, as
+  `docs/sources/gotify.md` states.
+Evidence: sanitized transcript VR-0010-gotify.txt, stored outside the
+  repository
+Result: pass, three notification items matched the raw message list, and the
+  source reported retention_limited with complete false. A wrong token
+  returned authentication_failed. A stopped service returned upstream_error.

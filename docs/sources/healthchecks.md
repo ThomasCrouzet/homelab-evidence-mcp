@@ -44,7 +44,8 @@ response omits `uuid`.
 
 ## Behavior
 
-The Healthchecks adapter has this behavior:
+The Healthchecks adapter reads check statuses. The live record VR-0003 checked
+it against a real server. The adapter has this behavior:
 
 - The adapter sends a `GET /api/v3/checks/` request.
 - The adapter uses the authentication header in the configuration. The default
