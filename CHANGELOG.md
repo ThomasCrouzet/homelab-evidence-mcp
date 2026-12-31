@@ -37,7 +37,8 @@ Before the upgrade, read the Loki entry in `Changed`. A Loki binding without
   credential. See `docs/configuration.md`.
 - Add freshness profiles and a `cache_ttl` override for each source. The default
   `normal` profile keeps the thresholds of version 0.4.0. See
-  `docs/source-limits.md`.
+  `docs/evidence-model.md` for the profiles and `docs/source-limits.md` for the
+  cache time.
 - Add optional `client_cert_file` and `client_key_file` keys for mTLS on each
   source. See `docs/authentication.md`.
 - Add an optional `retention` field to the Loki binding. It states the known

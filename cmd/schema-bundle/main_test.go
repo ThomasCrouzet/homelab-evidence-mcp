@@ -49,7 +49,7 @@ func TestFindRootRefuses(t *testing.T) {
 }
 
 // TestRunRefusesRecordedDigestChange checks that the command stops with the
-// version-bump message when a recorded schema file changed, before any write,
+// version-bump message when a recorded file changed, before any write,
 // and that it writes the bundle when the recorded digests match the generated
 // files.
 func TestRunRefusesRecordedDigestChange(t *testing.T) {

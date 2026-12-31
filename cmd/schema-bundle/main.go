@@ -6,7 +6,7 @@
 // file, it refuses a non-empty directory without the file, and it never
 // rewrites or removes an existing released.sha256, so the recorded digests
 // of a schema version stay immutable. It stops with the version-bump message
-// before any write when a recorded schema file changed, so it never writes a
+// before any write when a recorded file changed, so it never writes a
 // version directory that disagrees with released.sha256.
 package main
 

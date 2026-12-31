@@ -87,7 +87,7 @@ published schemas of the bundle.
   `deprecated: true` marker changes a recorded schema file, and a test
   refuses a change of a recorded file under an unchanged version. The entry
   joins the manifest of the new version directory.
-- The removal version is a release tag, for example `v0.5.0`. The field
+- The removal version is a release tag, for example `v1.0.0`. The field
   works in every release before that tag and is absent from it.
 - A removal is a breaking change. It follows the compatibility policy of
   [tool output schemas](tool-output-schemas.md#compatibility-policy).

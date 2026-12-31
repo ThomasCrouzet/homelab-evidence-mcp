@@ -3,7 +3,7 @@
 // schema, with a manifest that records the schema version, the hash of each
 // file, and the deprecation list. A release tag keeps its own copy of the
 // bundle, so the bundle at a tag never changes. The file released.sha256
-// records the digest of each schema file of a version directory. The
+// records the digest of each file of a version directory. The
 // generator writes it only in a directory that holds no other file, refuses a
 // non-empty directory without it, and never rewrites an existing one, so a
 // recorded version stays immutable. RecordedDigestProblems stops the
@@ -265,7 +265,7 @@ func ReleasedDigests(files map[string][]byte) []byte {
 	return out.Bytes()
 }
 
-// WriteReleasedDigests records the digests of the schema files of one version
+// WriteReleasedDigests records the digests of the files of one version
 // directory. It writes released.sha256 only when the directory holds no other
 // file: a non-empty directory without released.sha256 means that the recorded
 // digests were deleted, so the function refuses and leaves the directory
