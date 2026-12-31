@@ -18,9 +18,10 @@ the record states the check date.
   example.
 - **Unverified**: no live check. The `Evidence:` line names the offline proof.
 
-Twenty adapters have a live-verified row for release v0.4.0, and every
-adapter has at least one documented replay. The fixture files and provenance
-are under
+21 adapters have a live-verified row for release v0.4.0, and every
+adapter has at least one documented replay. The UniFi check ran on a console
+with no device, so it proves the routes and not the device mapping. The fixture
+files and provenance are under
 `internal/adapters/upstream/testdata/`. A live claim needs a sanitized record;
 see [verification records](verification-records.md). A version string that the
 doctor reports does not change the compatibility level of an adapter row. Only
@@ -311,20 +312,31 @@ release that the live check used.
   `fields` variants are not verified. The adapter reads no local API and calls
   no write route.
 - **UniFi**:
-  Compatibility: unverified
-  Upstream version: UniFi Network 11.1.61
-  Evidence: documented replay of the seven files under
+  Compatibility: live-verified
+  Upstream version: UniFi Network 10.6.109 (UniFi OS Server 6.0.27)
+  Evidence: live record VR-0021; the documented replay of the seven files under
   `internal/adapters/upstream/testdata/unifi/`, with synthetic coverage of
-  invalid records, failed routes, and an absent site or device
+  invalid records, failed routes, and an absent site or device, stays as
+  offline proof
   Access path: `GET /v1/info`, `GET /v1/sites`, `GET /v1/sites/{siteId}/devices`,
   `GET /v1/sites/{siteId}/devices/{deviceId}/statistics/latest`, and
   `GET /v1/sites/{siteId}/clients?limit=0&offset=0` on a local console, with
   `X-API-KEY` authentication
-  Gap: no live console check. No record exists yet, because no disposable UniFi
-  console was available for the check. The record stays open in #247. The API
-  key has full controller authority and no read-only role. The adapter reads no
-  client record and no cloud
-  connector host. The first Network release that exposed
+  Gap: the live check ran UniFi OS Server 6.0.27 with the Network Application
+  10.6.109 in a disposable virtual machine, with a local administrator, an API
+  key created in the product, and no Ubiquiti account. It proved the info,
+  sites, devices, and clients routes with HTTP GET, the site resolution, the
+  explicit missing item for a configured device that the complete empty device
+  list does not hold, the client count item equal to `totalCount` 0, a wrong
+  key (authentication_failed with HTTP 401), and a stopped service
+  (upstream_error). The product access log lists every request of the check as
+  a GET. No device was adopted: the devices and clients routes answered with
+  empty lists, so no device state was read, and the device mapping, the
+  statistics route, a nonzero client count, and pagination stay unproven live.
+  The fixture corpus stays at the integration API 11.1.61. The API key has full
+  controller authority and no read-only role; the read-only key criterion of
+  #247 is a decision of the owner. The adapter reads no client record and no
+  cloud connector host. The first Network release that exposed
   `/proxy/network/integration` is not verified
 - **UptimeKuma**:
   Compatibility: live-verified
