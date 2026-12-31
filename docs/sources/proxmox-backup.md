@@ -138,7 +138,8 @@ The Proxmox Backup Server adapter has this behavior:
 
 No live record exists for this adapter. The fixtures are documented replays
 with synthetic values. No read has run against a real Proxmox Backup Server,
-so this page makes no claim about a deployed version.
+so this page makes no claim about a deployed version. No record is possible
+because no disposable Proxmox Backup Server was available for the check.
 
 A sanitized live record needs these facts:
 

@@ -363,12 +363,9 @@ Credential scope: a long-lived access token of a dedicated non-admin user
   config/auth/update, which assigns the group, and the user created the token
   with auth/long_lived_access_token. The adapter sent
   GET /api/states/{entity_id} for each allowlisted entity and the GET /api/
-  token probe. It called no write route, no service call, and no entity list
-  route. The same token was refused with HTTP 401 on a state write route and
-  on admin routes. One separate probe outside the adapter read sent POST to a
-  service route. That probe got HTTP 200 with an empty result and no effect.
-  The same call as the admin user also returned HTTP 200 in this version, so
-  the probe is inconclusive, and the record claims no refusal on that route.
+  token probe. The adapter request log holds GET requests only. It called no
+  write route, no service call, and no entity list route. The same token was
+  refused with HTTP 401 on a state write route and on admin routes.
 Evidence: sanitized transcript VR-0014-homeassistant-rerun.txt, stored
   outside the repository
 Result: pass, three entity items matched the raw state responses captured

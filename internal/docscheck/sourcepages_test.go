@@ -14,14 +14,10 @@ import (
 func TestSourcePages(t *testing.T) {
 	block := regexp.MustCompile("(?s)## Configure\n.*?```yaml\n(.*?)```")
 	variable := regexp.MustCompile(`(?m)^\s+\w+_env: (\w+)$`)
-	names := map[string]string{
-		"adguardhome": "adguard-home", "homeassistant": "home-assistant",
-		"proxmoxbackup": "proxmox-backup", "uptimekuma": "uptime-kuma",
-	}
 	want := map[string]bool{}
 	for _, adapter := range repository(t).adapters {
 		page := adapter
-		if name, ok := names[adapter]; ok {
+		if name, ok := sourcePageNames[adapter]; ok {
 			page = name
 		}
 		want[page+".md"] = true

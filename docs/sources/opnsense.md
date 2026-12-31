@@ -120,7 +120,8 @@ a log.
 
 No live record exists for this adapter. The fixtures are documented replays
 with synthetic values. No read has run against a real OPNsense firewall, so
-this page makes no claim about a deployed version.
+this page makes no claim about a deployed version. No record is possible
+because no disposable OPNsense firewall was available for the check.
 
 A sanitized live record needs these facts:
 

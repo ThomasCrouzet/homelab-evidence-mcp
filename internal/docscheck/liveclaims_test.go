@@ -13,8 +13,8 @@ import (
 // docs/upstream-fixtures.md is the source of truth for every claim.
 
 // sourcePageNames maps the adapter directory name to the base name of its
-// source page, for the adapters whose page name differs. It mirrors the map
-// of TestSourcePages.
+// source page, for the adapters whose page name differs. TestSourcePages and
+// the live-claims rule share this map.
 var sourcePageNames = map[string]string{
 	"adguardhome":   "adguard-home",
 	"homeassistant": "home-assistant",
