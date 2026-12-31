@@ -169,9 +169,10 @@ release that the live check used.
   `internal/adapters/upstream/testdata/proxmox/`
   Access path: `GET /cluster/resources`, `GET /nodes/{node}/status`,
   `GET /nodes/{node}/storage`, and `GET /nodes/{node}/tasks`
-  Gap: no live node, token ACL, or task retention check. No record is possible
-  because no disposable Proxmox VE server was available for the check. The API
-  document does not state its own exact version string. The source read at
+  Gap: no live node, token ACL, or task retention check. No record exists yet,
+  because no disposable Proxmox VE server was available for the check. The
+  record stays open in #241. The API document does not state its own exact
+  version string. The source read at
   2026-12-22 shows that `since` and `until` compare `starttime` only
   (`PVE/API2/Tasks.pm`, lines 196-197), and that a running task has no `endtime`
   (same file, line 233).
@@ -183,8 +184,9 @@ release that the live check used.
   of an empty task list and a stale backup task
   Access path: `GET /status/datastore-usage`, `GET /admin/datastore`, and
   `GET /nodes/{node}/tasks` with `pbs_api_token`
-  Gap: no live check. No record is possible because no disposable Proxmox
-  Backup Server was available for the check. `GET /version` is documented but
+  Gap: no live check. No record exists yet, because no disposable Proxmox
+  Backup Server was available for the check. The record stays open in #242.
+  `GET /version` is documented but
   the adapter does not call it. The token needs the `Audit` role on
   `/system/tasks` to see tasks of other users. The adapter never calls
   `stop_task`. The source read at 2026-12-22 shows that `since` filters on
@@ -201,8 +203,9 @@ release that the live check used.
   `GET /api/routes/gateway/status`,
   `GET /api/interfaces/overview/interfacesInfo`, and
   `GET /api/core/service/search` with basic authentication
-  Gap: no live check. No record is possible because no disposable OPNsense
-  firewall was available for the check. The adapter never calls
+  Gap: no live check. No record exists yet, because no disposable OPNsense
+  firewall was available for the check. The record stays open in #243. The
+  adapter never calls
   `/api/core/system/status`, a log route, or a route that needs `POST`. The
   firmware state is as fresh as the last `firmware check`
 - **AdGuardHome**:
@@ -292,9 +295,10 @@ release that the live check used.
   `GET /v1/sites/{siteId}/devices/{deviceId}/statistics/latest`, and
   `GET /v1/sites/{siteId}/clients?limit=0&offset=0` on a local console, with
   `X-API-KEY` authentication
-  Gap: no live console check. No record is possible because no disposable UniFi
-  console was available for the check. The API key has full controller authority
-  and no read-only role. The adapter reads no client record and no cloud
+  Gap: no live console check. No record exists yet, because no disposable UniFi
+  console was available for the check. The record stays open in #247. The API
+  key has full controller authority and no read-only role. The adapter reads no
+  client record and no cloud
   connector host. The first Network release that exposed
   `/proxy/network/integration` is not verified
 - **UptimeKuma**:
