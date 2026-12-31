@@ -19,7 +19,7 @@ import (
 // It proves a permitted read, a rejected read without a certificate, and that
 // no private key material reaches stdout, stderr, the audit file, or an error.
 func TestStdioMtlsClientCert(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
 	ca, caKey, caPEM := mtlsCA(t, "mtls-stdio-ca")

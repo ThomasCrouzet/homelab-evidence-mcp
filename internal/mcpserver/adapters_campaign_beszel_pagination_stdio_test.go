@@ -19,7 +19,7 @@ import (
 // It covers paginated systems/data compatibility envelopes, an impossible
 // first page, malformed counters, a failed later page, and unpaginated routes.
 func TestStdioBeszelPaginationWrappers(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
 	pagedWrapper := func(key, first, second string) http.HandlerFunc {

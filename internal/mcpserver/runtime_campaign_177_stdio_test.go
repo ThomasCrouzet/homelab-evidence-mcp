@@ -75,7 +75,7 @@ func runtimeGatusTLSFixture(t *testing.T) (*httptest.Server, string) {
 // replaces the global trust for that source only, and that an address policy
 // alone does not trust an unknown CA.
 func TestStdioGlobalCAInheritanceUnderCIDRPolicy(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
 	globalServer, globalCA := runtimeGatusTLSFixture(t)

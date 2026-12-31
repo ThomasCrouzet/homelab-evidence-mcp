@@ -18,7 +18,7 @@ import (
 // reason, an extra upstream request after a budget rejection, and a regression
 // in the existing ambiguity mapping.
 func TestStdioTypedAdapterReasonCodes(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	t.Setenv("HC_RUNTIME_TOKEN", "runtime-token")
 
@@ -142,7 +142,7 @@ services:
 // This test detects a per-check history budget that loses partial evidence or
 // the explicit request counters.
 func TestStdioHealthchecksHistoryBudgetKeepsPartialEvidence(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	t.Setenv("HC_RUNTIME_TOKEN", "runtime-token")
 	now := time.Now().UTC()

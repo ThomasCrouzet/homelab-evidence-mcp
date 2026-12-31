@@ -19,7 +19,7 @@ import (
 )
 
 func TestStdioAdapterCorrections(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	base := time.Now().UTC().Truncate(time.Second).Add(-time.Minute)
 

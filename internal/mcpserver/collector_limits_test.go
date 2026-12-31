@@ -108,7 +108,9 @@ func TestSaturatedSourceDoesNotBlockAnotherSource(t *testing.T) {
 		}
 		time.Sleep(2 * time.Millisecond)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	// The slow source stays blocked for 30 s. A read that waits behind it must
+	// fail, so this limit is shorter.
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	outcome, _ := collectGatusStatus(ctx, app, "other", config.GatusRef{Source: "gatus", EndpointKey: "x"})
 	if outcome.Status != "ok" {

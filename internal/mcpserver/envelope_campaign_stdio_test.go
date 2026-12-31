@@ -227,7 +227,7 @@ func startEnvelopeCampaignFixture(t *testing.T) *envelopeCampaignFixture {
 
 func startEnvelopeCampaignFixtureWith(t *testing.T, options envelopeCampaignOptions) *envelopeCampaignFixture {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	t.Cleanup(cancel)
 
 	now := time.Now().UTC().Truncate(time.Second)

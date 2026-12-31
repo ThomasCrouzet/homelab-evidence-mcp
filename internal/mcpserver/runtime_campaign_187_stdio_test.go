@@ -121,7 +121,7 @@ func TestDoctorSourceAggregateIsOrderIndependent(t *testing.T) {
 // This test detects a doctor report whose aggregated source row does not match
 // the worst binding, and an unstable reason across repeated diagnostics.
 func TestStdioDoctorSourceRowMatchesWorstBinding(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
 	now := time.Now().UTC()

@@ -28,14 +28,14 @@ import (
 // so a slow host cannot fire them mid-read, and the harness contexts stay
 // above the product deadlines so they cannot bind first either.
 func TestStdioHealthchecksBudgetCountsUpstreamRequests(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	binary := stdioTestBinary(t, ctx)
 
 	const uniqueKey = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 	t.Run("warm cache hits do not spend the source budget", func(t *testing.T) {
-		subCtx, subCancel := context.WithTimeout(ctx, 5*time.Minute)
+		subCtx, subCancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer subCancel()
 		var listCalls atomic.Int32
 		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -85,7 +85,7 @@ services:
 	})
 
 	t.Run("cache-disabled cold reads still stop at the budget", func(t *testing.T) {
-		subCtx, subCancel := context.WithTimeout(ctx, 5*time.Minute)
+		subCtx, subCancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer subCancel()
 		var listCalls atomic.Int32
 		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -148,7 +148,7 @@ services:
 	})
 
 	t.Run("warm transitions reuse list and flips without spending quota", func(t *testing.T) {
-		subCtx, subCancel := context.WithTimeout(ctx, 5*time.Minute)
+		subCtx, subCancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer subCancel()
 		var listCalls, flipCalls atomic.Int32
 		now := time.Now().UTC().Truncate(time.Second)

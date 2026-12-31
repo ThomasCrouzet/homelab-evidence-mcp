@@ -19,7 +19,7 @@ import (
 
 // This test detects a cache hit that moves a snapshot observation time.
 func TestStdioSnapshotTimeStableAcrossCacheHits(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
 	var calls atomic.Int32

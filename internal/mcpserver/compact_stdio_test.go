@@ -22,7 +22,7 @@ import (
 // This test detects a noisy source that hides another source in compact mode,
 // an unenforced byte budget, and unstable selection.
 func TestStdioCompactIncidentContext(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
 	t0 := time.Now().UTC().Truncate(time.Second)

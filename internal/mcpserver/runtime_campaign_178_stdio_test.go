@@ -111,7 +111,7 @@ services:
 // executable. Six concurrent calls read one shared Loki source with a limit of
 // two, while the same calls and failed_crons read other sources.
 func TestStdioConcurrentCallsBoundEachSource(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	t.Setenv("HC_RUNTIME_TOKEN", "runtime-token")
 
@@ -210,7 +210,7 @@ sources:
 		wg.Add(1)
 		go func(serviceIndex int) {
 			defer wg.Done()
-			callCtx, stop := context.WithTimeout(ctx, 5*time.Minute)
+			callCtx, stop := context.WithTimeout(ctx, 2*time.Minute)
 			defer stop()
 			result, err := session.CallTool(callCtx, &mcp.CallToolParams{
 				Name:      "incident_context",
@@ -228,7 +228,7 @@ sources:
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		callCtx, stop := context.WithTimeout(ctx, 5*time.Minute)
+		callCtx, stop := context.WithTimeout(ctx, 2*time.Minute)
 		defer stop()
 		result, err := session.CallTool(callCtx, &mcp.CallToolParams{
 			Name:      "failed_crons",

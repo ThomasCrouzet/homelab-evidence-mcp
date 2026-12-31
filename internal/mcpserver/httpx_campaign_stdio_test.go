@@ -22,7 +22,7 @@ type httpxCampaignSnapshot struct {
 }
 
 func TestStdioHttpxCampaignCacheDirectives(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	binary := stdioTestBinary(t, ctx)
 

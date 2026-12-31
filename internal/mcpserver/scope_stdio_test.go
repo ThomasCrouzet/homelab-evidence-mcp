@@ -195,7 +195,7 @@ type scopeResponse struct {
 // of the executable: membership, discovery, bounded reads, per-member outcomes,
 // member omission, and service-scope compatibility.
 func TestStdioIncidentScopes(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	binary := stdioTestBinary(t, ctx)
 
@@ -869,7 +869,7 @@ func scopeCallError(t *testing.T, ctx context.Context, session *mcp.ClientSessio
 // d80d331, captured with HEM_E2E_BINARY set and HEM_SCOPE_CAPTURE=1. Recapture
 // it after an output change, and name the new revision here.
 func TestStdioIncidentServiceScopeCompatibility(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	binary := stdioTestBinary(t, ctx)
 

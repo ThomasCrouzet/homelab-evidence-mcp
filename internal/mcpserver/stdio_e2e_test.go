@@ -55,7 +55,7 @@ const stdioShutdownTimeout = 5 * time.Second
 // This test detects stdio, routing, decoding, redaction, limit, and source-isolation failures.
 // It also detects mutation requests and incomplete tool catalogs.
 func TestStdioExecutableEndToEnd(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
 	fixture := newExecutableE2EFixture(t)

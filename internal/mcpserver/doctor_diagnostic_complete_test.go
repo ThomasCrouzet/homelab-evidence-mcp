@@ -29,7 +29,7 @@ type diagnosticReport struct {
 // Exit code 1 is the documented code of an incomplete report.
 func runDiagnostic(t *testing.T, kind, limits, binding, contentType, body string) diagnosticReport {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
