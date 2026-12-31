@@ -462,6 +462,119 @@ func TestReadReleaseRefusesAnUnexpectedSet(t *testing.T) {
 	})
 }
 
+// readMakefile reads the Makefile of the repository.
+func readMakefile(t *testing.T) string {
+	t.Helper()
+	raw, err := os.ReadFile("../../Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// makefileTargets parses the TARGETS line of the Makefile into os/arch pairs.
+func makefileTargets(t *testing.T) [][2]string {
+	t.Helper()
+	for _, line := range strings.Split(readMakefile(t), "\n") {
+		value, ok := strings.CutPrefix(line, "TARGETS")
+		if !ok {
+			continue
+		}
+		fields := strings.Fields(value)
+		if len(fields) < 2 || fields[0] != "?=" {
+			t.Fatalf("the TARGETS line has an unexpected form: %q", line)
+		}
+		var pairs [][2]string
+		for _, field := range fields[1:] {
+			goos, goarch, found := strings.Cut(field, "/")
+			if !found || goos == "" || goarch == "" {
+				t.Fatalf("the Makefile target %q is not an os/arch pair", field)
+			}
+			pairs = append(pairs, [2]string{goos, goarch})
+		}
+		if len(pairs) == 0 {
+			t.Fatal("the TARGETS line names no target")
+		}
+		return pairs
+	}
+	t.Fatal("the Makefile has no TARGETS line")
+	return nil
+}
+
+// binaryName gives the release file name of one Makefile target, as the
+// build-matrix recipe writes it.
+func binaryName(target [2]string) string {
+	name := "homelab-evidence-mcp_" + target[0] + "_" + target[1]
+	if target[0] == "windows" {
+		name += ".exe"
+	}
+	return name
+}
+
+// TestExpectedBinariesMatchMakefileTargets proves that expectedBinaries
+// mirrors the TARGETS list of the Makefile, so a target that the build adds
+// reaches the generator in the same change instead of failing only at
+// release time.
+func TestExpectedBinariesMatchMakefileTargets(t *testing.T) {
+	want := map[string][2]string{}
+	for _, target := range makefileTargets(t) {
+		want[binaryName(target)] = target
+	}
+	if len(want) != len(expectedBinaries) {
+		t.Errorf("the Makefile names %d targets, expectedBinaries holds %d", len(want), len(expectedBinaries))
+	}
+	for name, target := range want {
+		got, ok := expectedBinaries[name]
+		if !ok {
+			t.Errorf("expectedBinaries does not hold the Makefile target %s", name)
+			continue
+		}
+		if got != target {
+			t.Errorf("expectedBinaries[%s] = %v, the Makefile names %v", name, got, target)
+		}
+	}
+	for name := range expectedBinaries {
+		if _, ok := want[name]; !ok {
+			t.Errorf("expectedBinaries holds %s, which the Makefile does not build", name)
+		}
+	}
+}
+
+// TestCleanTargetRemovesTheReleaseSet proves that the clean target of the
+// Makefile removes every file that the release flow can leave in dist,
+// including the SBOM, so a leftover file cannot make the reproducible build
+// check stop on a file set difference.
+func TestCleanTargetRemovesTheReleaseSet(t *testing.T) {
+	removed := map[string]bool{}
+	inClean := false
+	for _, line := range strings.Split(readMakefile(t), "\n") {
+		if strings.HasPrefix(line, "clean:") {
+			inClean = true
+			continue
+		}
+		if !inClean {
+			continue
+		}
+		if !strings.HasPrefix(line, "\t") {
+			break
+		}
+		for _, field := range strings.Fields(line) {
+			if name, ok := strings.CutPrefix(field, "dist/"); ok {
+				removed[name] = true
+			}
+		}
+	}
+	want := []string{"SHA256SUMS", "LICENSE.txt", "THIRD_PARTY_LICENSES.txt", "sbom.spdx.json"}
+	for name := range expectedBinaries {
+		want = append(want, name)
+	}
+	for _, name := range want {
+		if !removed[name] {
+			t.Errorf("the clean target does not remove dist/%s", name)
+		}
+	}
+}
+
 // buildFixtureDist builds the real command for the five release targets into
 // a fresh directory, with the VCS stamp disabled so the fixture is the same in
 // every checkout, and adds the two license files of the release set.

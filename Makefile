@@ -121,5 +121,5 @@ clean:
 	rm -f dist/homelab-evidence-mcp_darwin_amd64
 	rm -f dist/homelab-evidence-mcp_darwin_arm64
 	rm -f dist/homelab-evidence-mcp_windows_amd64.exe
-	rm -f dist/SHA256SUMS dist/LICENSE.txt dist/THIRD_PARTY_LICENSES.txt
+	rm -f dist/SHA256SUMS dist/LICENSE.txt dist/THIRD_PARTY_LICENSES.txt dist/sbom.spdx.json
 	rmdir bin dist 2>/dev/null || true

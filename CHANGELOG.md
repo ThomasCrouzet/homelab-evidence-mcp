@@ -784,6 +784,17 @@ This file records project changes. Its format uses
   deprecated marker by its schema file and its property name, so two files
   can deprecate properties with the same name. It refuses one file that marks
   two properties with the same name, because an entry cannot name them apart.
+- Remove the SBOM file in the clean target. `make clean` removes
+  `dist/sbom.spdx.json` with the other release files, so a leftover file
+  cannot make the reproducible build check stop on a file set difference. A
+  test reads the clean target and checks every file of the release set.
+- Compare every entry in the reproducible build check. The script compares
+  two empty directories as equal, and it lists every entry below the top
+  directory, so a subdirectory on either side is compared. The self-test
+  covers the empty and the nested cases.
+- Compare the binary list of the SBOM generator with the Makefile. A test
+  reads the TARGETS list of the Makefile. It refuses a target that the
+  generator does not name, and a binary that the Makefile does not build.
 
 ## [0.4.0] - 2026-12-23
 
