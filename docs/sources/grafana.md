@@ -16,7 +16,8 @@ sources:
     kind: grafana
     base_url: http://grafana.example.internal:3000
     # Use a service account token with the annotations:read permission.
-    # The adapter reads GET /api/annotations only.
+    # In the OSS edition of Grafana v13 the API assigns only basic roles,
+    # so use the Viewer role. The adapter reads GET /api/annotations only.
     auth:
       scheme: bearer
       token_env: GRAFANA_TOKEN
@@ -40,13 +41,20 @@ command](../doctor.md) for its output.
 
 Use a service account token with the `annotations:read` permission. The adapter
 sends only `GET /api/annotations` with an explicit time window, limit, and
-binding scope. A token without permission on a dashboard can get an empty array
-for that scope, so an empty result also means a denied scope.
+binding scope. In Grafana v13, this permission on the organization scope reads
+organization annotations, and dashboard annotations follow the dashboard and
+folder permissions of the token. A token without permission on a dashboard can
+get an empty array for that scope, so an empty result also means a denied
+scope. The API of the OSS edition assigns only the basic roles None, Viewer,
+Editor, and Admin to a service account. A token with only `annotations:read`
+needs Grafana Enterprise or Cloud, which assign fixed and custom roles. The
+live record VR-0013 used the Viewer basic role.
 
 ## Behavior
 
 The Grafana adapter reads annotation events from `GET /api/annotations` only.
-It is unverified against a live Grafana instance. The field names follow
+It is live-verified against Grafana v13.4.0; see
+[verification records](../verification-records.md). The field names follow
 Grafana v13.4.0. The adapter has this behavior:
 
 - The binding must name tags or one dashboard UID. A binding without a scope

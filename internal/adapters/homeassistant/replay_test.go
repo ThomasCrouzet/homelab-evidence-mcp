@@ -33,7 +33,7 @@ func TestReplayDocumentedFixtures(t *testing.T) {
 	if err != nil || unknown.state != "unknown" {
 		t.Fatalf("unknown state = %+v, %v", unknown, err)
 	}
-	if _, err := decodeStateObject([]byte(`{"message": "Entity not found."}`)); err == nil {
+	if _, err := decodeStateObject(fixture(t, "entity-not-found-2026.12.3.json")); err == nil {
 		t.Fatal("a 404 body must not decode as a state object")
 	}
 

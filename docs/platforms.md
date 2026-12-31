@@ -38,7 +38,9 @@ These definitions apply:
 - **Fixture verification** means the loopback fixture suite passed on that
   target. It proves the code path, not a live upstream service.
 - **Live verification** means a read ran against a real service and a sanitized
-  record exists. No target and no adapter holds that level today.
+  record exists. No target cell holds that level today. An adapter record names
+  no target, so it fills no target cell. An adapter row holds the level when it
+  names a record on the [verification records](verification-records.md) page.
 
 Release run 51321349531 proves the build and fixture cells. Its `native smoke`
 jobs passed for the three unsigned targets, and its `native smoke (signed ...)`

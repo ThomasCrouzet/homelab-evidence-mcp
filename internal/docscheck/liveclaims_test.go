@@ -1,0 +1,425 @@
+package docscheck
+
+import (
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// This file tests the rule of liveclaims.go against the documentation pages
+// and against mutant sentences. It also keeps the source pages and the matrix
+// rows equal to the verification level that the matrix states. The matrix of
+// docs/upstream-fixtures.md is the source of truth for every claim.
+
+// sourcePageNames maps the adapter directory name to the base name of its
+// source page, for the adapters whose page name differs. It mirrors the map
+// of TestSourcePages.
+var sourcePageNames = map[string]string{
+	"adguardhome":   "adguard-home",
+	"homeassistant": "home-assistant",
+	"proxmoxbackup": "proxmox-backup",
+	"uptimekuma":    "uptime-kuma",
+}
+
+// sourcePageFile gives the file name of the source page of an adapter.
+func sourcePageFile(name string) string {
+	page := name
+	if mapped, ok := sourcePageNames[name]; ok {
+		page = mapped
+	}
+	return page + ".md"
+}
+
+// liveRowCount counts the matrix rows that state live verification.
+func liveRowCount(text string) int {
+	count := 0
+	for _, row := range fixtureRows(text) {
+		if row.field("Compatibility:") == "live-verified" {
+			count++
+		}
+	}
+	return count
+}
+
+// recordSectionCount counts the record sections of the verification records
+// page. A fenced example block is not a record.
+func recordSectionCount(text string) int {
+	count := 0
+	for _, section := range strings.Split(fence.ReplaceAllString(text, ""), "\n## ")[1:] {
+		id, _, _ := strings.Cut(section, "\n")
+		if strings.HasPrefix(strings.TrimSpace(id), "VR-") {
+			count++
+		}
+	}
+	return count
+}
+
+// TestLiveClaimsInDocs refuses a coverage claim that the matrix count
+// contradicts, in every page that promptClaimPages lists. The changelog stays
+// out of that set, because it is a historical record.
+func TestLiveClaimsInDocs(t *testing.T) {
+	s := repository(t)
+	rows := fixtureRows(s.fixtures)
+	liveCount := liveRowCount(s.fixtures)
+	if liveCount == 0 {
+		t.Fatal("the matrix has no live-verified row, so the count rule cannot run")
+	}
+	recordCount := recordSectionCount(s.records)
+	if recordCount == 0 {
+		t.Fatal("the records page has no record section, so the record count rule cannot run")
+	}
+	var problems []string
+	for name, text := range promptClaimPages(t) {
+		problems = append(problems, LiveClaimProblems(name, text, liveCount, len(rows), recordCount)...)
+	}
+	if len(problems) != 0 {
+		t.Fatal(strings.Join(problems, "\n"))
+	}
+}
+
+// TestLiveClaimsRuleMutants proves that the rule flags a wrong count, a none
+// claim, and a universal claim, including a claim that a line break wraps, a
+// claim that puts the live-verified word before the word "adapters", and a
+// count of live records that the records page contradicts. It accepts a count
+// that equals the matrix count, a record count that equals the page count, a
+// universal claim when every row is live-verified, a count of records without
+// the live word, and a statement about one adapter.
+func TestLiveClaimsRuleMutants(t *testing.T) {
+	bad := []struct {
+		sentence string
+		count    int
+		total    int
+		records  int
+	}{
+		{"Ten adapters are live verified for release v0.4.0.", 17, 22, 17},
+		{"Seventeen adapters have a live-verified row for release v0.4.0.", 16, 22, 17},
+		{"17 adapters have a live-verified record for release v0.4.0.", 3, 22, 17},
+		{"No target and no adapter holds that level today.", 17, 22, 17},
+		{"No adapter is live-verified today.", 3, 22, 17},
+		{"No adapter has live verification.", 1, 22, 17},
+		// A claim that a line break hides stays visible: the rule joins the
+		// wrapped lines of a paragraph before it splits the sentences.
+		{"Ten adapters are live\nverified for release v0.4.0.", 17, 22, 17},
+		{"No target and no adapter holds that\nlevel today.", 17, 22, 17},
+		// The live-verified word can stand between the number and the word
+		// "adapters".
+		{"The project has 22 live-verified adapters for release v0.4.0.", 17, 22, 17},
+		{"Seventeen live-verified adapters exist for release v0.4.0.", 16, 22, 17},
+		// A universal claim is false when the matrix has an unverified row.
+		{"All adapters are live-verified for release v0.4.0.", 17, 22, 17},
+		{"Every adapter is live-verified for release v0.4.0.", 17, 22, 17},
+		{"All 22 adapters are live-verified for release v0.4.0.", 17, 22, 17},
+		// A count of live records must equal the record sections of the
+		// records page.
+		{"Ten live records on the verification records page read real services.", 17, 22, 17},
+		{"Seventeen live records exist for release v0.4.0.", 17, 22, 16},
+		{"The project has 17 live-verified records for release v0.4.0.", 17, 22, 3},
+		{"Ten live records on the page read real\nservices with generated credentials.", 17, 22, 17},
+	}
+	for _, tt := range bad {
+		if problems := LiveClaimProblems("mutant.md", tt.sentence, tt.count, tt.total, tt.records); len(problems) == 0 {
+			t.Errorf("the rule accepts the claim %q with count %d, total %d, and records %d", tt.sentence, tt.count, tt.total, tt.records)
+		}
+	}
+	good := []struct {
+		sentence string
+		count    int
+		total    int
+		records  int
+	}{
+		{"Seventeen adapters have a live-verified row for release v0.4.0.", 17, 22, 17},
+		{"17 adapters have a live-verified record for release v0.4.0.", 17, 22, 17},
+		{"No target holds that level today.", 17, 22, 17},
+		{"An adapter row holds it when it names a record on the verification records page.", 17, 22, 17},
+		{"Each adapter row that claims live verification names a record.", 17, 22, 17},
+		{"No live record exists for this adapter.", 17, 22, 17},
+		{"No record exists for the tailscale adapter.", 17, 22, 17},
+		{"Every adapter has at least one documented replay.", 17, 22, 17},
+		// A none claim is true when the matrix has no live-verified row.
+		{"No target and no adapter holds that level today.", 0, 22, 17},
+		{"No adapter is live-verified today.", 0, 22, 17},
+		// A universal claim is true when every row is live-verified.
+		{"All adapters are live-verified for release v0.4.0.", 22, 22, 17},
+		// A reverse-order count claim is true when the count matches.
+		{"The project has 17 live-verified adapters for release v0.4.0.", 17, 22, 17},
+		// A record count is true when it equals the page count.
+		{"Seventeen live records exist for release v0.4.0.", 17, 22, 17},
+		{"17 live records exist for release v0.4.0.", 17, 22, 17},
+		// A count of records without the live word names another subject.
+		{"When two records disagree, the read reports the difference.", 17, 22, 17},
+		{"The exporter reads at most 32 pages and 6400 records.", 17, 22, 17},
+		// The word "live" before another noun is not a record count.
+		{"Ten live checks ran against disposable services.", 17, 22, 17},
+		// A universal word before "live record" is not a number.
+		{"Each live record names the credential scope of its read.", 17, 22, 17},
+	}
+	for _, tt := range good {
+		if problems := LiveClaimProblems("mutant.md", tt.sentence, tt.count, tt.total, tt.records); len(problems) != 0 {
+			t.Errorf("the rule flags the sentence %q with count %d, total %d, and records %d: %v", tt.sentence, tt.count, tt.total, tt.records, problems)
+		}
+	}
+}
+
+// liveLevelWords finds an affirmative statement of live verification on a
+// source page: a named live record, a live-verified statement, or the noun
+// form "live verification". The pattern names the known affirmative forms, so
+// a phrasing outside them stays out.
+var liveLevelWords = regexp.MustCompile(`(?i)live[-\s]+record\s+VR-[0-9]+|live[-\s]+verified\b|live[-\s]+verification\b`)
+
+// liveNegationWords finds a negation word that turns a matched statement into
+// a negative one.
+var liveNegationWords = regexp.MustCompile(`(?i)\b(?:not|never|no)\b|n't\b`)
+
+// liveLevelClaimed reports whether the text states an affirmative live
+// verification claim. The text joins the wrapped lines of each paragraph
+// before it splits the sentences, so a claim that a line break hides stays
+// visible. A match that a negation word precedes in the same sentence is a
+// negative statement and stays out. The live-verified branch of
+// TestSourcePageLevels fails closed: a page without a known affirmative form
+// is refused. The unverified branch refuses every known affirmative form,
+// including a bare one; a phrasing outside the known forms is not detected,
+// because the pattern list is not a proof over every phrasing.
+func liveLevelClaimed(text string) bool {
+	lines := strings.Split(text, "\n")
+	for first := 0; first < len(lines); {
+		if strings.TrimSpace(lines[first]) == "" {
+			first++
+			continue
+		}
+		last := first
+		for last < len(lines) && strings.TrimSpace(lines[last]) != "" {
+			last++
+		}
+		paragraph := strings.Join(lines[first:last], " ")
+		for _, sentence := range sentenceSplit(paragraph) {
+			for _, loc := range liveLevelWords.FindAllStringIndex(sentence, -1) {
+				if !liveNegationWords.MatchString(sentence[:loc[0]]) {
+					return true
+				}
+			}
+		}
+		first = last
+	}
+	return false
+}
+
+// sourcePageLevelProblems keeps one source page equal to the level of its
+// matrix row. A live-verified row needs a page that states its live record.
+// An unverified row needs a page that claims no live verification.
+func sourcePageLevelProblems(page, text, level string) []string {
+	claimed := liveLevelClaimed(text)
+	switch level {
+	case "live-verified":
+		if !claimed {
+			return []string{"docs/sources/" + page + ": the row is live-verified, but the page states no live record"}
+		}
+	case "unverified":
+		if claimed {
+			return []string{"docs/sources/" + page + ": the row is unverified, but the page claims live verification"}
+		}
+	}
+	return nil
+}
+
+// TestSourcePageLevels keeps the source page of each adapter equal to the
+// level of its matrix row.
+func TestSourcePageLevels(t *testing.T) {
+	s := repository(t)
+	for _, row := range fixtureRows(s.fixtures) {
+		name := sourceName(row.name)
+		if name == "" {
+			continue
+		}
+		page := sourcePageFile(name)
+		raw, err := os.ReadFile(root + "docs/sources/" + page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, problem := range sourcePageLevelProblems(page, string(raw), row.field("Compatibility:")) {
+			t.Error(problem)
+		}
+	}
+}
+
+// TestSourcePageLevelMutants proves that the page-level check refuses a false
+// live claim on the page of an unverified row, and accepts each real page.
+func TestSourcePageLevelMutants(t *testing.T) {
+	s := repository(t)
+	claims := []string{
+		"Live-verified since v0.4.0.",
+		"The adapter is now live-verified against a real console.",
+		"Live verification of this adapter exists in VR-0013.",
+	}
+	found := 0
+	for _, row := range fixtureRows(s.fixtures) {
+		if row.field("Compatibility:") != "unverified" {
+			continue
+		}
+		name := sourceName(row.name)
+		if name == "" {
+			continue
+		}
+		page := sourcePageFile(name)
+		raw, err := os.ReadFile(root + "docs/sources/" + page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found++
+		if problems := sourcePageLevelProblems(page, string(raw), "unverified"); len(problems) != 0 {
+			t.Errorf("the real page fails: %v", problems)
+		}
+		for _, claim := range claims {
+			mutated := string(raw) + "\n" + claim + "\n"
+			if problems := sourcePageLevelProblems(page, mutated, "unverified"); len(problems) == 0 {
+				t.Errorf("the check accepts the false claim %q on docs/sources/%s", claim, page)
+			}
+		}
+	}
+	if found == 0 {
+		t.Fatal("the matrix has no unverified row, so the mutant cannot run")
+	}
+}
+
+// TestLiveLevelPatternMutants proves that the page claim reads a wrapped
+// statement, refuses a negative statement, and refuses a statement about one
+// adapter without a record.
+func TestLiveLevelPatternMutants(t *testing.T) {
+	match := []string{
+		"The live record VR-0001 checked it against a real server.",
+		"The live\nrecord VR-0005 checked it against a real server.",
+		"The live record\nVR-0006 checked it against a real server.",
+		"It is live-verified against Grafana v13.4.0.",
+		"The adapter is live verified against a real server.",
+		"The adapters are live-verified against real servers.",
+		"Live-verified since v0.4.0.",
+		"The adapter is now live-verified against a real console.",
+		"Live verification of this adapter exists in VR-0013.",
+		"The live-verification record names the upstream version.",
+	}
+	for _, text := range match {
+		if !liveLevelClaimed(text) {
+			t.Errorf("the claim misses the statement %q", text)
+		}
+	}
+	miss := []string{
+		"No live record exists for this adapter.",
+		"It is unverified against a live tailnet.",
+		"No read has run against a real Proxmox VE server.",
+		"This contract is not a claim of a supported live API.",
+		"The adapter is not live-verified against a real console.",
+		"The adapter isn't live-verified against a real console.",
+		"The adapter is never live-verified against a real console.",
+		"No adapter is live-verified today.",
+		"No live verification exists for this adapter.",
+		"No live verification of this adapter exists in VR-0013.",
+	}
+	for _, text := range miss {
+		if liveLevelClaimed(text) {
+			t.Errorf("the claim matches the statement %q", text)
+		}
+	}
+}
+
+// documentedReplayWords finds the level words of an offline proof.
+var documentedReplayWords = regexp.MustCompile(`(?i)documented[-\s]+replays?`)
+
+// evidenceText gives the Evidence lines of a matrix row, up to the next
+// field.
+func evidenceText(row fixtureRow) string {
+	var lines []string
+	collect := false
+	for _, line := range row.lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "Evidence:") {
+			collect = true
+		} else if collect && (strings.HasPrefix(trimmed, "Access path:") || strings.HasPrefix(trimmed, "Gap:")) {
+			break
+		}
+		if collect {
+			lines = append(lines, trimmed)
+		}
+	}
+	return strings.Join(lines, " ")
+}
+
+// matrixEvidenceProblems refuses a row whose Evidence lines state no
+// documented replay. Every adapter has at least one documented replay, so
+// every row states that level.
+func matrixEvidenceProblems(rows []fixtureRow) []string {
+	var problems []string
+	for _, row := range rows {
+		if row.name == "" {
+			continue
+		}
+		if !documentedReplayWords.MatchString(evidenceText(row)) {
+			problems = append(problems, "upstream-fixtures.md: "+sourceName(row.name)+" states no documented replay in its Evidence lines")
+		}
+	}
+	return problems
+}
+
+// TestMatrixEvidenceStatesLevel refuses a matrix row that does not state the
+// level of its offline proof.
+func TestMatrixEvidenceStatesLevel(t *testing.T) {
+	s := repository(t)
+	if problems := matrixEvidenceProblems(fixtureRows(s.fixtures)); len(problems) != 0 {
+		t.Fatal(strings.Join(problems, "\n"))
+	}
+}
+
+// TestMatrixEvidenceMutants proves that the evidence rule flags a row without
+// the level words and accepts a row that states them.
+func TestMatrixEvidenceMutants(t *testing.T) {
+	row := func(evidence string) fixtureRow {
+		return fixtureRow{name: "Gatus", lines: []string{
+			"**Gatus**:",
+			"  Compatibility: unverified",
+			"  Upstream version: Gatus v5.38.0",
+			"  " + evidence,
+			"  Access path: `GET /api/v1/endpoints/statuses`",
+			"  Gap: no live check",
+		}}
+	}
+	good := row("Evidence: documented replay of `internal/adapters/upstream/testdata/gatus/statuses-v5.38.0.json`")
+	if problems := matrixEvidenceProblems([]fixtureRow{good}); len(problems) != 0 {
+		t.Fatalf("the good row fails: %v", problems)
+	}
+	bad := []fixtureRow{
+		row("Evidence: the fixtures under `internal/adapters/upstream/testdata/gatus/` stay as offline proof"),
+		row("Evidence: live record VR-0001"),
+	}
+	for _, r := range bad {
+		if problems := matrixEvidenceProblems([]fixtureRow{r}); len(problems) == 0 {
+			t.Errorf("the rule accepts the row %q", evidenceText(r))
+		}
+	}
+}
+
+// noLiveRecordWords finds the statement that no live record exists.
+var noLiveRecordWords = regexp.MustCompile(`(?i)no live record exists`)
+
+// TestUnverifiedAdaptersAccountedFor refuses an unverified adapter that no
+// page accounts for. The records page names it, or its source page states
+// that no live record exists and names what a record needs.
+func TestUnverifiedAdaptersAccountedFor(t *testing.T) {
+	s := repository(t)
+	for _, row := range fixtureRows(s.fixtures) {
+		if row.field("Compatibility:") != "unverified" {
+			continue
+		}
+		name := sourceName(row.name)
+		if name == "" {
+			continue
+		}
+		named := regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(name) + `\b`).MatchString(s.records)
+		page := sourcePageFile(name)
+		raw, err := os.ReadFile(root + "docs/sources/" + page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !named && !noLiveRecordWords.MatchString(string(raw)) {
+			t.Errorf("upstream-fixtures.md: %s is unverified, but the records page does not name it and docs/sources/%s states no missing record", name, page)
+		}
+	}
+}

@@ -280,6 +280,32 @@ This file records project changes. Its format uses
   proof. The `internal/docscheck` tests follow the new rows: the
   unsupported-claim cases use the Docker row, which stays unverified, and the
   release-order walk updates the records page with the release.
+- Add live verification records for seven more adapters against release
+  v0.4.0, for issues #262, #239, #245, and #251. The records VR-0011 through
+  VR-0017 on `docs/verification-records.md` cover metrics (node_exporter
+  v1.13.1), adguardhome (AdGuard Home v1.0.3), grafana (Grafana v13.4.0),
+  homeassistant (Home Assistant Core 2026.12.3), docker (Docker Engine
+  29.10.2, API v1.57), kubernetes (k3s v1.36.8+k3s1), and opensearch
+  (OpenSearch 3.10.1). Each check ran the checksum-verified published v0.4.0
+  binary against a disposable service with generated credentials on a
+  loopback binding. The services ran on the host or in one disposable Lima
+  VM. The services held synthetic data, and each check read the real values
+  of its service. The metrics check read the real counters of the host
+  through a disposable node_exporter. Each record compares the evidence items
+  with the raw upstream response, and each check covered a wrong credential
+  and a stopped service. Six of the seven checks used the documented
+  credential scope of their source page. The kubernetes scope is the Role
+  example of its source page, which adds the optional `get` on `replicasets`
+  to the `list` on `pods` and `events`. The grafana check used a wider scope
+  than the documented minimum, and its record states the scope that ran. No
+  adapter defect was found. The
+  Tailscale row keeps its written reason: the check needs a tailnet account,
+  which is a personal account that the campaign cannot create. The
+  compatibility rows of the seven adapters in `docs/upstream-fixtures.md` now
+  claim `live-verified` and name their record. The `internal/docscheck`
+  unsupported-claim cases now use the Proxmox row, which stays unverified.
+  The grafana fixtures now cover the empty result and the malformed payload,
+  and the replay test of the grafana package reads them.
 
 ### Changed
 
@@ -600,6 +626,61 @@ This file records project changes. Its format uses
   exercised basic auth only with a wrong password, and VR-0002, VR-0004, and
   VR-0006 name no scheme. The page now states that a record proves only the
   scheme and the scope that it names.
+- Correct the live-coverage statements after a review. The live records of
+  this branch added seven matrix rows. They made the count of live-verified
+  adapters on `docs/api-compatibility.md` stale. The count was correct when
+  the page stated it. `docs/platforms.md` stated that no adapter holds
+  live verification. Both pages now state the rule and name no count. A new
+  `internal/docscheck` rule refuses a coverage claim that the matrix count
+  contradicts, and a test keeps each source page equal to the level of its
+  matrix row. The source pages of metrics, docker, kubernetes, adguardhome,
+  and homeassistant now state their live record. The grafana and opensearch
+  rows now state the level of their offline proof. The records page names the
+  appliance adapters that have no record, and states that each check read the
+  real values of its disposable service. The kubernetes access sentence now
+  agrees with its Role example.
+- Re-run the grafana and homeassistant live checks after a review and
+  correct their records. VR-0014 now states the documented minimum scope
+  that ran: a long-lived token of a dedicated non-admin user with the
+  system-read-only group. In Home Assistant 2026.12.3 a user with no group
+  cannot read entity states, and the OAuth password grant no longer exists.
+  VR-0013 states why the minimum fixed role was not tested. The OSS edition
+  of Grafana v13.4.0 exposes no mechanism that assigns a fixed or custom
+  role to a service account, and fine-grained assignment needs Grafana
+  Enterprise or Cloud. The re-run used the published v0.4.0 binary against
+  disposable services on a loopback binding and compared each evidence item
+  with the raw response. The Access sections of the grafana and
+  home-assistant pages and the example configuration state the observed
+  permission model.
+- Correct the page-level guard of the live claims rule. The pattern now
+  reads a bare live-verified statement and skips a match that a negation
+  word precedes in the same sentence. A false live claim on the page of an
+  unverified row now fails the source page test, and the mutant tests prove
+  both directions.
+- Correct the live-coverage rule and the page-level guard after a review.
+  The coverage rule now refuses a count claim that puts the live-verified
+  word before the word "adapters", such as "22 live-verified adapters", and
+  a universal claim that every adapter holds live verification when the
+  matrix has an unverified row. The page-level guard now reads the noun form
+  "live verification", and the negation rule keeps "No live verification
+  exists" out. The platforms page now states that an adapter record names no
+  target, so it fills no target cell. The Added entry of this section now
+  states the correct count of checks that used the documented credential
+  scope.
+- Correct the live-record count statement after a review. The verification
+  limits of `docs/authentication.md` stated a count of live records that the
+  records page had already passed. The page now states the rule and names no
+  count. The coverage rule of `internal/docscheck` now refuses a count claim
+  of live records that the record sections contradict. The mutant tests prove
+  both directions.
+- Complete the live records and their offline proof after a review. The
+  records page states the exception of the metrics check in its own sentence.
+  Record VR-0014 now names the group assignment command of its user recipe
+  and states the inconclusive service route probe that its transcript records.
+  The replay test of the homeassistant adapter reads the documented not-found
+  fixture, and a new test replays the committed OpenMetrics counter unit
+  vector. The two synthetic grafana fixtures carry no version in their file
+  names, as the provenance file and the matrix row state.
 
 ## [0.4.0] - 2026-12-23
 

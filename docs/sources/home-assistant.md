@@ -15,8 +15,9 @@ sources:
   home-assistant:
     kind: home_assistant
     base_url: http://homeassistant.example.internal:8123
-    # Create a dedicated non-admin user and a long-lived access token for it.
-    # The adapter reads state, history and logbook only.
+    # Create a dedicated non-admin user with a read-only group and a
+    # long-lived access token for it. The adapter reads state, history and
+    # logbook only.
     auth:
       scheme: bearer
       token_env: HOME_ASSISTANT_TOKEN
@@ -44,14 +45,21 @@ command](../doctor.md) for its output.
 ## Access
 
 Create a dedicated non-admin user and a long-lived access token for that user.
-Home Assistant applies the read permission of the user to state and history
-reads. The logbook route has no such check. The adapter reads state, history
-and logbook only and never calls a service.
+In Home Assistant 2026.12, a user with no group cannot read entity states, so
+give the user a group that grants entity read, such as system-read-only. User
+creation and login run through WebSocket commands and the /auth/login_flow
+authorization-code flow; the OAuth password grant no longer exists. Home
+Assistant applies the read permission of the user to state and history reads.
+The logbook route has no such check. The adapter reads state, history and
+logbook only and never calls a service. The live record VR-0014 used a
+non-admin user with the system-read-only group and a long-lived token.
 
 ## Behavior
 
 The Home Assistant adapter reads entity state, bounded history and bounded
-logbook entries from Home Assistant Core 2026.12.3. It has this behavior:
+logbook entries from Home Assistant Core 2026.12.3. The live record VR-0014
+checked the entity state read against a real server. No live history or logbook
+read ran. It has this behavior:
 
 - The source `base_url` is the Home Assistant base URL without `/api`. The
   adapter sends `GET /api/states/{entity_id}` for each allowlisted entity. It

@@ -51,13 +51,17 @@ command](../doctor.md) for its output.
 ## Access
 
 Use a ServiceAccount with a Role and RoleBinding in each allowlisted namespace.
-Grant `list` on `pods` and `events` only. Do not grant `pods/log`, `pods/exec`,
-`secrets`, or a cluster-wide list. See the Role and RoleBinding example below.
+The Role example below grants `list` on `pods` and `events` and `get` on
+`replicasets` in the `apps` group. The `replicasets` rule reads the Deployment
+of an event. It is optional: without it, the adapter names the missing
+permission in the outcome. Do not grant `pods/log`, `pods/exec`, `secrets`, or
+a cluster-wide list.
 
 ## Behavior
 
 The Kubernetes adapter reads pod state and core v1 events from the API server of
-Kubernetes v1.36.8. It has this behavior:
+Kubernetes v1.36.8. The live record VR-0016 checked the pod read against a real
+k3s server. No live event read ran. It has this behavior:
 
 - The binding gives one allowlist of namespaces. The adapter sends one
   `GET /api/v1/namespaces/{namespace}/pods` list and one
