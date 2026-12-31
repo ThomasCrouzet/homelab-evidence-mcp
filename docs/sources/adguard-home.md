@@ -60,7 +60,8 @@ behavior:
   contains a domain, a client, or an upstream name from the statistics.
 - A DNS server that does not run has severity `error`. Protection that is
   paused or disabled has severity `warning`. A status without one of these two
-  fields has severity `unknown` and makes the read partial.
+  fields has severity `unknown` and makes the read partial. An empty or null
+  answer of a route is a failed route, not a status without fields.
 - The query log is off by default, because it is a browsing history. With
   `query_log: true`, `incident_context` sends `GET /control/querylog` for two
   pages at most. The binding fixes the page size and the reason filter.
