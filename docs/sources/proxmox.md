@@ -120,6 +120,10 @@ The Proxmox VE adapter has this behavior:
 - The adapter bounds the nodes of one read, the guests, the storages, the
   tasks, the task type text, and the total items. Each cut is visible in
   `omitted` or `truncated`. A null or absent data list is an error.
+- Proxmox VE delays the answer to a wrong credential by about 3 seconds.
+  The default `limits.per_source_timeout` is `3s`, so a wrong token can report
+  `timeout`. Check the token first, or set a longer timeout to see
+  `authentication_failed`.
 
 ## Verification
 

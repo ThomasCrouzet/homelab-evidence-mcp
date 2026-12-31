@@ -133,6 +133,10 @@ The Proxmox Backup Server adapter has this behavior:
   and datastore list routes. To see tasks of other users, also assign the
   `Audit` role on `/system/tasks`: it holds the `Sys.Audit` privilege. Token
   permissions cannot exceed the user permissions.
+- Proxmox Backup Server delays the answer to a wrong credential by about 3 seconds.
+  The default `limits.per_source_timeout` is `3s`, so a wrong token can report
+  `timeout`. Check the token first, or set a longer timeout to see
+  `authentication_failed`.
 
 ## Verification
 
