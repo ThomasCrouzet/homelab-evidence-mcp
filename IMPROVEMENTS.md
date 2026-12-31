@@ -11,7 +11,7 @@ byte budget. See `internal/evidence/cache.go`.
 
 Status: implemented for documented replays. The versioned corpus, provenance,
 offline replay tests, and matrix are under `internal/adapters/upstream` and
-[docs/upstream-fixtures.md](docs/upstream-fixtures.md). Nineteen adapters
+[docs/upstream-fixtures.md](docs/upstream-fixtures.md). Twenty adapters
 have a live-verified record for release v0.4.0, and every adapter has at least
 one documented replay.
 

@@ -18,7 +18,7 @@ the record states the check date.
   example.
 - **Unverified**: no live check. The `Evidence:` line names the offline proof.
 
-Nineteen adapters have a live-verified row for release v0.4.0, and every
+Twenty adapters have a live-verified row for release v0.4.0, and every
 adapter has at least one documented replay. The fixture files and provenance
 are under
 `internal/adapters/upstream/testdata/`. A live claim needs a sanitized record;
@@ -210,18 +210,27 @@ release that the live check used.
   (`src/api2/node/tasks.rs`, lines 550-572), and that a running task has no
   state, so it has no end time.
 - **OPNsense**:
-  Compatibility: unverified
-  Upstream version: OPNsense 26.7.11
-  Evidence: documented replay of the six files under
+  Compatibility: live-verified
+  Upstream version: OPNsense 26.7
+  Evidence: live record VR-0020; the documented replay of the six files under
   `internal/adapters/upstream/testdata/opnsense/`, with synthetic coverage of a
-  failed route, an absent object, and a window that ends in the past
+  failed route, an absent object, and a window that ends in the past, stays as
+  offline proof
   Access path: `GET /api/core/firmware/status`,
   `GET /api/routes/gateway/status`,
   `GET /api/interfaces/overview/interfacesInfo`, and
   `GET /api/core/service/search` with basic authentication
-  Gap: no live check. No record exists yet, because no disposable OPNsense
-  firewall was available for the check. The record stays open in #243. The
-  adapter never calls
+  Gap: the live check ran the official 26.7 serial image as a live session in
+  a disposable virtual machine over HTTPS with a lab CA, with a dedicated
+  user holding only the four read privileges and a product-generated API key.
+  It proved the firmware item (version 26.7, state no_check, because no
+  firmware check has run), one gateway item, two interface items, and three
+  service items against the raw responses, a wrong credential
+  (authentication_failed with HTTP 401), and a stopped web GUI (timeout,
+  because the loopback forward holds the TCP connection). The product access
+  log lists every request of the binary as a GET. The fixture corpus stays at
+  26.7.11. No firmware check ran, so the update and error state mappings stay
+  unproven live. The adapter never calls
   `/api/core/system/status`, a log route, or a route that needs `POST`. The
   firmware state is as fresh as the last `firmware check`
 - **AdGuardHome**:
