@@ -102,3 +102,20 @@ is refused. The adapter reads a local console only and has this behavior:
 - One binding reads a snapshot. The evidence kind is `resource_state`. A past
   incident window reports `unsupported_history` and sends no request. The
   adapter never sends a write request and never calls the cloud connector host.
+
+## Verification
+
+No live record exists for this adapter. The fixtures are documented replays
+with synthetic values. No read has run against a real UniFi console, so this
+page makes no claim about a deployed version.
+
+A sanitized live record needs these facts:
+
+- The UniFi Network application version of the tested local console. The
+  fixture corpus targets the integration API 11.1.61.
+- An API key of a local console. The key has full controller authority, so
+  put a read-only reverse proxy in front when one exists.
+- The read routes of the Behavior section, each with HTTP GET.
+
+Add the record in [verification records](../verification-records.md). Keep
+the transcript outside the repository.

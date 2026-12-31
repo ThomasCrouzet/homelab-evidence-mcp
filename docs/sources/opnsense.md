@@ -115,3 +115,20 @@ with a row that does not decode, never reports a missing object. The adapter
 drops a version text above 64 characters. The API key is the basic-auth user
 name and the secret is the password. Neither appears in an output, an error, or
 a log.
+
+## Verification
+
+No live record exists for this adapter. The fixtures are documented replays
+with synthetic values. No read has run against a real OPNsense firewall, so
+this page makes no claim about a deployed version.
+
+A sanitized live record needs these facts:
+
+- The OPNsense version of the tested firewall. The fixture corpus targets
+  26.7.11.
+- An API key of a dedicated user with only the read privileges of the four
+  routes.
+- The four read routes of the Behavior section, each with HTTP GET.
+
+Add the record in [verification records](../verification-records.md). Keep
+the transcript outside the repository.
