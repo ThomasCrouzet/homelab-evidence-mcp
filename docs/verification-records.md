@@ -97,8 +97,7 @@ a diagnostic. `--validate` and `--doctor` alone never produce a record.
 No record exists for the tailscale adapter. The check needs a tailnet
 account, which is a personal account that the campaign cannot create. The
 written reason is in the [upstream fixtures](upstream-fixtures.md) matrix.
-The unifi adapter also has no record; the written reason is in the
-[upstream fixtures](upstream-fixtures.md) matrix. The opnsense adapter holds
+The unifi adapter holds live record VR-0021 below, the opnsense adapter holds
 live record VR-0020 below, the proxmoxbackup adapter holds live record
 VR-0018 below, and the proxmox adapter holds live record VR-0019 below.
 
@@ -534,3 +533,35 @@ Result: pass, seven items matched the raw responses field by field: the
   /api/core/system/status, and it read /api/core/firmware/info with HTTP 200,
   because the firmware privilege covers the firmware routes. No firmware
   check ran, so the update and error state mappings stay unproven live.
+
+## VR-0021
+
+Release: v0.4.0
+Source: unifi
+Upstream version: 10.6.109
+Date: 2026-12-31
+Method: GET /v1/info, GET /v1/sites, GET /v1/sites/{siteId}/devices, and
+  GET /v1/sites/{siteId}/clients?limit=0&offset=0
+Endpoints: /v1/info, /v1/sites, /v1/sites/{siteId}/devices,
+  /v1/sites/{siteId}/clients?limit=0&offset=0
+Credential scope: an API key of a local administrator, created in the product
+  through its own Users API and sent as the X-API-KEY header. The key has full
+  controller authority; the product offers no read-only role for the
+  integration API, and the read-only key criterion of #247 is a decision of
+  the owner. The product generated the key, which was stored mode 0600 and
+  never printed.
+Evidence: sanitized transcript VR-0021-unifi.txt, stored outside the
+  repository
+Result: pass, the info, sites, devices, and clients routes answered with HTTP
+  GET on a real console, the configured site resolved against the sites list,
+  the complete empty device list produced the explicit missing item for the
+  configured device, and the clients item held client_count 0, equal to
+  totalCount 0 of the raw answer at limit=0. A wrong key returned
+  authentication_failed with HTTP 401. A stopped service returned
+  upstream_error. The product access log lists all 12 requests of the check as
+  GET. No device was adopted: the devices and clients routes answered with
+  empty lists, so no device state was read, and the device mapping, the
+  statistics route, a nonzero client count, and pagination stay unproven live.
+  The check ran UniFi OS Server 6.0.27 with the Network Application 10.6.109
+  in a disposable virtual machine, with a local administrator and no Ubiquiti
+  account; the fixture corpus stays at the integration API 11.1.61.

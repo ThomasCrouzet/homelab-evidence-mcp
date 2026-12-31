@@ -40,7 +40,10 @@ command](../doctor.md) for its output.
 ## Access
 
 The API key has full controller authority. The console offers no read-only role
-for the integration API. Accept that risk or put a read-only reverse proxy in
+for the integration API. The live check created the key in the product through
+its own Users API, and the key inherits the local administrator account; the
+product names an API and a site scope for each key, but no read-only role.
+Accept that risk or put a read-only reverse proxy in
 front. The proxy permits `GET` on `/v1/info`, `/v1/sites`,
 `/v1/sites/{siteId}/devices`,
 `/v1/sites/{siteId}/devices/{deviceId}/statistics/latest`, and
@@ -50,8 +53,10 @@ refuses the cloud connector host.
 ## Behavior
 
 The UniFi Network adapter reads the current device state of one local console
-through the official Network integration API 11.1.61. It is unverified against a
-live console. The upstream document lists two servers. The cloud connector host
+through the official Network integration API. The fixture corpus targets the
+integration API 11.1.61, and live record VR-0021 checked the adapter against
+UniFi OS Server 6.0.27 with the Network Application 10.6.109. The upstream
+document lists two servers. The cloud connector host
 is refused. The adapter reads a local console only and has this behavior:
 
 - The source `base_url` is the local console address with the
@@ -105,19 +110,19 @@ is refused. The adapter reads a local console only and has this behavior:
 
 ## Verification
 
-No live record exists for this adapter. The fixtures are documented replays
-with synthetic values. No read has run against a real UniFi console, so this
-page makes no claim about a deployed version. No record exists yet, because
-no disposable UniFi console was available for the check. The record stays
-open in #247.
+Live record VR-0021 covers this adapter for release v0.4.0. The check ran
+UniFi OS Server 6.0.27 with the Network Application 10.6.109 in a disposable
+virtual machine, with a local administrator, an API key created in the
+product, and no Ubiquiti account. The info, sites, devices, and clients routes
+answered with HTTP GET, a wrong key returned authentication_failed with
+HTTP 401, and a stopped service returned upstream_error. The product access
+log lists every request of the check as a GET. No device was adopted: the
+devices and clients routes answered with empty lists, so no device state was
+read. The device mapping, the statistics route, a nonzero client count, and
+pagination stay unproven live. The fixtures stay documented replays with
+synthetic values, and the fixture corpus targets the integration API 11.1.61.
+The read-only key criterion of #247 stays open, and it is a decision of the
+owner.
 
-A sanitized live record needs these facts:
-
-- The UniFi Network application version of the tested local console. The
-  fixture corpus targets the integration API 11.1.61.
-- An API key of a local console. The key has full controller authority, so
-  put a read-only reverse proxy in front when one exists.
-- The read routes of the Behavior section, each with HTTP GET.
-
-Add the record in [verification records](../verification-records.md). Keep
-the transcript outside the repository.
+The record is in [verification records](../verification-records.md). The
+transcript stays outside the repository.
