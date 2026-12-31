@@ -8,6 +8,53 @@ This file records project changes. Its format uses
 
 ### Added
 
+- Add a release SBOM and a reproducible build gate. The verify job of the
+  release workflow runs `scripts/check-reproducible-build.sh`, which rebuilds
+  the five targets with a fresh build cache and fails when any byte differs
+  from the shipped build. `go run ./cmd/sbom` writes an SPDX 2.3 document,
+  `sbom.spdx.json`, that names the exact source revision, the five release
+  binaries with their targets, the two license files, and every Go module of
+  the build, read from the build information inside the binaries. The document
+  holds no content hash, because the signing job changes the macOS bytes after
+  it is generated. The checksum job adds the document to the final set, so
+  `SHA256SUMS` covers it. The generator refuses a dist directory with a missing
+  or extra file, a binary whose embedded target disagrees with its file name,
+  binaries that disagree on their module list or toolchain, and a build stamped
+  from a dirty tree or from another revision. It copies no local path, no
+  credential, and no build server identity into the document. The release
+  verification page explains how to verify the SBOM, the checksums, and the
+  attestations together.
+- Add an explicit public schema version and a versioned schema bundle.
+  `evidence_capabilities` reports the public schema version as
+  `schema_version`, independent of the project version. `make schema-bundle`
+  writes the configuration schema and every tool input and output schema to
+  `schemas/v2/`, with a manifest that records the schema version, the
+  SHA-256 hash of each file, and the deprecation list. The file
+  `released.sha256` records the digest of each schema file. The generator
+  writes it only in a version directory that holds no other file, refuses a
+  non-empty directory without it, and never rewrites it. A test refuses a
+  change of a recorded file under an unchanged schema version, and a second
+  test pins the digest of `released.sha256` itself. A test in
+  `internal/schemabundle` fails when the committed bundle differs from the
+  code. Stdio tests validate the wire responses of a base
+  session and of a host session against the published bundle files and
+  check that the advertised schemas are the published files. The
+  documentation checks in `internal/docscheck` validate the manifest, the
+  deprecation policy pages, and the bundle directory that the release pages
+  name. Each page of the documentation site carries a preview banner that
+  states it can describe unreleased behavior, and a blank line separates
+  the banner from the page body.
+- Correct the schema bundle and its documentation. The release pages
+  state that each release tag carries the bundle only from the next release,
+  because the earlier tags predate it. The deprecation check requires the
+  field and its removal version on one line, so a policy example alone does
+  not satisfy it. A test ties each deprecation entry to a `deprecated: true`
+  marker of the published schemas and refuses a marker without an entry. The
+  schema bundle generator finds the repository root from the working
+  directory, so a run under `GOFLAGS=-trimpath` works. The schema files keep
+  sorted keys through a canonical serialization, so a library upgrade that
+  reorders keys leaves the bundle unchanged. The preview banner of the
+  release status page carries no link to itself.
 - Add secret-canary and trust-marker regression tests. The canary tests
   inject synthetic values through each authentication scheme, each adapter,
   the mTLS key material, the transition journal, and the prompt arguments,
@@ -309,6 +356,14 @@ This file records project changes. Its format uses
   unsupported-claim cases now use the Proxmox row, which stays unverified.
   The grafana fixtures now cover the empty result and the malformed payload,
   and the replay test of the grafana package reads them.
+- Add the schema bundle and documentation links to the release notes, with a
+  publish gate. The verify job of the release workflow appends two links to
+  the release notes. The links name the immutable schema bundle and the
+  documentation at the release tag. The job writes the links to a file that
+  travels with the notes. The publish job reads the body of the draft
+  release. It refuses to publish when the body does not name both links. The
+  job also refuses a tag that holds no schema bundle directory. The release
+  checklist keeps a confirmation step for the maintainer.
 
 ### Changed
 
@@ -390,6 +445,19 @@ This file records project changes. Its format uses
 
 ### Fixed
 
+- Correct the schema bundle documentation and the bundle command. The
+  deprecation policy pages state that a deprecation entry needs a new public
+  schema version, because its required `deprecated: true` marker changes a
+  recorded schema file, and the recorded digests never move. The tool output
+  schema page states that the bundle publishes every tool input and output
+  schema and the configuration schema, and that the attribute schemas keep
+  their own version. The attribute schema page names the attribute schema
+  version explicitly. `make schema-bundle` stops with the version-bump
+  message before any write when a recorded schema file changed, so it never
+  writes a version directory that disagrees with `released.sha256`. A test
+  compares the generated bundle with the recorded digests, and documentation
+  checks refuse the replaced claim forms and require the corrected
+  statements.
 - Do not read an unreadable Home Assistant history or logbook answer as an
   empty history. An HTML page, an empty body, or JSON of another shape is now a
   failed route. A real empty array keeps its meaning.
@@ -705,6 +773,51 @@ This file records project changes. Its format uses
   record is possible on availability grounds. The unverified-adapter test
   requires one sentence that names the adapter and states its missing record.
   The mutant tests prove both directions.
+- Correct the claims about the documentation at a release tag. The pages
+  state that the bundle and the documentation at a tag match that source
+  revision, not that release. The tag keeps the previous release in its
+  release fields until its run exists.
+- Refuse a schema bundle whose configurations advertise different tools. The
+  generator stops when the base and the scoped configuration advertise
+  different tool names, so a tool that only one configuration advertises
+  cannot leave the bundle without a message.
+- Name the versioned path in the bundle copy of the configuration schema.
+  The copy carries the `$id` of its own directory instead of the `$id` of the
+  mutable repository-root file. The public schema version is now 2, and the
+  bundle directory is `schemas/v2/`. The v1 directory of this branch was
+  never published, so it is replaced.
+- Name the schema file in a deprecation entry. The marker check keys a
+  deprecated marker by its schema file and its property name, so two files
+  can deprecate properties with the same name. It refuses one file that marks
+  two properties with the same name, because an entry cannot name them apart.
+- Remove the SBOM file in the clean target. `make clean` removes
+  `dist/sbom.spdx.json` with the other release files, so a leftover file
+  cannot make the reproducible build check stop on a file set difference. A
+  test reads the clean target and checks every file of the release set.
+- Compare every entry in the reproducible build check. The script compares
+  two empty directories as equal, and it lists every entry below the top
+  directory, so a subdirectory on either side is compared. The self-test
+  covers the empty and the nested cases.
+- Compare the binary list of the SBOM generator with the Makefile. A test
+  reads the TARGETS list of the Makefile. It refuses a target that the
+  generator does not name, and a binary that the Makefile does not build.
+- Correct the SBOM generator and its verification page. The generator stops
+  on a release file that names no SPDX identifier. A test ties the release
+  file list to the identifier list, and a test proves the refusal. The module
+  check states the comparison after replacement. `go version -m` prints the
+  original path of a replaced module on the `dep` line and the replacement on
+  the `=>` line. The SBOM names the replacement.
+- Correct the schema documentation and pin the schema version form. The
+  compatibility page holds a Deprecated fields section that states that no
+  field is deprecated today. The tool output page states that the scoped test
+  falls back to the base files for the tools that hold no scoped file. A test
+  pins the one-line form of `const SchemaVersion` that the release notes step
+  reads with sed.
+- Record the deferral of the release-versioned documentation site. The
+  landing path still serves the default-branch pages, because the tooling of
+  `main` refuses the `docs/` tree of the latest release `v0.4.0`. The scheme
+  of `site/README.md` stays the plan. It becomes buildable from the first
+  release tag that carries the site tooling with its own documentation.
 
 ## [0.4.0] - 2026-12-23
 

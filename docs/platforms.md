@@ -69,13 +69,15 @@ homelab and no model provider.
 ## Release gate
 
 The verification job builds and tests the release candidates, and runs the
-independent Python MCP client check. The signing job then signs and notarizes
-the two macOS binaries. The checksum job writes `SHA256SUMS` over the signed
-set. The native smoke jobs then execute each candidate: the Linux and Windows
-legs run the unsigned bytes, and the macOS legs run the signed bytes.
-The publication job needs every job above and verifies the transferred
-checksums before it creates the release. A failing native smoke job blocks
-publication for every target, including targets that passed.
+independent Python MCP client check. It rebuilds the targets with a fresh build
+cache and fails on any byte difference. It also writes an SBOM that names the
+source revision and the release files. The signing job then signs and notarizes
+the two macOS binaries. The checksum job adds the SBOM to the signed set and
+writes `SHA256SUMS` over the final set. The native smoke jobs then execute each
+candidate: the Linux and Windows legs run the unsigned bytes, and the macOS legs
+run the signed bytes. The publication job needs every job above and verifies the
+transferred checksums before it creates the release. A failing native smoke job
+blocks publication for every target, including targets that passed.
 
 The macOS binaries keep the hardened runtime that the signature adds. Apple
 notarizes the set once per release. A macOS runner that cannot reach Apple

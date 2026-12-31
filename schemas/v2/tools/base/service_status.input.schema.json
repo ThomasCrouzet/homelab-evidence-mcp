@@ -1,0 +1,17 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "cursor": {
+      "description": "Use the next_cursor from a previous truncated response, unchanged. Send the same service_id with the cursor.",
+      "type": "string"
+    },
+    "service_id": {
+      "description": "Use a service id from the registry.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "service_id"
+  ],
+  "type": "object"
+}

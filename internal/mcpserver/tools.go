@@ -159,6 +159,7 @@ func (a *App) toolCapabilities(ctx context.Context, _ *mcp.CallToolRequest, _ em
 		out := CapabilitiesOut{
 			Name:           serverName,
 			Version:        version.Version,
+			SchemaVersion:  version.SchemaVersion,
 			ReadOnly:       true,
 			Transport:      "stdio",
 			AdaptersActive: adapters,

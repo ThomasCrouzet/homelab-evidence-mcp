@@ -14,6 +14,11 @@ Every tool uses call budgets and emits audit events.
 | `failed_crons` | Optional `service_id`, window, `cursor` | Failed checks |
 | `get_evidence` | Opaque `id` from a previous result | Temporary cached item |
 
+`evidence_capabilities` reports the project version as `version` and the
+public schema version as `schema_version`. The two versions are independent.
+[Tool output schemas](tool-output-schemas.md) describes the public schema
+version and the deprecation policy.
+
 The scope id of `incident_context` is `service_id`. With configured hosts or
 dependency groups, it can be `host_id` or `group_id` instead. Set exactly one.
 The other `incident_context` inputs are optional.

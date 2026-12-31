@@ -1,0 +1,26 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "cursor": {
+      "description": "Use the next_cursor from a previous truncated response, unchanged. Send the same service_id, or omit it to use the scope of the cursor. The other arguments are ignored.",
+      "type": "string"
+    },
+    "duration": {
+      "description": "Set a Go duration that ends at the current time. Do not also set start.",
+      "type": "string"
+    },
+    "end": {
+      "description": "Set the RFC3339 end time.",
+      "type": "string"
+    },
+    "service_id": {
+      "description": "Use an optional service filter.",
+      "type": "string"
+    },
+    "start": {
+      "description": "Set the RFC3339 start time. Do not also set duration.",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}

@@ -1,0 +1,124 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "limit": {
+      "type": "integer"
+    },
+    "offset": {
+      "type": "integer"
+    },
+    "services": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "coverage": {
+            "additionalProperties": false,
+            "properties": {
+              "adguard_home": {
+                "type": "boolean"
+              },
+              "alertmanager": {
+                "type": "boolean"
+              },
+              "beszel": {
+                "type": "boolean"
+              },
+              "docker": {
+                "type": "boolean"
+              },
+              "gatus": {
+                "type": "boolean"
+              },
+              "gotify": {
+                "type": "boolean"
+              },
+              "grafana": {
+                "type": "boolean"
+              },
+              "healthchecks": {
+                "type": "boolean"
+              },
+              "home_assistant": {
+                "type": "boolean"
+              },
+              "kubernetes": {
+                "type": "boolean"
+              },
+              "loki": {
+                "type": "boolean"
+              },
+              "metrics": {
+                "type": "boolean"
+              },
+              "ntfy": {
+                "type": "boolean"
+              },
+              "opensearch": {
+                "type": "boolean"
+              },
+              "opnsense": {
+                "type": "boolean"
+              },
+              "prometheus": {
+                "type": "boolean"
+              },
+              "proxmox": {
+                "type": "boolean"
+              },
+              "proxmox_backup": {
+                "type": "boolean"
+              },
+              "scrutiny": {
+                "type": "boolean"
+              },
+              "tailscale": {
+                "type": "boolean"
+              },
+              "unifi": {
+                "type": "boolean"
+              },
+              "uptime_kuma": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "gatus",
+              "docker",
+              "loki",
+              "healthchecks",
+              "beszel",
+              "ntfy"
+            ],
+            "type": "object"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "coverage"
+        ],
+        "type": "object"
+      },
+      "type": [
+        "null",
+        "array"
+      ]
+    },
+    "total": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "services",
+    "total",
+    "offset",
+    "limit"
+  ],
+  "type": "object"
+}

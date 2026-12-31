@@ -1,0 +1,18 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "limit": {
+      "description": "Set the page size. The maximum is 200. Must not be negative.",
+      "type": "integer"
+    },
+    "offset": {
+      "description": "Set the pagination offset. Must not be negative.",
+      "type": "integer"
+    },
+    "prefix": {
+      "description": "Use an optional prefix filter for id or display_name.",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}

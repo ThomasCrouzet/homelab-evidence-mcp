@@ -1,0 +1,41 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "cursor": {
+      "description": "Use the next_cursor from a previous truncated response, unchanged. Send the same service_id with the cursor. The other arguments are ignored.",
+      "type": "string"
+    },
+    "duration": {
+      "description": "Set a Go duration that ends at the current time. Do not also set start.",
+      "type": "string"
+    },
+    "end": {
+      "description": "Set the RFC3339 end time.",
+      "type": "string"
+    },
+    "limit": {
+      "description": "Set the maximum line count. The server limit can decrease this value. Must not be negative.",
+      "type": "integer"
+    },
+    "regex": {
+      "description": "Use an optional regex filter with built-in limits.",
+      "type": "string"
+    },
+    "service_id": {
+      "description": "Use a service id from the registry.",
+      "type": "string"
+    },
+    "start": {
+      "description": "Set the RFC3339 start time. Do not also set duration.",
+      "type": "string"
+    },
+    "text": {
+      "description": "Use an optional safe substring filter.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "service_id"
+  ],
+  "type": "object"
+}

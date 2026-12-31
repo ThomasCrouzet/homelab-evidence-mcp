@@ -252,7 +252,22 @@ export function convertPage(relPath, text, ctx) {
     '---',
     '',
   ].join('\n');
-  return { slug, title: pageTitle, description: pageDescription, content: front + content, errors };
+  // Every page of this site tracks the default branch, so each page states
+  // that it can describe unreleased behavior and points to the release
+  // status page, which names the latest release and the current development
+  // schema bundle. The release status page names the release itself, so its
+  // banner carries no link to itself. A blank line ends the banner, so the
+  // first paragraph of the page does not render inside the preview callout.
+  const bannerLines = [
+    '> **Preview.** This page tracks the default branch. It can describe unreleased behavior.',
+  ];
+  if (slug !== 'release-status') {
+    bannerLines.push(
+      `> The [release status](${ctx.base}/release-status/) page names the latest release and the current development schema bundle.`,
+    );
+  }
+  const banner = [...bannerLines, '', ''].join('\n');
+  return { slug, title: pageTitle, description: pageDescription, content: front + banner + content, errors };
 }
 
 export function walk(dir, base = dir) {

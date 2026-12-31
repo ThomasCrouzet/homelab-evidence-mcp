@@ -6,14 +6,18 @@ run needs the tag, so the pages cannot name the new run before the tag exists.
 ## Before the tag
 
 1. Set the version in `internal/version/version.txt`. The Makefile reads it.
-2. Add the `CHANGELOG.md` section for the version.
-3. Set `Project version` in `platforms.md` and in `release-status.md`. Update
+2. Run `make schema-bundle`. It writes nothing when the committed bundle
+   matches the code. The bundle does not record the project version, so a
+   version change alone leaves it unchanged. It stops with the version-bump
+   message when a recorded schema file changed.
+3. Add the `CHANGELOG.md` section for the version.
+4. Set `Project version` in `platforms.md` and in `release-status.md`. Update
    the source version in the `Default branch` text of `release-status.md`.
-4. Keep `Metadata release`, `Release run`, `Latest release`, and the matrix
+5. Keep `Metadata release`, `Release run`, `Latest release`, and the matrix
    cells at the previous release. No run proves the new version yet.
-5. Run `make lint && make lint-docs && make lint-private && make test`.
-6. Run `./scripts/check-version.sh v<version>`.
-7. Merge the change, then push the tag.
+6. Run `make lint && make lint-docs && make lint-private && make test`.
+7. Run `./scripts/check-version.sh v<version>`.
+8. Merge the change, then push the tag.
 
 ## After the release run
 
@@ -31,6 +35,10 @@ after the tag until the pages name the new release.
 5. Examine each live claim. Add a record for the new release to
    `verification-records.md`, or set the claim back to its fixture level.
 6. Run `go test ./internal/docscheck`.
+7. Confirm that the release notes name the schema bundle at `schemas/v2/`
+   and the documentation at `docs/` of the new tag. The release workflow
+   adds both links to the notes, and the publish job refuses to publish a
+   release without them.
 
 If the release run fails, do not name its tag on these pages. Correct the
 defect and start this checklist again with a new version.

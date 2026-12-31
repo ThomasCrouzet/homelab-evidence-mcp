@@ -1,0 +1,821 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "approximate_order_pairs": {
+      "type": "integer"
+    },
+    "byte_budget": {
+      "type": "integer"
+    },
+    "byte_budget_truncated": {
+      "type": "boolean"
+    },
+    "byte_size": {
+      "type": "integer"
+    },
+    "compact": {
+      "type": "boolean"
+    },
+    "complete": {
+      "type": "boolean"
+    },
+    "delivery_complete": {
+      "type": "boolean"
+    },
+    "effective_end": {
+      "type": "string"
+    },
+    "effective_start": {
+      "type": "string"
+    },
+    "factual_summary": {
+      "type": "string"
+    },
+    "has_more": {
+      "type": [
+        "null",
+        "boolean"
+      ]
+    },
+    "items": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "attributes": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "attributes_omitted": {
+            "type": "integer"
+          },
+          "cache_read_at": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "clock_skew_seconds": {
+            "type": "integer"
+          },
+          "freshness": {
+            "enum": [
+              "live",
+              "recent",
+              "stale",
+              "unknown",
+              "cached",
+              "missing"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "identity_unverified": {
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "endpoint_check",
+              "container_state",
+              "log_line",
+              "cron_check",
+              "metric_sample",
+              "notification",
+              "alert_state",
+              "event",
+              "resource_state"
+            ],
+            "type": "string"
+          },
+          "observed_at": {
+            "type": "string"
+          },
+          "observed_at_future": {
+            "type": "boolean"
+          },
+          "observed_at_quality": {
+            "enum": [
+              "exact",
+              "low_confidence",
+              "collection_derived",
+              "missing"
+            ],
+            "type": "string"
+          },
+          "redactions_applied": {
+            "type": "integer"
+          },
+          "retrieved_at": {
+            "type": "string"
+          },
+          "service_id": {
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "info",
+              "warning",
+              "error",
+              "critical",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "gatus",
+              "docker",
+              "loki",
+              "healthchecks",
+              "beszel",
+              "ntfy",
+              "prometheus",
+              "alertmanager",
+              "metrics",
+              "kubernetes",
+              "proxmox",
+              "proxmox_backup",
+              "opnsense",
+              "adguard_home",
+              "home_assistant",
+              "tailscale",
+              "unifi",
+              "opensearch",
+              "uptime_kuma",
+              "scrutiny",
+              "grafana",
+              "gotify"
+            ],
+            "type": "string"
+          },
+          "source_freshness": {
+            "enum": [
+              "live",
+              "recent",
+              "stale",
+              "unknown",
+              "cached",
+              "missing"
+            ],
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "time_uncertainty_seconds": {
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "untrusted": {
+            "type": "boolean"
+          },
+          "window_end": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "window_start": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "source_id",
+          "kind",
+          "observed_at",
+          "retrieved_at",
+          "summary",
+          "severity",
+          "truncated",
+          "redactions_applied",
+          "freshness",
+          "untrusted"
+        ],
+        "type": "object"
+      },
+      "type": [
+        "null",
+        "array"
+      ]
+    },
+    "next_cursor": {
+      "type": "string"
+    },
+    "omitted_items": {
+      "type": "integer"
+    },
+    "omitted_sources": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "null",
+        "array"
+      ]
+    },
+    "order_confidence": {
+      "type": "string"
+    },
+    "reason": {
+      "enum": [
+        "",
+        "empty_result",
+        "no_binding",
+        "unmatched_binding",
+        "unsupported_history",
+        "partial_invalid_records",
+        "truncated",
+        "timeout",
+        "canceled",
+        "upstream_error",
+        "authentication_failed",
+        "not_queried_by_tool",
+        "unknown_history_coverage",
+        "partial_fetch",
+        "missing_identity",
+        "omitted_checks",
+        "ambiguous_binding",
+        "outside_registry_scope",
+        "retention_limited",
+        "status_filter_no_match",
+        "identity_unverified",
+        "request_budget_exceeded",
+        "source_concurrency_limited",
+        "retry_exhausted",
+        "no_bound_sources",
+        "mixed_page_age",
+        "pagination_overlap",
+        "pagination_unverified",
+        "invalid_binding",
+        "invalid_window",
+        "empty_scope",
+        "member_limit",
+        "unresolved_member"
+      ],
+      "type": "string"
+    },
+    "requested_end": {
+      "type": "string"
+    },
+    "requested_start": {
+      "type": "string"
+    },
+    "retrieved_at": {
+      "type": "string"
+    },
+    "scope": {
+      "additionalProperties": false,
+      "properties": {
+        "configured_members": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "dependency": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "service_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "kind"
+          ],
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "member_limit": {
+          "type": "integer"
+        },
+        "members": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "absent_sources": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "complete": {
+                "type": "boolean"
+              },
+              "display_name": {
+                "type": "string"
+              },
+              "item_count": {
+                "type": "integer"
+              },
+              "omitted_items": {
+                "type": "integer"
+              },
+              "outcome": {
+                "enum": [
+                  "ok",
+                  "no_evidence",
+                  "partial",
+                  "failed",
+                  "no_bound_sources",
+                  "unresolved",
+                  "omitted"
+                ],
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "",
+                  "empty_result",
+                  "no_binding",
+                  "unmatched_binding",
+                  "unsupported_history",
+                  "partial_invalid_records",
+                  "truncated",
+                  "timeout",
+                  "canceled",
+                  "upstream_error",
+                  "authentication_failed",
+                  "not_queried_by_tool",
+                  "unknown_history_coverage",
+                  "partial_fetch",
+                  "missing_identity",
+                  "omitted_checks",
+                  "ambiguous_binding",
+                  "outside_registry_scope",
+                  "retention_limited",
+                  "status_filter_no_match",
+                  "identity_unverified",
+                  "request_budget_exceeded",
+                  "source_concurrency_limited",
+                  "retry_exhausted",
+                  "no_bound_sources",
+                  "mixed_page_age",
+                  "pagination_overlap",
+                  "pagination_unverified",
+                  "invalid_binding",
+                  "invalid_window",
+                  "empty_scope",
+                  "member_limit",
+                  "unresolved_member"
+                ],
+                "type": "string"
+              },
+              "service_id": {
+                "type": "string"
+              },
+              "sources": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "item_count": {
+                      "type": "integer"
+                    },
+                    "kind": {
+                      "enum": [
+                        "gatus",
+                        "docker",
+                        "loki",
+                        "healthchecks",
+                        "beszel",
+                        "ntfy",
+                        "prometheus",
+                        "alertmanager",
+                        "metrics",
+                        "kubernetes",
+                        "proxmox",
+                        "proxmox_backup",
+                        "opnsense",
+                        "adguard_home",
+                        "home_assistant",
+                        "tailscale",
+                        "unifi",
+                        "opensearch",
+                        "uptime_kuma",
+                        "scrutiny",
+                        "grafana",
+                        "gotify"
+                      ],
+                      "type": "string"
+                    },
+                    "reason": {
+                      "enum": [
+                        "",
+                        "empty_result",
+                        "no_binding",
+                        "unmatched_binding",
+                        "unsupported_history",
+                        "partial_invalid_records",
+                        "truncated",
+                        "timeout",
+                        "canceled",
+                        "upstream_error",
+                        "authentication_failed",
+                        "not_queried_by_tool",
+                        "unknown_history_coverage",
+                        "partial_fetch",
+                        "missing_identity",
+                        "omitted_checks",
+                        "ambiguous_binding",
+                        "outside_registry_scope",
+                        "retention_limited",
+                        "status_filter_no_match",
+                        "identity_unverified",
+                        "request_budget_exceeded",
+                        "source_concurrency_limited",
+                        "retry_exhausted",
+                        "no_bound_sources",
+                        "mixed_page_age",
+                        "pagination_overlap",
+                        "pagination_unverified",
+                        "invalid_binding",
+                        "invalid_window"
+                      ],
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "ok",
+                        "error",
+                        "skipped",
+                        "timeout",
+                        "absent",
+                        "canceled"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "status",
+                    "item_count"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              }
+            },
+            "required": [
+              "service_id",
+              "display_name",
+              "outcome",
+              "item_count",
+              "omitted_items",
+              "complete",
+              "sources"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "note": {
+          "type": "string"
+        },
+        "omitted_members": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "omitted_source_outcomes": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "display_name",
+        "configured_members",
+        "member_limit",
+        "omitted_members",
+        "members",
+        "note"
+      ],
+      "type": [
+        "null",
+        "object"
+      ]
+    },
+    "selection_truncated": {
+      "type": "boolean"
+    },
+    "service_id": {
+      "type": "string"
+    },
+    "source_complete": {
+      "type": "boolean"
+    },
+    "sources": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "cache_age_seconds": {
+            "type": "integer"
+          },
+          "cache_state": {
+            "enum": [
+              "",
+              "hit",
+              "miss",
+              "mixed",
+              "coalesced",
+              "disabled"
+            ],
+            "type": "string"
+          },
+          "clock_offset_resolution_seconds": {
+            "type": "integer"
+          },
+          "clock_offset_seconds": {
+            "type": "integer"
+          },
+          "collection_derived_timestamps": {
+            "type": "integer"
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "coverage_reason": {
+            "enum": [
+              "",
+              "source_failed",
+              "unsupported_history",
+              "retention_limited",
+              "unknown_history_coverage",
+              "truncated",
+              "missing_timestamps",
+              "empty_result",
+              "source_partial",
+              "distinct_instants"
+            ],
+            "type": "string"
+          },
+          "coverage_unknown": {
+            "type": "boolean"
+          },
+          "covered_end": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "covered_start": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "discarded": {
+            "type": "integer"
+          },
+          "duration_ms": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "exact_timestamps": {
+            "type": "integer"
+          },
+          "failed_checks": {
+            "type": "integer"
+          },
+          "item_count": {
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "gatus",
+              "docker",
+              "loki",
+              "healthchecks",
+              "beszel",
+              "ntfy",
+              "prometheus",
+              "alertmanager",
+              "metrics",
+              "kubernetes",
+              "proxmox",
+              "proxmox_backup",
+              "opnsense",
+              "adguard_home",
+              "home_assistant",
+              "tailscale",
+              "unifi",
+              "opensearch",
+              "uptime_kuma",
+              "scrutiny",
+              "grafana",
+              "gotify"
+            ],
+            "type": "string"
+          },
+          "local_truncated": {
+            "type": "boolean"
+          },
+          "low_confidence_timestamps": {
+            "type": "integer"
+          },
+          "missing_identity_checks": {
+            "type": "integer"
+          },
+          "missing_timestamps": {
+            "type": "integer"
+          },
+          "omitted": {
+            "type": "integer"
+          },
+          "queried_checks": {
+            "type": "integer"
+          },
+          "reason": {
+            "enum": [
+              "",
+              "empty_result",
+              "no_binding",
+              "unmatched_binding",
+              "unsupported_history",
+              "partial_invalid_records",
+              "truncated",
+              "timeout",
+              "canceled",
+              "upstream_error",
+              "authentication_failed",
+              "not_queried_by_tool",
+              "unknown_history_coverage",
+              "partial_fetch",
+              "missing_identity",
+              "omitted_checks",
+              "ambiguous_binding",
+              "outside_registry_scope",
+              "retention_limited",
+              "status_filter_no_match",
+              "identity_unverified",
+              "request_budget_exceeded",
+              "source_concurrency_limited",
+              "retry_exhausted",
+              "no_bound_sources",
+              "mixed_page_age",
+              "pagination_overlap",
+              "pagination_unverified",
+              "invalid_binding",
+              "invalid_window"
+            ],
+            "type": "string"
+          },
+          "retention_limited": {
+            "type": "boolean"
+          },
+          "service_id": {
+            "type": "string"
+          },
+          "source_name": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "error",
+              "skipped",
+              "timeout",
+              "absent",
+              "canceled"
+            ],
+            "type": "string"
+          },
+          "timestamp_quality": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "unauthorized_checks": {
+            "type": "integer"
+          },
+          "unknown_time_records": {
+            "type": "integer"
+          },
+          "upstream_truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "source_name",
+          "kind",
+          "status",
+          "item_count",
+          "complete",
+          "truncated",
+          "upstream_truncated",
+          "local_truncated",
+          "discarded",
+          "omitted",
+          "duration_ms"
+        ],
+        "type": "object"
+      },
+      "type": [
+        "null",
+        "array"
+      ]
+    },
+    "truncated": {
+      "type": "boolean"
+    },
+    "uncertain_order_refs": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "earlier": {
+            "type": "integer"
+          },
+          "later": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "earlier",
+          "later"
+        ],
+        "type": "object"
+      },
+      "type": [
+        "null",
+        "array"
+      ]
+    },
+    "uncertain_order_refs_truncated": {
+      "type": "boolean"
+    },
+    "warnings": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "null",
+        "array"
+      ]
+    }
+  },
+  "required": [
+    "items",
+    "sources",
+    "order_confidence",
+    "complete",
+    "source_complete",
+    "delivery_complete",
+    "truncated",
+    "compact",
+    "byte_budget",
+    "byte_size",
+    "selection_truncated",
+    "byte_budget_truncated",
+    "omitted_items",
+    "omitted_sources",
+    "retrieved_at"
+  ],
+  "type": "object"
+}

@@ -11,7 +11,9 @@ Run these from the repository root. Check `go version`, `golangci-lint
 make build
 make build-matrix
 make print-version
+make schema-bundle
 ./scripts/check-version.sh "v$(make -s print-version)"
+./scripts/check-reproducible-build.sh
 make test
 make test-quick
 make test-e2e
@@ -32,13 +34,29 @@ go test ./internal/mcpserver -run TestToolsViaMCPSession -count=1
 The binary flags `--lint` and `--migrate` run offline configuration checks.
 They send no upstream request and resolve no credential.
 
+`./scripts/check-reproducible-build.sh` rebuilds the release targets with a
+fresh build cache and fails when a target differs from `dist/`. Run it after
+`make build-matrix`. `go run ./cmd/sbom` writes the SPDX document of a release
+candidate and refuses a dist directory that does not hold the exact release
+set. See `docs/release-verification.md`.
+
 `make build` writes `bin/homelab-evidence-mcp` with the source version. `make
-build-matrix` writes five release targets in `dist/`. `make test` runs the
-race-enabled package tests with `-skip '^TestStdio'`, then runs
-`scripts/test-e2e.sh` against the real executable. `make test-quick` skips only
-the stdio E2E suite. It runs without race detection. `make coverage` skips the
-stdio E2E suite. `make test-e2e` uses a local httptest
-fixture for each source. `make test-adapter KIND=<kind>` runs the package
+build-matrix` writes five release targets in `dist/`. `make schema-bundle`
+regenerates the versioned schema bundle under `schemas/` from the current
+code. A test fails when the committed bundle differs from the code. The
+command writes `released.sha256` only in a version directory that holds no
+other file. It refuses a non-empty directory without the file, and it never
+rewrites an existing file. It stops with the version-bump message before any
+write when a recorded schema file changed, so it never writes a directory
+that disagrees with `released.sha256`. A test refuses a change of a recorded
+schema file under an unchanged `SchemaVersion`. A second test pins the
+digest of `released.sha256` itself. The command finds the repository root
+from the working directory, so a run under `GOFLAGS=-trimpath` works too.
+`make test` runs the race-enabled package tests with `-skip '^TestStdio'`,
+then runs `scripts/test-e2e.sh` against the real executable. `make test-quick`
+skips only the stdio E2E suite. It runs without race detection.
+`make coverage` skips the stdio E2E suite. `make test-e2e` uses a local
+httptest fixture for each source. `make test-adapter KIND=<kind>` runs the
 tests, conformance cases, and stdio tests of one kind. It does not replace
 `make test`. `make test-load` runs the offline memory load tests with race
 detection. It writes one JSON report per scenario to `HEM_LOAD_REPORT_DIR`.
@@ -147,8 +165,12 @@ make build
   E2E artifact directory is under `$RUNNER_TEMP`. Do not upload CI reports or
   scan results as artifacts.
 - Release on a tag `v*.*.*` that satisfies the invariant above. The release
-  workflow checks and signs the release, and a `workflow_dispatch` run on `main`
-  does not publish. See `docs/release-verification.md`.
+  workflow checks and signs the release. It fails when a clean rebuild differs
+  from the built targets. It publishes an SBOM that names the source revision
+  and the release files. It refuses to publish a release whose notes do not
+  name the schema bundle and the documentation of the tag. A
+  `workflow_dispatch` run on `main` does not publish. See
+  `docs/release-verification.md`.
 - Dependabot raises routine updates. The auto-merge workflow merges patch
   updates and stable minor updates. Merge manually a major update, a 0.x minor,
   a pre-release, a `dependabot/fetch-metadata` update, and each group that

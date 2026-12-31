@@ -171,8 +171,15 @@ from an empty list.
   is a breaking change and needs a major release.
 - Adding an enum value is a minor release change. Clients must tolerate unknown
   values unless they opt into a fixed vocabulary.
-- The schema version follows the server version. Clients can call
-  `evidence_capabilities` for the running version.
+- The public schema contract has its own version, independent of the server
+  version. `evidence_capabilities` reports it as `schema_version`. The
+  versioned bundle at `schemas/v2/` publishes every tool input and output
+  schema and the configuration schema. The attribute schemas keep their own
+  version. See [attribute schemas](attribute-schemas.md) and
+  [API compatibility](api-compatibility.md#schema-bundle).
+- A deprecated field names its schema file, its removal version, and a
+  migration note in the bundle manifest and on
+  [API compatibility](api-compatibility.md#deprecation-policy).
 - Text and structured content stay equivalent. A client can use either.
 
 ## Migration note
@@ -185,4 +192,9 @@ tested `items == null` must test `items.length == 0` instead.
 
 The stdio regression reads `tools/list`, resolves every advertised schema, calls
 all seven tools, and validates the observed wire result. It also checks that the
-text and structured payloads match.
+text and structured payloads match. Two further stdio tests validate wire
+results against the published files of the schema bundle and check that the
+advertised schemas are the published files. One test runs a configuration
+without scopes and reads `tools/base`. The other runs a configuration with a
+host. It reads `tools/scoped` and falls back to `tools/base` for each tool
+that holds no scoped file.

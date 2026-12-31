@@ -1,0 +1,183 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "byte_budget": {
+      "type": "integer"
+    },
+    "byte_size": {
+      "type": "integer"
+    },
+    "item": {
+      "additionalProperties": false,
+      "properties": {
+        "attributes": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "attributes_omitted": {
+          "type": "integer"
+        },
+        "cache_read_at": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "clock_skew_seconds": {
+          "type": "integer"
+        },
+        "freshness": {
+          "enum": [
+            "live",
+            "recent",
+            "stale",
+            "unknown",
+            "cached",
+            "missing"
+          ],
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "identity_unverified": {
+          "type": "boolean"
+        },
+        "kind": {
+          "enum": [
+            "endpoint_check",
+            "container_state",
+            "log_line",
+            "cron_check",
+            "metric_sample",
+            "notification",
+            "alert_state",
+            "event",
+            "resource_state"
+          ],
+          "type": "string"
+        },
+        "observed_at": {
+          "type": "string"
+        },
+        "observed_at_future": {
+          "type": "boolean"
+        },
+        "observed_at_quality": {
+          "enum": [
+            "exact",
+            "low_confidence",
+            "collection_derived",
+            "missing"
+          ],
+          "type": "string"
+        },
+        "redactions_applied": {
+          "type": "integer"
+        },
+        "retrieved_at": {
+          "type": "string"
+        },
+        "service_id": {
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "info",
+            "warning",
+            "error",
+            "critical",
+            "unknown"
+          ],
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "gatus",
+            "docker",
+            "loki",
+            "healthchecks",
+            "beszel",
+            "ntfy",
+            "prometheus",
+            "alertmanager",
+            "metrics",
+            "kubernetes",
+            "proxmox",
+            "proxmox_backup",
+            "opnsense",
+            "adguard_home",
+            "home_assistant",
+            "tailscale",
+            "unifi",
+            "opensearch",
+            "uptime_kuma",
+            "scrutiny",
+            "grafana",
+            "gotify"
+          ],
+          "type": "string"
+        },
+        "source_freshness": {
+          "enum": [
+            "live",
+            "recent",
+            "stale",
+            "unknown",
+            "cached",
+            "missing"
+          ],
+          "type": "string"
+        },
+        "source_id": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "time_uncertainty_seconds": {
+          "type": "integer"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "untrusted": {
+          "type": "boolean"
+        },
+        "window_end": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "window_start": {
+          "type": [
+            "null",
+            "string"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "source_id",
+        "kind",
+        "observed_at",
+        "retrieved_at",
+        "summary",
+        "severity",
+        "truncated",
+        "redactions_applied",
+        "freshness",
+        "untrusted"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
+    "item",
+    "byte_budget",
+    "byte_size"
+  ],
+  "type": "object"
+}

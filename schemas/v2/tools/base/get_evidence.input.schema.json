@@ -1,0 +1,13 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "Use an opaque evidence id from a previous response.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "type": "object"
+}

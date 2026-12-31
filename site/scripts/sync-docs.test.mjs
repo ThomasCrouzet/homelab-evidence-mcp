@@ -67,6 +67,54 @@ test('convertPage moves the H1 into frontmatter and drops it', () => {
   assert.deepEqual(page.errors, []);
 });
 
+test('convertPage labels every page as preview content', () => {
+  const page = convertPage('a.md', '# T\n\nBody text here.\n', context());
+  assert.deepEqual(page.errors, []);
+  assert.ok(
+    page.content.includes(
+      '> **Preview.** This page tracks the default branch. It can describe unreleased behavior.',
+    ),
+  );
+  assert.ok(page.content.includes('](/homelab-evidence-mcp/release-status/)'));
+  assert.ok(
+    page.content.includes('names the latest release and the current development schema bundle.'),
+  );
+  // A blank line separates the banner from the body. Without it, the first
+  // paragraph of the page renders inside the preview callout.
+  assert.ok(page.content.includes('current development schema bundle.\n\nBody text here.'));
+  // The banner stays behind the frontmatter, so the page keeps its title.
+  assert.match(page.content, /^---\ntitle: "T"\n/);
+});
+
+test('the release status page banner carries no link to itself', () => {
+  const page = convertPage('release-status.md', '# Release status\n\nBody text here.\n', context());
+  assert.deepEqual(page.errors, []);
+  assert.ok(
+    page.content.includes(
+      '> **Preview.** This page tracks the default branch. It can describe unreleased behavior.',
+    ),
+  );
+  assert.ok(!page.content.includes('](/homelab-evidence-mcp/release-status/)'));
+});
+
+test('the hand-written landing page carries the preview banner', () => {
+  // The sync step keeps index.mdx, so no generated page covers it. This test
+  // reads the real file, like the sidebar and the seo tests above.
+  const repoRoot = path.resolve(import.meta.dirname, '..', '..');
+  const text = readFileSync(path.join(repoRoot, 'site', 'src', 'content', 'docs', 'index.mdx'), 'utf8');
+  const quote = text
+    .split('\n')
+    .filter((line) => line.startsWith('>'))
+    .map((line) => line.replace(/^> ?/, ''))
+    .join(' ');
+  assert.ok(quote.includes('**Preview.**'));
+  assert.ok(quote.includes('unreleased behavior'));
+  assert.ok(quote.includes('[release status](release-status/)'));
+  assert.ok(quote.includes('names the latest release and the current development schema bundle.'));
+  // A blank line separates the banner from the next block.
+  assert.ok(text.includes('schema bundle.\n\n'));
+});
+
 test('convertPage rewrites links between pages and keeps anchors', () => {
   const src = '# T\n\nSee [b](b.md#target-heading), [c](sub/c.md), and [self](#intro).\n\n## Intro\n';
   const page = convertPage('a.md', src, context());

@@ -204,10 +204,11 @@ configuration exits `2`. The command refuses `--json`, `--init`, `--lint`,
 `--validate`, `--doctor`, `--list-templates`, `--redact-test`,
 `--redact-cases`, and `--redact-rules` with exit code `2`.
 
-The schema version is `1`. The migration normalizes three values to the form
-that the parser stores, and it explains each difference with a stable code. It
-keeps every other value as written, including each `_env` and `_file`
-reference, even where the parser trims the value when it reads it:
+The configuration file version is `1`. The migration normalizes three
+values to the form that the parser stores, and it explains each difference
+with a stable code. It keeps every other value as written, including each
+`_env` and `_file` reference, even where the parser trims the value when it
+reads it:
 
 - `kind_normalized` (change): the source `kind` gets the lowercase trimmed
   form that the parser uses.
