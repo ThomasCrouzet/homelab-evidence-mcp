@@ -83,7 +83,8 @@ The firmware `status` word is `none`, `error`, `update`, or `upgrade`. The word
 An empty `product.product_check` list has the same result. With another value,
 it reports `state: none` and severity `info`. An `update` or `upgrade` state, and
 an `error` state, have severity `warning`. Another word gives `state: unknown`
-and severity `unknown`. The firmware state comes from the last stored check. The
+and severity `unknown`. An empty or null answer of the firmware route is a
+failed route, not a word. The firmware state comes from the last stored check. The
 adapter cannot read the age of that check, so
 `attributes.firmware_check_age_unknown` is `true`.
 
