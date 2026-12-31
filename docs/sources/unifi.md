@@ -107,8 +107,9 @@ is refused. The adapter reads a local console only and has this behavior:
 
 No live record exists for this adapter. The fixtures are documented replays
 with synthetic values. No read has run against a real UniFi console, so this
-page makes no claim about a deployed version. No record is possible because
-no disposable UniFi console was available for the check.
+page makes no claim about a deployed version. No record exists yet, because
+no disposable UniFi console was available for the check. The record stays
+open in #247.
 
 A sanitized live record needs these facts:
 

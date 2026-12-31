@@ -125,8 +125,9 @@ The Proxmox VE adapter has this behavior:
 
 No live record exists for this adapter. The fixtures are documented replays
 with synthetic values. No read has run against a real Proxmox VE server, so
-this page makes no claim about a deployed version. No record is possible
-because no disposable Proxmox VE server was available for the check.
+this page makes no claim about a deployed version. No record exists yet,
+because no disposable Proxmox VE server was available for the check. The
+record stays open in #241.
 
 A sanitized live record needs these facts:
 

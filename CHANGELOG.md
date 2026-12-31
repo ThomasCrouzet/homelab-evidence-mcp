@@ -684,6 +684,21 @@ This file records project changes. Its format uses
   fixture, and a new test replays the committed OpenMetrics counter unit
   vector. The two synthetic grafana fixtures carry no version in their file
   names, as the provenance file and the matrix row state.
+- Correct the compatibility claim of `README.md` and the missing-record
+  wording after a review. The README said that compatibility comes from
+  versioned fixtures and not from live servers, but seventeen matrix rows are
+  live-verified. It now states the fixture proof of every adapter and the
+  live-verified rows. The four appliance pages and their matrix rows said
+  that no record is possible. That wording closed the record criterion of
+  issues #241, #242, #243, and #247. They now state that no record exists yet
+  and that the record stays open in its issue. Record VR-0011 names its rerun
+  transcript. VR-0016 states the loopback binding of its check. VR-0014
+  states the inconclusive service route probe again, as its transcript
+  records. The coverage rule of `internal/docscheck` now refuses a sentence
+  that denies a live source. It also refuses a sentence that states that no
+  record is possible on availability grounds. The unverified-adapter test
+  requires one sentence that names the adapter and states its missing record.
+  The mutant tests prove both directions.
 
 ## [0.4.0] - 2026-12-23
 

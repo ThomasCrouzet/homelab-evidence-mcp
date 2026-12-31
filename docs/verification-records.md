@@ -285,7 +285,7 @@ Credential scope: a bearer token on a GET-only proxy that permits the
   /metrics route only. The exporter instance served no authentication, so the
   proxy rule is the narrowest scope. The proxy returned 401 for a wrong or
   missing token and 405 for a non-GET method.
-Evidence: sanitized transcript VR-0011-metrics.txt, stored outside the
+Evidence: sanitized transcript VR-0011-metrics-rerun.txt, stored outside the
   repository
 Result: pass, 41 samples of the allowlisted families matched the raw
   exposition. Family names, label sets, and types matched exactly. Counter
@@ -365,7 +365,11 @@ Credential scope: a long-lived access token of a dedicated non-admin user
   GET /api/states/{entity_id} for each allowlisted entity and the GET /api/
   token probe. The adapter request log holds GET requests only. It called no
   write route, no service call, and no entity list route. The same token was
-  refused with HTTP 401 on a state write route and on admin routes.
+  refused with HTTP 401 on a state write route and on admin routes. One
+  separate probe outside the adapter read sent POST to a service route. That
+  probe got HTTP 200 with an empty result and no effect. The same call as the
+  admin user also returned HTTP 200 in this version. The probe is
+  inconclusive, and the record claims no refusal on that route.
 Evidence: sanitized transcript VR-0014-homeassistant-rerun.txt, stored
   outside the repository
 Result: pass, three entity items matched the raw state responses captured
@@ -407,7 +411,8 @@ Credential scope: a ServiceAccount token with a Role and RoleBinding in the
   get on replicasets in the apps group. Two requests outside the adapter read
   proved the boundary, and the server refused both with HTTP 403: a pod list
   outside the allowlisted namespace (the kube-system namespace) and a secret
-  list in the allowlisted namespace.
+  list in the allowlisted namespace. The k3s API server listened on a
+  loopback binding only, inside a disposable virtual machine.
 Evidence: sanitized transcript VR-0016-kubernetes.txt, stored outside the
   repository
 Result: pass, two pod items matched the raw pod list for the label selector.
