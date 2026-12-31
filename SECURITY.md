@@ -33,6 +33,11 @@ These are the trust boundaries:
 - Standard output contains only JSON-RPC protocol data.
 - Standard error and the audit file contain redacted operation data.
 
+Redaction removes the operation values that match a rule, such as a
+configured secret. A service id that matches no rule stays verbatim in the
+audit record of a tool error. On an error path, a supplied cursor value and
+a supplied evidence id stay out of the error output and the audit record.
+
 ### Read-only operation
 
 Read-only operation has these controls:
