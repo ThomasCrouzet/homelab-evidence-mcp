@@ -57,7 +57,8 @@ access only.
 
 ## Behavior
 
-The Gatus adapter has this behavior:
+The Gatus adapter reads endpoint statuses. The live record VR-0001 checked it
+against a real server. The adapter has this behavior:
 
 - The adapter sends a `GET /api/v1/endpoints/statuses` request.
 - The response body is an array of objects with `name`, `group`, `key`, and

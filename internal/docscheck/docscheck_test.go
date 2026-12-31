@@ -163,6 +163,8 @@ func TestRepositoryPages(t *testing.T) {
 
 // TestReleaseOrder walks one release. The bump and the tag must pass before
 // the release run exists. The next commit must fail until the pages name it.
+// A live record names the release it verified, so the page update that names
+// the new release must reach the records page too.
 func TestReleaseOrder(t *testing.T) {
 	bumped := repository(t)
 	release := field(bumped.platforms, "Metadata release")
@@ -184,6 +186,7 @@ func TestReleaseOrder(t *testing.T) {
 	updated := stale
 	updated.platforms = strings.ReplaceAll(stale.platforms, release, "v99.0.0")
 	updated.status = strings.ReplaceAll(stale.status, release, "v99.0.0")
+	updated.records = strings.ReplaceAll(stale.records, release, "v99.0.0")
 	expect(t, "updated pages", updated, "")
 
 	early := updated
@@ -195,19 +198,19 @@ func TestReleaseOrder(t *testing.T) {
 func TestUnsupportedClaims(t *testing.T) {
 	good := repository(t)
 	release := field(good.platforms, "Metadata release")
-	liveGatus := strings.Replace(good.fixtures,
-		"Compatibility: unverified\n  Upstream version: Gatus",
-		"Compatibility: live-verified\n  Evidence: VR-0001\n  Upstream version: Gatus", 1)
-	record := "\n## VR-0001\n\nRelease: " + release +
-		"\nSource: gatus\nUpstream version: 5.38.0\nDate: 2026-11-30" +
-		"\nMethod: GET /api/v1/endpoints/statuses" +
-		"\nEndpoints: /api/v1/endpoints/statuses" +
-		"\nCredential scope: read-only status token" +
+	liveDocker := strings.Replace(good.fixtures,
+		"Compatibility: unverified\n  Upstream version: API v1.56",
+		"Compatibility: live-verified\n  Evidence: VR-9001\n  Upstream version: API v1.56", 1)
+	record := "\n## VR-9001\n\nRelease: " + release +
+		"\nSource: docker\nUpstream version: 1.56\nDate: 2026-11-30" +
+		"\nMethod: GET /containers/json?all=true" +
+		"\nEndpoints: /containers/json?all=true" +
+		"\nCredential scope: read-only proxy rule" +
 		"\nEvidence: private\nResult: pass\n"
 	withRecord := func(record string) func(*state) {
-		return func(s *state) { s.fixtures, s.records = liveGatus, s.records+record }
+		return func(s *state) { s.fixtures, s.records = liveDocker, s.records+record }
 	}
-	const noRecord = "gatus claims live verification without a complete"
+	const noRecord = "docker claims live verification without a complete"
 	tests := []struct {
 		name   string
 		change func(*state)
@@ -234,10 +237,10 @@ func TestUnsupportedClaims(t *testing.T) {
 		{"live source, record", withRecord(record), ""},
 		{"live source, fenced record", withRecord("\n```text" + record + "```\n"), noRecord},
 		{"live source, old record", withRecord(strings.Replace(record, release, "v0.0.1", 1)), noRecord},
-		{"live source, other record", withRecord(strings.Replace(record, "gatus", "ntfy", 1)), noRecord},
+		{"live source, other record", withRecord(strings.Replace(record, "docker", "ntfy", 1)), noRecord},
 		{"live source, no evidence", withRecord(strings.Replace(record, "Evidence: private", "", 1)), noRecord},
 		{"live claim after a replay level", func(s *state) {
-			s.fixtures = strings.Replace(s.fixtures, "Gap: no live token-scope check", "Also live-verified.", 1)
+			s.fixtures = strings.Replace(s.fixtures, "Gap: the corpus does not prove that the proxy denies other methods", "Also live-verified.", 1)
 		}, "states unverified and also claims"},
 	}
 	for _, tt := range tests {

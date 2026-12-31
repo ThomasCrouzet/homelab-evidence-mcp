@@ -38,7 +38,8 @@ Use a token that can read the configured topic.
 
 ## Behavior
 
-The ntfy adapter has this behavior:
+The ntfy adapter reads stored notifications for one topic. The live record
+VR-0006 checked it against a real server. The adapter has this behavior:
 
 - The adapter sends a `GET /{topic}/json?poll=1&since=<unix>` request.
 - The adapter stores the message body with a size limit in

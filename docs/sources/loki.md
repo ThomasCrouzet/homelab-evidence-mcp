@@ -48,7 +48,8 @@ Use a token with query permission only.
 
 ## Behavior
 
-The Loki adapter has this behavior:
+The Loki adapter reads log entries in a time window. The live record VR-0002
+checked it against a real server. The adapter has this behavior:
 
 - The adapter sends a `GET /loki/api/v1/query_range` request.
 - The request contains `query`, `start`, `end`, `limit`, and

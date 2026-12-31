@@ -261,6 +261,25 @@ This file records project changes. Its format uses
   implement one now. The existing rate, concurrency, timeout, retry, and
   cache bounds already limit the measured cost of a failing source. See
   `docs/circuit-breaker-decision.md` and `docs/source-limits.md`.
+- Add live verification records for ten adapters against release v0.4.0, for
+  issue #262. Each record on `docs/verification-records.md` names the release,
+  the adapter source, the upstream version, the read method and endpoints, the
+  credential scope, and the sanitized transcript that stays outside the
+  repository. The checks ran the checksum-verified published v0.4.0 binary
+  against disposable services with synthetic data and generated credentials on
+  a loopback binding. Each record compares the evidence items with the raw
+  upstream response, and the checks covered the documented minimum credential
+  scope, a wrong credential, and a stopped service for gatus, loki,
+  healthchecks, beszel, prometheus, ntfy, alertmanager, uptimekuma, scrutiny,
+  and gotify. No adapter defect was found. One upstream behavior is now
+  documented: a wrong Beszel token answers HTTP 200 with an empty list,
+  because PocketBase resolves an unsatisfied list rule as a filter, so the
+  adapter reports `unmatched_binding` with `complete: false`. The
+  compatibility rows of the ten adapters in `docs/upstream-fixtures.md` now
+  claim `live-verified` and name their record, and the offline replays stay as
+  proof. The `internal/docscheck` tests follow the new rows: the
+  unsupported-claim cases use the Docker row, which stays unverified, and the
+  release-order walk updates the records page with the release.
 
 ### Changed
 
@@ -528,6 +547,59 @@ This file records project changes. Its format uses
   pagination. The descriptions of the four paginated tools now tell the client
   to pass `next_cursor` as the cursor argument when `has_more` is true, and a
   test checks the mention.
+- Correct the Uptime Kuma coverage statement in `docs/upstream-fixtures.md`.
+  The row said that every source reports `retention_limited`, but the adapter
+  sets the flag only in a window read, when the oldest returned heartbeat is
+  later than the window start. A snapshot read reports the latest heartbeat
+  and sets no retention flag. The row now states the window condition. The
+  Tailscale row now gives the written reason that issue #262 accepts: the
+  check needs a tailnet account, which is a personal account. Each source page
+  of the ten live-verified adapters now names its verification record.
+- Correct the Gotify retention statement in `docs/upstream-fixtures.md` and
+  the live record statement in `IMPROVEMENTS.md`. The Gotify row said that
+  every source reports `retention_limited: true`. The adapter sets the flag
+  only when the binding states no `retention` or when the window starts before
+  `now - retention`. `TestWindowRetentionRule` holds that behavior, and the
+  row now states the condition, as `docs/sources/gotify.md` already does.
+  `IMPROVEMENTS.md` said that no live-verified combination is recorded. Ten
+  adapters have a complete record for release v0.4.0 on
+  `docs/verification-records.md`, and the page now states that count.
+- Correct the Gotify credential scope statement in `docs/upstream-fixtures.md`
+  and in record VR-0010 of `docs/verification-records.md`. Both passages said
+  that the non-admin user is the narrowest scope. Gotify has no token scopes,
+  so a client token can also delete messages. `docs/sources/gotify.md` states
+  that the narrowest scope is a reverse proxy rule that permits `GET` on
+  `/application/{id}/message` only. The live check used the client token alone
+  and no proxy. Both passages now state the proxy rule and the credential that
+  the check used.
+- Correct the live record basis in `docs/verification-records.md` and
+  `docs/upstream-fixtures.md`. The records page said that the opt-in live lane
+  can produce the material for a record. The fixtures page made a run of that
+  lane a precondition of a live claim. The lane builds the binary of the
+  working tree and runs only `--validate` and `--doctor --json`, so it produces
+  no evidence item. The records page now states the procedure that produced the
+  ten records. A maintainer ran the published release binary against a
+  disposable service and added each sanitized record by hand. The fixtures page
+  now states that a live claim needs a complete record on the records page, and
+  keeps the lane as a diagnostic.
+- Correct the ntfy coverage statement in `docs/upstream-fixtures.md` and
+  `docs/evidence-model.md`. Both pages said that every source reports
+  `retention_limited`. The evidence reads do, but the doctor clears the flag
+  for a healthy binding, as `docs/doctor.md` states. Both pages now scope the
+  claim to the evidence reads and name the doctor exception.
+- Correct the result lines of records VR-0001, VR-0005, VR-0006, and VR-0010
+  in `docs/verification-records.md`. VR-0005 assigned an item to the rules
+  route. A rule whose health is ok produces no item, and the check compared
+  that read by presence. VR-0001 did not name the `security.basic`
+  configuration of its wrong-credential check. VR-0006 and VR-0010 reported
+  pass for the only evidence read of each source, and that read reported
+  `retention_limited` with `complete` false. Each result line now states what
+  its transcript records.
+- Correct the verification limit statement in `docs/authentication.md`. The
+  page implied that a record proves each vendor scheme it names. VR-0001
+  exercised basic auth only with a wrong password, and VR-0002, VR-0004, and
+  VR-0006 name no scheme. The page now states that a record proves only the
+  scheme and the scope that it names.
 
 ## [0.4.0] - 2026-12-23
 

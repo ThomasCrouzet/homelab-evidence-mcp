@@ -174,8 +174,9 @@ The sources set `observed_at` as follows:
   usable source time is not evidence: the adapter counts it in
   `unknown_time_records` and does not put it in a timeline. Collection time is
   never a substitute source time.
-  The ntfy replay endpoint is a short-lived cache. Every ntfy source reports
-  `retention_limited: true` and `complete: false`.
+  The ntfy replay endpoint is a short-lived cache. Every evidence read reports
+  `retention_limited: true` and `complete: false`. The doctor clears the flag
+  for a healthy binding.
 - **Prometheus**: `observed_at` contains the evaluation time of a query result,
   or the alert active time. The scraped sample can be older than the evaluation
   time, so its freshness is `unknown`. The server keeps this `unknown` when the

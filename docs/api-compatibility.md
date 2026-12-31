@@ -6,9 +6,11 @@ It uses local fixtures and does not contact live upstream services.
 Other versions can be compatible without project support.
 
 The versioned corpus and its verification levels are in
-[upstream fixtures](upstream-fixtures.md). No combination is live verified.
-The read-only credential scope is an operator responsibility and a documented
-gap, not a result that HTTP GET alone provides.
+[upstream fixtures](upstream-fixtures.md). Ten adapters are live verified for
+release v0.4.0, and each claim names a record on
+[verification records](verification-records.md). The read-only credential scope
+is an operator responsibility and a documented gap, not a result that HTTP GET
+alone provides.
 
 The adapter gives an error when a JSON collection is `null`. It also gives an
 error when an envelope does not contain the expected array. For the two cases,
