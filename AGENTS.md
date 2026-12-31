@@ -13,6 +13,7 @@ make build-matrix
 make print-version
 make schema-bundle
 ./scripts/check-version.sh "v$(make -s print-version)"
+./scripts/check-reproducible-build.sh
 make test
 make test-quick
 make test-e2e
@@ -32,6 +33,12 @@ go test ./internal/mcpserver -run TestToolsViaMCPSession -count=1
 
 The binary flags `--lint` and `--migrate` run offline configuration checks.
 They send no upstream request and resolve no credential.
+
+`./scripts/check-reproducible-build.sh` rebuilds the release targets with a
+fresh build cache and fails when a target differs from `dist/`. Run it after
+`make build-matrix`. `go run ./cmd/sbom` writes the SPDX document of a release
+candidate and refuses a dist directory that does not hold the exact release
+set. See `docs/release-verification.md`.
 
 `make build` writes `bin/homelab-evidence-mcp` with the source version. `make
 build-matrix` writes five release targets in `dist/`. `make schema-bundle`
@@ -158,8 +165,10 @@ make build
   E2E artifact directory is under `$RUNNER_TEMP`. Do not upload CI reports or
   scan results as artifacts.
 - Release on a tag `v*.*.*` that satisfies the invariant above. The release
-  workflow checks and signs the release, and a `workflow_dispatch` run on `main`
-  does not publish. See `docs/release-verification.md`.
+  workflow checks and signs the release. It fails when a clean rebuild differs
+  from the built targets. It publishes an SBOM that names the source revision
+  and the release files. A `workflow_dispatch` run on `main` does not publish.
+  See `docs/release-verification.md`.
 - Dependabot raises routine updates. The auto-merge workflow merges patch
   updates and stable minor updates. Merge manually a major update, a 0.x minor,
   a pre-release, a `dependabot/fetch-metadata` update, and each group that

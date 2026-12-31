@@ -8,6 +8,22 @@ This file records project changes. Its format uses
 
 ### Added
 
+- Add a release SBOM and a reproducible build gate. The verify job of the
+  release workflow runs `scripts/check-reproducible-build.sh`, which rebuilds
+  the five targets with a fresh build cache and fails when any byte differs
+  from the shipped build. `go run ./cmd/sbom` writes an SPDX 2.3 document,
+  `sbom.spdx.json`, that names the exact source revision, the five release
+  binaries with their targets, the two license files, and every Go module of
+  the build, read from the build information inside the binaries. The document
+  holds no content hash, because the signing job changes the macOS bytes after
+  it is generated. The checksum job adds the document to the final set, so
+  `SHA256SUMS` covers it. The generator refuses a dist directory with a missing
+  or extra file, a binary whose embedded target disagrees with its file name,
+  binaries that disagree on their module list or toolchain, and a build stamped
+  from a dirty tree or from another revision. It copies no local path, no
+  credential, and no build server identity into the document. The release
+  verification page explains how to verify the SBOM, the checksums, and the
+  attestations together.
 - Add an explicit public schema version and a versioned schema bundle.
   `evidence_capabilities` reports the public schema version as
   `schema_version`, independent of the project version. `make schema-bundle`
