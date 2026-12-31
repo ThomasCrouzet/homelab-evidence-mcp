@@ -3,7 +3,8 @@
 This page records what the project verifies for each adapter. It separates test
 replays from live execution. The fixture review date is 2026-11-05 for Gatus,
 Docker, Loki, Healthchecks, Beszel, and ntfy, 2026-12-22 for all other
-adapters, and 2026-12-29 for the metrics profile fixtures. The live checks of
+adapters, 2026-12-29 for the metrics profile fixtures, and 2026-12-31 for the
+captured node_exporter fixture. The live checks of
 release v0.4.0 ran on 2026-12-31. A live-verified row names its record, and
 the record states the check date.
 
@@ -137,7 +138,10 @@ release that the live check used.
   `openmetrics-v1.0.0-counter-unit.txt`, the ZFS storage profile fixtures
   under `metrics/zfs/` (katbyte/zfs-exporter v0.1.2), and the NUT UPS profile
   fixtures under `metrics/nut/` (DRuggeri/nut_exporter v3.3.0). Synthetic
-  coverage adds a Prometheus text 0.0.4 scrape in the same directory
+  coverage adds a Prometheus text 0.0.4 scrape in the same directory. A
+  captured replay adds `metrics/node/node-metrics-v1.13.1.txt`, the bytes of
+  one `GET /metrics` answer of a disposable prom/node-exporter v1.13.1
+  container
   Access path: `GET /metrics` on one fixed URL for each source, with an optional
   token
   Gap: the live check read node_exporter v1.13.1 through a GET-only bearer proxy
@@ -438,7 +442,9 @@ page.
 
 1. Identify the upstream release or official document.
 2. Remove tokens, ping URLs, private addresses, personal data, and instructions.
-3. Use example hostnames and synthetic identifiers.
+3. Use example hostnames and synthetic identifiers. A captured payload follows
+   the `captured-replay` level of the provenance file instead, and its entry
+   names the image digest and the removed families.
 4. Record the file, anchor, level, and notes in the provenance table.
 5. Add or extend an offline replay test.
 6. Keep execution reports outside the repository and do not upload them as
