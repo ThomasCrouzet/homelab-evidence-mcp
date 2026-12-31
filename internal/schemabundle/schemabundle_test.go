@@ -81,25 +81,33 @@ func TestMarshalSchemaSortsKeys(t *testing.T) {
 
 // TestDeprecationMarkerProblems checks the tie between the deprecation
 // entries and the deprecated markers of the schema files. An entry without a
-// marker and a marker without an entry are both problems. An empty want
-// means that no problem may appear.
+// marker and a marker without an entry are both problems. The schema file is
+// part of the identity of a marker, so two files can mark properties with the
+// same name and each needs its own entry, while one file cannot mark two
+// properties with the same name. An empty want means that no problem may
+// appear.
 func TestDeprecationMarkerProblems(t *testing.T) {
 	files := map[string][]byte{
 		"tools/base/a.output.schema.json": []byte(`{"properties": {"items_note": {"type": "string", "deprecated": true}, "items": {"type": "array"}, "outer": {"properties": {"inner": {"type": "string", "deprecated": true}}}}}`),
+		"tools/base/b.output.schema.json": []byte(`{"properties": {"items_note": {"type": "string", "deprecated": true}}}`),
 		"config.schema.json":              []byte(`{"properties": {"mode": {"type": "string"}}}`),
 		"released.sha256":                 []byte("not json"),
 	}
-	entry := Deprecation{Field: "items_note", RemovedIn: "v0.5.0", Migration: "Use items."}
-	nested := Deprecation{Field: "inner", RemovedIn: "v0.5.0", Migration: "Use outer."}
+	entry := Deprecation{Schema: "tools/base/a.output.schema.json", Field: "items_note", RemovedIn: "v0.5.0", Migration: "Use items."}
+	otherFile := Deprecation{Schema: "tools/base/b.output.schema.json", Field: "items_note", RemovedIn: "v0.5.0", Migration: "Use items."}
+	nested := Deprecation{Schema: "tools/base/a.output.schema.json", Field: "inner", RemovedIn: "v0.5.0", Migration: "Use outer."}
 	tests := []struct {
 		name    string
 		entries []Deprecation
 		want    string
 	}{
 		{"no entry and a marker", nil, "no entry"},
-		{"matching entry", []Deprecation{entry, nested}, ""},
-		{"entry without marker", []Deprecation{entry, nested, {Field: "items", RemovedIn: "v0.5.0", Migration: "Use items."}}, "no deprecated marker"},
-		{"entry for an unmarked field", []Deprecation{{Field: "mode", RemovedIn: "v0.5.0", Migration: "Use mode."}}, "no deprecated marker"},
+		{"matching entries", []Deprecation{entry, otherFile, nested}, ""},
+		{"same field name in two files", []Deprecation{entry, otherFile, nested}, ""},
+		{"entry without marker", []Deprecation{entry, otherFile, nested, {Schema: "tools/base/a.output.schema.json", Field: "items", RemovedIn: "v0.5.0", Migration: "Use items."}}, "no deprecated marker"},
+		{"entry for an unmarked field", []Deprecation{{Schema: "config.schema.json", Field: "mode", RemovedIn: "v0.5.0", Migration: "Use mode."}}, "no deprecated marker"},
+		{"entry with the wrong schema file", []Deprecation{entry, otherFile, {Schema: "tools/base/b.output.schema.json", Field: "inner", RemovedIn: "v0.5.0", Migration: "Use outer."}}, "no deprecated marker"},
+		{"entry without a schema file", []Deprecation{otherFile, nested, {Field: "items_note", RemovedIn: "v0.5.0", Migration: "Use items."}}, "names no schema file"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -108,6 +116,101 @@ func TestDeprecationMarkerProblems(t *testing.T) {
 				t.Errorf("want %q, got:\n%s", tt.want, report)
 			}
 		})
+	}
+	t.Run("two markers with the same name in one file", func(t *testing.T) {
+		dup := map[string][]byte{
+			"tools/base/c.output.schema.json": []byte(`{"properties": {"x": {"type": "string", "deprecated": true}, "outer": {"properties": {"x": {"type": "string", "deprecated": true}}}}}`),
+		}
+		report := strings.Join(DeprecationMarkerProblems(dup, nil), "\n")
+		if !strings.Contains(report, "cannot name them apart") {
+			t.Errorf("want a duplicate-marker problem, got:\n%s", report)
+		}
+	})
+}
+
+// TestSameToolSet checks that the bundle refuses a pair of configurations
+// that advertise different tool names, so a tool that only one configuration
+// advertises cannot leave the bundle without a message.
+func TestSameToolSet(t *testing.T) {
+	schema := toolSchema{input: []byte("{}"), output: []byte("{}")}
+	both := map[string]toolSchema{"a": schema, "b": schema}
+	if err := sameToolSet(both, map[string]toolSchema{"a": schema, "b": schema}); err != nil {
+		t.Errorf("equal tool sets are refused: %v", err)
+	}
+	if err := sameToolSet(both, map[string]toolSchema{"a": schema}); err == nil ||
+		!strings.Contains(err.Error(), "only the base configuration advertises b") {
+		t.Errorf("a base-only tool gives %v", err)
+	}
+	if err := sameToolSet(map[string]toolSchema{"a": schema}, both); err == nil ||
+		!strings.Contains(err.Error(), "only the scoped configuration advertises b") {
+		t.Errorf("a scoped-only tool gives %v", err)
+	}
+}
+
+// TestRewriteConfigSchemaID checks that the bundle copy of the configuration
+// schema names its own versioned path instead of the repository-root $id, that
+// the rewrite changes no other byte, and that it refuses a schema whose $id
+// line it cannot find exactly once.
+func TestRewriteConfigSchemaID(t *testing.T) {
+	root := "{\n" +
+		"  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n" +
+		"  \"$id\": \"https://example.com/config.schema.json\",\n" +
+		"  \"type\": \"object\"\n" +
+		"}\n"
+	got, err := rewriteConfigSchemaID([]byte(root), "2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantID := repositoryURL + "/schemas/v2/config.schema.json"
+	want := strings.Replace(root, `"$id": "https://example.com/config.schema.json"`, `"$id": "`+wantID+`"`, 1)
+	if string(got) != want {
+		t.Errorf("the rewrite gave:\n%s\nwant:\n%s", got, want)
+	}
+	if strings.Contains(string(got), "https://example.com/config.schema.json") {
+		t.Error("the copy keeps the repository-root $id")
+	}
+
+	// A schema without an $id passes through unchanged.
+	plain := []byte("{\"type\": \"object\"}\n")
+	again, err := rewriteConfigSchemaID(plain, "2")
+	if err != nil || string(again) != string(plain) {
+		t.Errorf("a schema without an $id gives %q, %v", again, err)
+	}
+
+	// A schema whose $id line appears twice is refused, because the rewrite
+	// cannot know which occurrence names the schema.
+	twice := []byte(`{"$id": "https://example.com/a", "other": {"$id": "https://example.com/a"}}` + "\n")
+	if _, err := rewriteConfigSchemaID(twice, "2"); err == nil {
+		t.Error("a schema whose $id line appears twice was accepted")
+	}
+
+	// A schema that does not parse is refused.
+	if _, err := rewriteConfigSchemaID([]byte("not json"), "2"); err == nil {
+		t.Error("a schema that does not parse was accepted")
+	}
+}
+
+// TestBundleConfigSchemaNamesVersionedID proves that the committed bundle copy
+// of the configuration schema names its own versioned path, so a client that
+// resolves the copy is not pointed at the mutable repository-root file.
+func TestBundleConfigSchemaNamesVersionedID(t *testing.T) {
+	id := func(raw []byte) string {
+		var head struct {
+			ID string `json:"$id"`
+		}
+		if err := json.Unmarshal(raw, &head); err != nil {
+			t.Fatalf("the configuration schema does not parse: %v", err)
+		}
+		return head.ID
+	}
+	rootID := id(readRoot(t, "config.schema.json"))
+	bundleID := id(readRoot(t, filepath.Join("schemas", "v"+version.SchemaVersion, "config.schema.json")))
+	want := repositoryURL + "/schemas/v" + version.SchemaVersion + "/config.schema.json"
+	if bundleID != want {
+		t.Errorf("the bundle copy names $id %q, want %q", bundleID, want)
+	}
+	if bundleID == rootID {
+		t.Errorf("the bundle copy and the repository-root file share the $id %q", rootID)
 	}
 }
 
@@ -228,7 +331,7 @@ func TestBundleMatchesCommittedFiles(t *testing.T) {
 // its directory, so a change of the recorded digests stays a reviewed code
 // change.
 var releasedDigestsPins = map[string]string{
-	"v1": "369fe9a56ded2169a8d4ab728ae92ff8101e0168f9794c558bb4a652c8f317cb",
+	"v2": "0f23a49a99ac67f4954d2c96838bf20f3a57d8de9d8c9d4e07204fa5d7d52098",
 }
 
 // TestReleasedDigestsPinned verifies each committed released.sha256 against
@@ -464,10 +567,13 @@ func TestManifestIntegrity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Each deprecation names its field, its removal version, and a migration
-	// note.
+	// Each deprecation names its schema file, its field, its removal version,
+	// and a migration note.
 	semver := regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
 	for _, entry := range manifest.Deprecations {
+		if entry.Schema == "" {
+			t.Error("a deprecation entry has no schema file")
+		}
 		if entry.Field == "" {
 			t.Error("a deprecation entry has no field")
 		}

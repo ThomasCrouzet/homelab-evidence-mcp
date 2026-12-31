@@ -167,8 +167,10 @@ make build
 - Release on a tag `v*.*.*` that satisfies the invariant above. The release
   workflow checks and signs the release. It fails when a clean rebuild differs
   from the built targets. It publishes an SBOM that names the source revision
-  and the release files. A `workflow_dispatch` run on `main` does not publish.
-  See `docs/release-verification.md`.
+  and the release files. It refuses to publish a release whose notes do not
+  name the schema bundle and the documentation of the tag. A
+  `workflow_dispatch` run on `main` does not publish. See
+  `docs/release-verification.md`.
 - Dependabot raises routine updates. The auto-merge workflow merges patch
   updates and stable minor updates. Merge manually a major update, a 0.x minor,
   a pre-release, a `dependabot/fetch-metadata` update, and each group that

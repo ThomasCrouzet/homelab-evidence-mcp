@@ -53,7 +53,7 @@ Each source page describes the requests, the evidence, and the limits:
 
 The public schema contract has its own version, independent of the project
 version. `evidence_capabilities` reports it as `schema_version`. The bundle
-at `schemas/v1/` holds the configuration schema and every tool input and
+at `schemas/v2/` holds the configuration schema and every tool input and
 output schema. Its manifest records the schema version, the SHA-256 hash of
 each file, and the deprecation list. The file `released.sha256` records the
 digest of each schema file, and a test refuses a change of a recorded file
@@ -66,7 +66,7 @@ it refuses a non-empty directory without the file.
 
 From the next release, each release tag keeps its own copy of `schemas/` and
 `docs/`. A tag never changes, so the bundle and the documentation at a
-release tag are immutable and match that release. The
+release tag are immutable and match that source revision. The
 [release status](release-status.md) page names the links.
 
 A compatibility test validates the current wire responses against the
@@ -78,9 +78,11 @@ published schemas of the bundle.
   version.
 - The published schema of a deprecated field marks its property with
   `deprecated: true`. The manifest of the bundle lists each deprecated
-  field. Each entry names the field, its removal version, and a migration
-  note. A test refuses an entry without the marker and a marker without an
-  entry.
+  field. Each entry names the schema file that holds the field, the field,
+  its removal version, and a migration note. The schema file is part of the
+  identity of the field, because two schema files can hold properties with
+  the same name. A test refuses an entry without the marker and a marker
+  without an entry.
 - A deprecation entry needs a new public schema version. The required
   `deprecated: true` marker changes a recorded schema file, and a test
   refuses a change of a recorded file under an unchanged version. The entry

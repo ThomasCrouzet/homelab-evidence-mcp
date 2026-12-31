@@ -32,7 +32,7 @@ func init() {
 // in released.sha256, and a test refuses a change of a recorded file under
 // an unchanged version, so the bundle of a published schema version stays
 // immutable.
-const SchemaVersion = "1"
+const SchemaVersion = "2"
 
 // UserAgent gives the HTTP User-Agent used by adapters.
 func UserAgent() string {

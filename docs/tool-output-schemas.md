@@ -173,12 +173,12 @@ from an empty list.
   values unless they opt into a fixed vocabulary.
 - The public schema contract has its own version, independent of the server
   version. `evidence_capabilities` reports it as `schema_version`. The
-  versioned bundle at `schemas/v1/` publishes every tool input and output
+  versioned bundle at `schemas/v2/` publishes every tool input and output
   schema and the configuration schema. The attribute schemas keep their own
   version. See [attribute schemas](attribute-schemas.md) and
   [API compatibility](api-compatibility.md#schema-bundle).
-- A deprecated field names its removal version and a migration note in the
-  bundle manifest and on
+- A deprecated field names its schema file, its removal version, and a
+  migration note in the bundle manifest and on
   [API compatibility](api-compatibility.md#deprecation-policy).
 - Text and structured content stay equivalent. A client can use either.
 

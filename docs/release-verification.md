@@ -32,9 +32,11 @@ The release workflow:
    `sbom.spdx.json`.
 5. Runs the native smoke suite on each target. The macOS legs execute the
    signed binaries and verify their `SHA256SUMS` line first.
-6. Creates a draft release.
+6. Creates a draft release. The notes name the schema bundle and the
+   documentation of the tag.
 7. Uploads every asset and verifies that the draft asset list equals `dist/`.
-8. Publishes only after the full set exists.
+8. Refuses to publish when the body of the draft does not name both links.
+9. Publishes only after the full set exists.
 
 The `verify` job runs the interoperability check before it uploads the unsigned
 release artifact. A failure stops `verify`, so the signing job and `publish` do

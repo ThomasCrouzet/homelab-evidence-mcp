@@ -231,7 +231,9 @@ jobs:
         run: |
           set -euo pipefail
           release_version="${GITHUB_REF_NAME#v}"
-          notes_path="$RUNNER_TEMP/release-notes.md"
+          notes_dir="$RUNNER_TEMP/release-notes"
+          mkdir -p "$notes_dir"
+          notes_path="$notes_dir/release-notes.md"
           awk -v heading="## [$release_version] - " '
             index($0, heading) == 1 { found = 1; next }
             found && /^## \[/ { exit }
@@ -241,6 +243,28 @@ jobs:
             echo "The changelog section has no release notes." >&2
             exit 1
           fi
+          # Every release names its immutable schema bundle and the matching
+          # documentation of its tag. The publish job refuses to publish a
+          # release whose body does not name both links, so the notes carry
+          # them and a file that lists them travels with the notes.
+          schema_version="$(sed -n 's/^const SchemaVersion = "\([^"]*\)"$/\1/p' internal/version/version.go)"
+          if [ -z "$schema_version" ]; then
+            echo "No public schema version in internal/version/version.go." >&2
+            exit 1
+          fi
+          if [ ! -d "schemas/v$schema_version" ]; then
+            echo "The tag holds no schema bundle at schemas/v$schema_version." >&2
+            exit 1
+          fi
+          repo_url="https://github.com/$GITHUB_REPOSITORY"
+          bundle_link="$repo_url/tree/$GITHUB_REF_NAME/schemas/v$schema_version"
+          docs_link="$repo_url/tree/$GITHUB_REF_NAME/docs"
+          {
+            printf '\n## Schema bundle and documentation\n\n'
+            printf -- '- Schema bundle: %s\n' "$bundle_link"
+            printf -- '- Documentation: %s\n' "$docs_link"
+          } >> "$notes_path"
+          printf '%s\n%s\n' "$bundle_link" "$docs_link" > "$notes_dir/expected-links.txt"
 
       - name: Upload unsigned release binaries
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -271,7 +295,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: release-notes
-          path: ${{ runner.temp }}/release-notes.md
+          path: |
+            ${{ runner.temp }}/release-notes/release-notes.md
+            ${{ runner.temp }}/release-notes/expected-links.txt
           if-no-files-found: error
           retention-days: 2
 
@@ -705,6 +731,29 @@ jobs:
           (cd dist && ls -1) | sort > expected.txt
           diff -u expected.txt uploaded.txt
           test -s dist/SHA256SUMS
+
+      - name: Verify release notes links
+        # The prepared notes name the immutable schema bundle and the
+        # documentation of the tag. The release body must name both links
+        # before it publishes, so a release never publishes without them.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          body="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json body --jq .body)"
+          count=0
+          while IFS= read -r link; do
+            count=$((count + 1))
+            if ! printf '%s' "$body" | grep -qF "$link"; then
+              echo "The release body does not name $link" >&2
+              exit 1
+            fi
+          done < notes/expected-links.txt
+          if [ "$count" -ne 2 ]; then
+            echo "The expected links file names $count links, want 2." >&2
+            exit 1
+          fi
 
       - name: Publish immutable release
         env:

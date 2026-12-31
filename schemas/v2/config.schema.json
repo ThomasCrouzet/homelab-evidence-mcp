@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/ThomasCrouzet/homelab-evidence-mcp/config.schema.json",
+  "$id": "https://github.com/ThomasCrouzet/homelab-evidence-mcp/schemas/v2/config.schema.json",
   "title": "homelab-evidence-mcp configuration",
   "description": "Use these rules for editor validation. The binary uses more validation rules. Always run this command: homelab-evidence-mcp --config path --validate",
   "type": "object",

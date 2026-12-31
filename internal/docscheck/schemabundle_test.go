@@ -26,8 +26,11 @@ type bundleManifest struct {
 	Files         map[string]string `json:"files"`
 }
 
-// bundleEntry is one deprecation entry of the manifest.
+// bundleEntry is one deprecation entry of the manifest. The schema file is
+// part of the identity of the field, because two schema files can hold
+// properties with the same name.
 type bundleEntry struct {
+	Schema    string `json:"schema"`
 	Field     string `json:"field"`
 	RemovedIn string `json:"removed_in"`
 	Migration string `json:"migration"`
@@ -136,6 +139,9 @@ func TestSchemaBundleDocumentation(t *testing.T) {
 	}
 	semver := regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
 	for _, entry := range manifest.Deprecations {
+		if entry.Schema == "" {
+			t.Error("a deprecation entry has no schema file")
+		}
 		if entry.Field == "" {
 			t.Error("a deprecation entry has no field")
 		}

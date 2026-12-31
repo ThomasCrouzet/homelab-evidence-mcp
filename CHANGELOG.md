@@ -28,7 +28,7 @@ This file records project changes. Its format uses
   `evidence_capabilities` reports the public schema version as
   `schema_version`, independent of the project version. `make schema-bundle`
   writes the configuration schema and every tool input and output schema to
-  `schemas/v1/`, with a manifest that records the schema version, the
+  `schemas/v2/`, with a manifest that records the schema version, the
   SHA-256 hash of each file, and the deprecation list. The file
   `released.sha256` records the digest of each schema file. The generator
   writes it only in a version directory that holds no other file, refuses a
@@ -356,6 +356,14 @@ This file records project changes. Its format uses
   unsupported-claim cases now use the Proxmox row, which stays unverified.
   The grafana fixtures now cover the empty result and the malformed payload,
   and the replay test of the grafana package reads them.
+- Add the schema bundle and documentation links to the release notes, with a
+  publish gate. The verify job of the release workflow appends two links to
+  the release notes. The links name the immutable schema bundle and the
+  documentation at the release tag. The job writes the links to a file that
+  travels with the notes. The publish job reads the body of the draft
+  release. It refuses to publish when the body does not name both links. The
+  job also refuses a tag that holds no schema bundle directory. The release
+  checklist keeps a confirmation step for the maintainer.
 
 ### Changed
 
@@ -759,6 +767,23 @@ This file records project changes. Its format uses
   record is possible on availability grounds. The unverified-adapter test
   requires one sentence that names the adapter and states its missing record.
   The mutant tests prove both directions.
+- Correct the claims about the documentation at a release tag. The pages
+  state that the bundle and the documentation at a tag match that source
+  revision, not that release. The tag keeps the previous release in its
+  release fields until its run exists.
+- Refuse a schema bundle whose configurations advertise different tools. The
+  generator stops when the base and the scoped configuration advertise
+  different tool names, so a tool that only one configuration advertises
+  cannot leave the bundle without a message.
+- Name the versioned path in the bundle copy of the configuration schema.
+  The copy carries the `$id` of its own directory instead of the `$id` of the
+  mutable repository-root file. The public schema version is now 2, and the
+  bundle directory is `schemas/v2/`. The v1 directory of this branch was
+  never published, so it is replaced.
+- Name the schema file in a deprecation entry. The marker check keys a
+  deprecated marker by its schema file and its property name, so two files
+  can deprecate properties with the same name. It refuses one file that marks
+  two properties with the same name, because an entry cannot name them apart.
 
 ## [0.4.0] - 2026-12-23
 

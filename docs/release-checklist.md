@@ -35,8 +35,10 @@ after the tag until the pages name the new release.
 5. Examine each live claim. Add a record for the new release to
    `verification-records.md`, or set the claim back to its fixture level.
 6. Run `go test ./internal/docscheck`.
-7. Edit the release notes on GitHub. Link the schema bundle at `schemas/v1/`
-   and the documentation at `docs/` of the new tag.
+7. Confirm that the release notes name the schema bundle at `schemas/v2/`
+   and the documentation at `docs/` of the new tag. The release workflow
+   adds both links to the notes, and the publish job refuses to publish a
+   release without them.
 
 If the release run fails, do not name its tag on these pages. Correct the
 defect and start this checklist again with a new version.

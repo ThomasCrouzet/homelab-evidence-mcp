@@ -34,6 +34,10 @@ import (
 	"github.com/ThomasCrouzet/homelab-evidence-mcp/internal/version"
 )
 
+// repositoryURL is the public location of the source. The bundle copy of the
+// configuration schema names its versioned path under it.
+const repositoryURL = "https://github.com/ThomasCrouzet/homelab-evidence-mcp"
+
 // Manifest is the content of manifest.json in the bundle.
 type Manifest struct {
 	SchemaVersion string            `json:"schema_version"`
@@ -54,21 +58,25 @@ type ToolSchemas struct {
 	ScopedOutput string `json:"scoped_output,omitempty"`
 }
 
-// Deprecation is one deprecated field of the public schema contract.
+// Deprecation is one deprecated field of the public schema contract. The
+// schema file is part of the identity of the field, because two schema files
+// can hold properties with the same name.
 type Deprecation struct {
+	Schema    string `json:"schema"`
 	Field     string `json:"field"`
 	RemovedIn string `json:"removed_in"`
 	Migration string `json:"migration"`
 }
 
 // Deprecations lists the deprecated fields of the current schema version.
-// Each entry names the field, the release tag that removes it, and the
-// migration note that tells a client what to do instead. The documentation
-// checks refuse an entry without a removal version or a migration note. An
-// entry is valid only when the published schema of the field marks its
-// property with "deprecated": true, set where the schemas are built in
-// internal/mcpserver. DeprecationMarkerProblems refuses an entry without the
-// marker and a marker without an entry.
+// Each entry names the schema file that holds the field, the field, the
+// release tag that removes it, and the migration note that tells a client
+// what to do instead. The documentation checks refuse an entry without a
+// removal version or a migration note. An entry is valid only when the
+// published schema of the field marks its property with "deprecated": true,
+// set where the schemas are built in internal/mcpserver.
+// DeprecationMarkerProblems refuses an entry without the marker and a marker
+// without an entry.
 var Deprecations = []Deprecation{}
 
 // baseConfig and scopedConfig are the minimal configurations that advertise
@@ -106,9 +114,41 @@ type toolSchema struct {
 // so a stuck session cannot hang the generator.
 const listToolsTimeout = 2 * time.Minute
 
+// bundleConfigSchemaID gives the $id of the bundle copy of the configuration
+// schema. It names the versioned path of the copy, so a client that resolves
+// the copy is not pointed at the mutable repository-root file. At a release
+// tag the path is immutable, because the tag never changes.
+func bundleConfigSchemaID(schemaVersion string) string {
+	return repositoryURL + "/schemas/v" + schemaVersion + "/config.schema.json"
+}
+
+// rewriteConfigSchemaID returns the configuration schema of the bundle: the
+// repository-root schema with its $id rewritten to the versioned path of the
+// copy. A schema without an $id passes through unchanged. The rewrite refuses
+// a schema whose $id line it cannot find exactly once, so a reformat of the
+// root file stops the generator instead of producing a silent copy.
+func rewriteConfigSchemaID(configSchema []byte, schemaVersion string) ([]byte, error) {
+	var head struct {
+		ID string `json:"$id"`
+	}
+	if err := json.Unmarshal(configSchema, &head); err != nil {
+		return nil, fmt.Errorf("parse the configuration schema: %w", err)
+	}
+	if head.ID == "" {
+		return append([]byte(nil), configSchema...), nil
+	}
+	oldLine := []byte(`"$id": "` + head.ID + `"`)
+	if bytes.Count(configSchema, oldLine) != 1 {
+		return nil, fmt.Errorf("the configuration schema does not hold the line %s exactly once", oldLine)
+	}
+	newLine := []byte(`"$id": "` + bundleConfigSchemaID(schemaVersion) + `"`)
+	return bytes.Replace(configSchema, oldLine, newLine, 1), nil
+}
+
 // Files generates the bundle and returns each file path with its content.
 // The paths are relative to the bundle directory. The configSchema argument
-// is the content of config.schema.json at the repository root. The project
+// is the content of config.schema.json at the repository root; the bundle
+// copy names its own versioned $id instead of the root file's. The project
 // version is not an input: the bundle of a schema version does not change
 // when the project version changes.
 func Files(configSchema []byte) (map[string][]byte, error) {
@@ -129,13 +169,20 @@ func Files(configSchema []byte) (map[string][]byte, error) {
 	}
 	base := byVariant["base"]
 	scoped := byVariant["scoped"]
+	if err := sameToolSet(base, scoped); err != nil {
+		return nil, err
+	}
 	names := make([]string, 0, len(base))
 	for name := range base {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 
-	files := map[string][]byte{"config.schema.json": append([]byte(nil), configSchema...)}
+	configCopy, err := rewriteConfigSchemaID(configSchema, version.SchemaVersion)
+	if err != nil {
+		return nil, err
+	}
+	files := map[string][]byte{"config.schema.json": configCopy}
 	manifest := Manifest{
 		SchemaVersion: version.SchemaVersion,
 		Hash:          "sha256",
@@ -172,6 +219,30 @@ func Files(configSchema []byte) (map[string][]byte, error) {
 	}
 	files["manifest.json"] = append(raw, '\n')
 	return files, nil
+}
+
+// sameToolSet refuses a bundle whose two configurations advertise different
+// tool names. The manifest names the base schema of each tool, so a tool
+// that only one configuration advertises cannot enter the bundle. The
+// generator stops instead of dropping the tool silently.
+func sameToolSet(base, scoped map[string]toolSchema) error {
+	var problems []string
+	for name := range base {
+		if _, ok := scoped[name]; !ok {
+			problems = append(problems, "only the base configuration advertises "+name)
+		}
+	}
+	for name := range scoped {
+		if _, ok := base[name]; !ok {
+			problems = append(problems, "only the scoped configuration advertises "+name)
+		}
+	}
+	if len(problems) > 0 {
+		sort.Strings(problems)
+		return fmt.Errorf("the base and the scoped configuration advertise different tools: %s",
+			strings.Join(problems, "; "))
+	}
+	return nil
 }
 
 // ReleasedDigests returns the content of released.sha256 for a generated
@@ -290,65 +361,90 @@ func RecordedDigestProblems(dir string, files map[string][]byte) []string {
 	return problems
 }
 
+// markerKey identifies one deprecated property: the schema file that holds
+// it and its property name. A bare property name can appear in several schema
+// files, so the file is part of the identity.
+type markerKey struct {
+	path string
+	name string
+}
+
 // DeprecationMarkerProblems checks the deprecation entries against the
 // deprecated markers of the schema files. The published schema of a
 // deprecated field marks its property with "deprecated": true. Each entry
-// must name a marked property, and each marked property must have an entry,
-// so a deprecation never lacks a removal version or a migration note, and an
-// entry never names a field that the schemas do not mark. files maps a
-// bundle-relative path to its content; a file that is not JSON is skipped.
+// must name a marked property by its schema file and its field name, and each
+// marked property must have an entry, so a deprecation never lacks a removal
+// version or a migration note, and an entry never names a field that the
+// schemas do not mark. Two files can mark properties with the same name, and
+// each needs its own entry. One file cannot mark two properties with the same
+// name, because an entry cannot name them apart; that is a problem. files
+// maps a bundle-relative path to its content; a file that is not JSON is
+// skipped.
 func DeprecationMarkerProblems(files map[string][]byte, entries []Deprecation) []string {
-	marked := map[string]string{}
+	marked := map[markerKey]bool{}
+	duplicates := map[markerKey]bool{}
 	for path, content := range files {
 		var value any
 		if err := json.Unmarshal(content, &value); err != nil {
 			continue
 		}
-		collectDeprecatedMarkers(value, path, marked)
+		collectDeprecatedMarkers(value, path, marked, duplicates)
 	}
 	var problems []string
+	for key := range duplicates {
+		problems = append(problems, key.path+" marks two properties named "+key.name+" as deprecated, so an entry cannot name them apart")
+	}
 	for _, entry := range entries {
-		if _, ok := marked[entry.Field]; !ok {
-			problems = append(problems, "deprecation of "+entry.Field+" has no deprecated marker in the schema files")
+		if entry.Schema == "" {
+			problems = append(problems, "deprecation of "+entry.Field+" names no schema file")
+			continue
+		}
+		if key := (markerKey{path: entry.Schema, name: entry.Field}); !marked[key] {
+			problems = append(problems, "deprecation of "+entry.Field+" in "+entry.Schema+" has no deprecated marker in the schema files")
 		}
 	}
-	for field, path := range marked {
+	for key := range marked {
 		found := false
 		for _, entry := range entries {
-			if entry.Field == field {
+			if entry.Schema == key.path && entry.Field == key.name {
 				found = true
 				break
 			}
 		}
 		if !found {
-			problems = append(problems, path+" marks "+field+" as deprecated, but the manifest has no entry for it")
+			problems = append(problems, key.path+" marks "+key.name+" as deprecated, but the manifest has no entry for it")
 		}
 	}
 	sort.Strings(problems)
 	return problems
 }
 
-// collectDeprecatedMarkers records the name of each property that a schema
-// marks with "deprecated": true. It walks every object and array, so a
-// nested property counts too.
-func collectDeprecatedMarkers(value any, path string, marked map[string]string) {
+// collectDeprecatedMarkers records each property that a schema marks with
+// "deprecated": true, keyed by its schema file and its property name. It
+// walks every object and array, so a nested property counts too. A file that
+// marks two properties with the same name records a duplicate.
+func collectDeprecatedMarkers(value any, path string, marked, duplicates map[markerKey]bool) {
 	switch node := value.(type) {
 	case map[string]any:
 		if properties, ok := node["properties"].(map[string]any); ok {
 			for name, schema := range properties {
 				if property, ok := schema.(map[string]any); ok {
 					if deprecated, ok := property["deprecated"].(bool); ok && deprecated {
-						marked[name] = path
+						key := markerKey{path: path, name: name}
+						if marked[key] {
+							duplicates[key] = true
+						}
+						marked[key] = true
 					}
 				}
 			}
 		}
 		for _, child := range node {
-			collectDeprecatedMarkers(child, path, marked)
+			collectDeprecatedMarkers(child, path, marked, duplicates)
 		}
 	case []any:
 		for _, child := range node {
-			collectDeprecatedMarkers(child, path, marked)
+			collectDeprecatedMarkers(child, path, marked, duplicates)
 		}
 	}
 }

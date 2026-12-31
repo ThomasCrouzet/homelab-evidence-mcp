@@ -7,7 +7,8 @@ version is independent of the project version.
 Each bundle holds:
 
 - `config.schema.json`: the configuration schema, copied from the repository
-  root.
+  root, with its `$id` rewritten to the versioned path of the copy, so a
+  client that resolves the copy is not pointed at the mutable root file.
 - `tools/base/`: the input and output schema of each tool, as a
   configuration without hosts or groups advertises them.
 - `tools/scoped/`: the schemas that differ when a configuration with a host
@@ -37,8 +38,10 @@ version. A new version directory adds the SHA-256 of its `released.sha256`
 to `releasedDigestsPins` in `internal/schemabundle` in the same change. The
 manifest does not record the project version, so a version change alone
 leaves the bundle unchanged. A deprecated field keeps its type and its
-behavior until its removal version. Each deprecation entry names the field,
-its removal version, and its migration note. The published schema of a
+behavior until its removal version. Each deprecation entry names the schema
+file that holds the field, the field, its removal version, and its migration
+note. The schema file is part of the identity of the field, because two
+schema files can hold properties with the same name. The published schema of a
 deprecated field marks its property with `deprecated: true`. A test refuses
 an entry without the marker and a marker without an entry. That marker
 changes a recorded schema file, and a test refuses a change of a recorded

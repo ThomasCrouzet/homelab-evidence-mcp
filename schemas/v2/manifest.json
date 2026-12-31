@@ -1,5 +1,5 @@
 {
-  "schema_version": "1",
+  "schema_version": "2",
   "hash": "sha256",
   "tools": [
     {
@@ -44,7 +44,7 @@
   ],
   "deprecations": [],
   "files": {
-    "config.schema.json": "0169a2e94b7379c0e029d74283c3a48c84909b66baa3b4c3bfd741b066a94d1c",
+    "config.schema.json": "34641a3d6f808a68bbf7e7b725d617c2d545ea72a5e50b9610a20c80dda41a51",
     "tools/base/evidence_capabilities.input.schema.json": "f2eebb2416e1fa287b579842e9f781464c0dddd21fb9b996db7e417f963e8b60",
     "tools/base/evidence_capabilities.output.schema.json": "304a3fcc5c30249e38388cb64dd06bfb027795d353cfc45823bacadfced6e939",
     "tools/base/failed_crons.input.schema.json": "a4aad9cb74b9c85134ed4dee018d25e917fc76bf731347c650b8b1c644bbb907",
