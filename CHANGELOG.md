@@ -801,6 +801,17 @@ This file records project changes. Its format uses
   check states the comparison after replacement. `go version -m` prints the
   original path of a replaced module on the `dep` line and the replacement on
   the `=>` line. The SBOM names the replacement.
+- Correct the schema documentation and pin the schema version form. The
+  compatibility page holds a Deprecated fields section that states that no
+  field is deprecated today. The tool output page states that the scoped test
+  falls back to the base files for the tools that hold no scoped file. A test
+  pins the one-line form of `const SchemaVersion` that the release notes step
+  reads with sed.
+- Record the deferral of the release-versioned documentation site. The
+  landing path still serves the default-branch pages, because the tooling of
+  `main` refuses the `docs/` tree of the latest release `v0.4.0`. The scheme
+  of `site/README.md` stays the plan. It becomes buildable from the first
+  release tag that carries the site tooling with its own documentation.
 
 ## [0.4.0] - 2026-12-23
 

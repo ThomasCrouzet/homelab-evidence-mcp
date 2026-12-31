@@ -93,3 +93,9 @@ published schemas of the bundle.
   [tool output schemas](tool-output-schemas.md#compatibility-policy).
 - This page names each deprecated field on one line with its removal
   version, next to its migration note.
+
+## Deprecated fields
+
+No field of the public schema contract is deprecated today. This section
+holds one line per deprecated field, with its removal version and its
+migration note, when an entry exists.

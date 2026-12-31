@@ -196,4 +196,5 @@ text and structured payloads match. Two further stdio tests validate wire
 results against the published files of the schema bundle and check that the
 advertised schemas are the published files. One test runs a configuration
 without scopes and reads `tools/base`. The other runs a configuration with a
-host and reads `tools/scoped`.
+host. It reads `tools/scoped` and falls back to `tools/base` for each tool
+that holds no scoped file.

@@ -164,6 +164,18 @@ func TestSchemaBundleDocumentation(t *testing.T) {
 	for _, problem := range deprecationDocProblems(compatibility, manifest.Deprecations) {
 		t.Error(problem)
 	}
+	// The page holds the section that receives one line per deprecated
+	// field, and it states that no field is deprecated while the manifest
+	// lists no entry.
+	if !strings.Contains(compatibility, "## Deprecated fields") {
+		t.Error("docs/api-compatibility.md holds no Deprecated fields section")
+	}
+	if len(manifest.Deprecations) == 0 {
+		flat := strings.Join(strings.Fields(compatibility), " ")
+		if !strings.Contains(flat, "No field of the public schema contract is deprecated") {
+			t.Error("docs/api-compatibility.md does not state that no field is deprecated")
+		}
+	}
 
 	// The release page names the bundle of the current schema version, the
 	// schema page names the schema_version field, and the checklist names the
@@ -173,6 +185,11 @@ func TestSchemaBundleDocumentation(t *testing.T) {
 	}
 	if page := readPage(t, "docs/tool-output-schemas.md"); !strings.Contains(page, "schema_version") {
 		t.Error("docs/tool-output-schemas.md does not name the schema_version field")
+	}
+	// The coverage section states that the scoped test reads the base files
+	// for the tools that hold no scoped file, so the page matches the test.
+	if page := readPage(t, "docs/tool-output-schemas.md"); !strings.Contains(page, "no scoped file") {
+		t.Error("docs/tool-output-schemas.md does not state the base fallback of the scoped test")
 	}
 	for _, page := range []string{"docs/api-compatibility.md", "docs/tool-output-schemas.md"} {
 		if text := readPage(t, page); !strings.Contains(text, "schemas/v"+version.SchemaVersion) {
