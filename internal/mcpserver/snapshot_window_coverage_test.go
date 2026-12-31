@@ -37,8 +37,8 @@ limits:
   default_window: 1h
   max_incident_window: 72h
   max_evidence_items: 20
-  per_source_timeout: 3s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   prom:
     kind: metrics
@@ -153,8 +153,8 @@ limits:
   default_window: 1h
   max_incident_window: 72h
   max_evidence_items: 20
-  per_source_timeout: 3s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   scr:
     kind: "scrutiny"

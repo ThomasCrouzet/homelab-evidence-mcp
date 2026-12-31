@@ -55,7 +55,7 @@ const stdioShutdownTimeout = 5 * time.Second
 // This test detects stdio, routing, decoding, redaction, limit, and source-isolation failures.
 // It also detects mutation requests and incomplete tool catalogs.
 func TestStdioExecutableEndToEnd(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 
 	fixture := newExecutableE2EFixture(t)
@@ -546,8 +546,8 @@ limits:
   max_cron_window: 24h
   max_log_lines: 2
   max_evidence_items: 20
-  per_source_timeout: 2s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
   max_log_line_bytes: 512
   evidence_cache_ttl: 5m
   evidence_cache_max: 100

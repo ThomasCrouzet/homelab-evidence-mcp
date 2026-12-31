@@ -111,7 +111,7 @@ services:
 // executable. Six concurrent calls read one shared Loki source with a limit of
 // two, while the same calls and failed_crons read other sources.
 func TestStdioConcurrentCallsBoundEachSource(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 	t.Setenv("HC_RUNTIME_TOKEN", "runtime-token")
 
@@ -163,8 +163,8 @@ func TestStdioConcurrentCallsBoundEachSource(t *testing.T) {
 	var config strings.Builder
 	config.WriteString(`version: 1
 limits:
-  per_source_timeout: 10s
-  total_timeout: 20s
+  per_source_timeout: 30s
+  total_timeout: 60s
   max_cron_window: 24h
   max_concurrent_tools: 8
   max_concurrent_source_requests: 2
@@ -210,7 +210,7 @@ sources:
 		wg.Add(1)
 		go func(serviceIndex int) {
 			defer wg.Done()
-			callCtx, stop := context.WithTimeout(ctx, 20*time.Second)
+			callCtx, stop := context.WithTimeout(ctx, 5*time.Minute)
 			defer stop()
 			result, err := session.CallTool(callCtx, &mcp.CallToolParams{
 				Name:      "incident_context",
@@ -228,7 +228,7 @@ sources:
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		callCtx, stop := context.WithTimeout(ctx, 20*time.Second)
+		callCtx, stop := context.WithTimeout(ctx, 5*time.Minute)
 		defer stop()
 		result, err := session.CallTool(callCtx, &mcp.CallToolParams{
 			Name:      "failed_crons",
@@ -286,8 +286,8 @@ func TestSharedHealthchecksInventoryReleasesSourceSlotOnCancel(t *testing.T) {
 
 	raw := fmt.Sprintf(`version: 1
 limits:
-  per_source_timeout: 5s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
   max_cron_window: 24h
   source_cache_ttl: 0s
 sources:

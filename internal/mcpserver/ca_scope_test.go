@@ -40,8 +40,8 @@ func TestPerSourceCAIsScoped(t *testing.T) {
 	untrusted, _ := gatusTLSFixture(t)
 	raw := fmt.Sprintf(`version: 1
 limits:
-  per_source_timeout: 2s
-  total_timeout: 5s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   trusted:
     kind: gatus

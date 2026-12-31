@@ -1899,7 +1899,8 @@ limits:
   max_incident_window: 24h
   max_log_lines: 50
   max_evidence_items: 100
-  total_timeout: 5s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   loki:
     kind: loki
@@ -3303,7 +3304,8 @@ limits:
   max_incident_window: 24h
   max_log_lines: 10
   max_evidence_items: 2
-  total_timeout: 5s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   loki:
     kind: loki

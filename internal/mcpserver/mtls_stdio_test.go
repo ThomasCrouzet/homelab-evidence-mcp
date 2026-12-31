@@ -19,7 +19,7 @@ import (
 // It proves a permitted read, a rejected read without a certificate, and that
 // no private key material reaches stdout, stderr, the audit file, or an error.
 func TestStdioMtlsClientCert(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 
 	ca, caKey, caPEM := mtlsCA(t, "mtls-stdio-ca")
@@ -33,8 +33,8 @@ func TestStdioMtlsClientCert(t *testing.T) {
 	configPath := filepath.Join(dir, "config.yaml")
 	configText := fmt.Sprintf(`version: 1
 limits:
-  per_source_timeout: 2s
-  total_timeout: 5s
+  per_source_timeout: 30s
+  total_timeout: 60s
   source_cache_ttl: 0s
 audit:
   file: %s

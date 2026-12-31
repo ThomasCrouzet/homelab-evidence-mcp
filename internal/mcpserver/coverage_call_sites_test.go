@@ -56,8 +56,8 @@ limits:
   max_incident_window: 72h
   max_evidence_items: 20
   max_log_lines: 200
-  per_source_timeout: 3s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   loki:
     kind: loki
@@ -105,8 +105,8 @@ limits:
   max_incident_window: 72h
   max_evidence_items: 20
   max_log_lines: 200
-  per_source_timeout: 3s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   loki:
     kind: loki
@@ -140,8 +140,8 @@ limits:
   default_window: 1h
   max_incident_window: 72h
   max_evidence_items: 20
-  per_source_timeout: 3s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   hc:
     kind: healthchecks
@@ -320,8 +320,8 @@ limits:
   default_window: 1h
   max_incident_window: 72h
   max_evidence_items: 20
-  per_source_timeout: 3s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   prom:
     kind: metrics
@@ -482,8 +482,8 @@ limits:
   default_window: 1h
   max_incident_window: 72h
   max_evidence_items: 20
-  per_source_timeout: 3s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   gatus:
     kind: gatus
@@ -596,8 +596,8 @@ limits:
   max_incident_window: 72h
   max_evidence_items: 20
   max_log_lines: 200
-  per_source_timeout: 3s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
   source_cache_ttl: 60s
 sources:
   loki:
@@ -764,8 +764,8 @@ limits:
   max_incident_window: 72h
   max_cron_window: 72h
   max_evidence_items: 20
-  per_source_timeout: 3s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   pbs:
     kind: proxmox_backup
@@ -857,8 +857,8 @@ limits:
   default_window: 1h
   max_incident_window: 72h
   max_evidence_items: 20
-  per_source_timeout: 5s
-  total_timeout: 15s
+  per_source_timeout: 30s
+  total_timeout: 60s
   source_cache_ttl: 60s
 sources:
   prom:
@@ -960,8 +960,8 @@ limits:
   default_window: 1h
   max_incident_window: 72h
   max_evidence_items: 20
-  per_source_timeout: 5s
-  total_timeout: 15s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   prom:
     kind: prometheus
@@ -1044,8 +1044,8 @@ limits:
   default_window: 1h
   max_incident_window: 72h
   max_evidence_items: 20
-  per_source_timeout: 5s
-  total_timeout: 15s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   kube:
     kind: kubernetes

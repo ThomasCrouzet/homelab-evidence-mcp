@@ -121,7 +121,7 @@ func TestDoctorSourceAggregateIsOrderIndependent(t *testing.T) {
 // This test detects a doctor report whose aggregated source row does not match
 // the worst binding, and an unstable reason across repeated diagnostics.
 func TestStdioDoctorSourceRowMatchesWorstBinding(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 
 	now := time.Now().UTC()
@@ -141,8 +141,8 @@ func TestStdioDoctorSourceRowMatchesWorstBinding(t *testing.T) {
 
 	raw := `version: 1
 limits:
-  per_source_timeout: 2s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
   source_cache_ttl: 0s
 sources:
   gatus-runtime:

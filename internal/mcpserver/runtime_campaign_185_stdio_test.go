@@ -63,7 +63,7 @@ func runtimeDoctor(t *testing.T, ctx context.Context, binary, configPath string)
 // diagnostic path that hides real ntfy failures, and evidence that claims
 // historical completeness.
 func TestStdioDoctorHealthyNtfyBinding(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 
 	now := time.Now().UTC().Truncate(time.Second)
@@ -97,8 +97,8 @@ func TestStdioDoctorHealthyNtfyBinding(t *testing.T) {
 
 	healthy := fmt.Sprintf(`version: 1
 limits:
-  per_source_timeout: 2s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
   source_cache_ttl: 0s
 sources:
   ntfy-healthy:

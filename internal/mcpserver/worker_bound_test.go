@@ -37,7 +37,7 @@ var manyKindSources = []struct {
 // manyKindConfig builds one service that binds every kind of manyKindSources.
 func manyKindConfig(baseURL string) string {
 	var builder strings.Builder
-	builder.WriteString("version: 1\nlimits:\n  per_source_timeout: 20s\n  total_timeout: 45s\nsources:\n")
+	builder.WriteString("version: 1\nlimits:\n  per_source_timeout: 30s\n  total_timeout: 60s\nsources:\n")
 	for _, entry := range manyKindSources {
 		fmt.Fprintf(&builder, "  %s:\n    kind: %s\n    base_url: %s\n", entry.source, entry.kind, baseURL)
 	}

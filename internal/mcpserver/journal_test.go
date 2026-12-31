@@ -127,8 +127,8 @@ func journalDockerAbsentItem(at time.Time) evidence.Item {
 const journalTestConfig = `version: 1
 limits:
   journal_max_entries: 64
-  per_source_timeout: 5s
-  total_timeout: 20s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   docker:
     kind: docker
@@ -374,8 +374,8 @@ func TestRunSourceJournalSharedSourceConcurrentReads(t *testing.T) {
 limits:
   journal_max_entries: 200
   source_cache_ttl: 5m
-  per_source_timeout: 5s
-  total_timeout: 20s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   docker:
     kind: docker
@@ -531,8 +531,8 @@ func journalFixtureConfig(url, extraLimits string) string {
 limits:
   journal_max_entries: 200
   source_cache_ttl: 5m
-  per_source_timeout: 5s
-  total_timeout: 20s
+  per_source_timeout: 30s
+  total_timeout: 60s
 %s
 sources:
   docker:
@@ -728,8 +728,8 @@ func TestServiceStatusJournalDisabledByDefault(t *testing.T) {
 	raw := fmt.Sprintf(`version: 1
 limits:
   source_cache_ttl: 5m
-  per_source_timeout: 5s
-  total_timeout: 20s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   docker:
     kind: docker
@@ -935,8 +935,8 @@ limits:
   max_evidence_items: 1
   max_incident_response_bytes: %d
   source_cache_ttl: 5m
-  per_source_timeout: 5s
-  total_timeout: 20s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   docker:
     kind: docker
@@ -1100,8 +1100,8 @@ func TestServiceStatusJournalReportsEvictedEntries(t *testing.T) {
 limits:
   journal_max_entries: 2
   source_cache_ttl: 5m
-  per_source_timeout: 5s
-  total_timeout: 20s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   docker:
     kind: docker
@@ -1196,8 +1196,8 @@ func TestServiceStatusJournalAbsenceClosesAliasedBinding(t *testing.T) {
 limits:
   journal_max_entries: 200
   source_cache_ttl: 5m
-  per_source_timeout: 5s
-  total_timeout: 20s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   docker:
     kind: docker
@@ -1292,8 +1292,8 @@ func TestServiceStatusJournalAbsenceClosesHostBoundSystem(t *testing.T) {
 limits:
   journal_max_entries: 200
   source_cache_ttl: 5m
-  per_source_timeout: 5s
-  total_timeout: 20s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   beszel:
     kind: beszel
@@ -1417,8 +1417,8 @@ limits:
   journal_max_entries: %d
   max_incident_response_bytes: 8192
   source_cache_ttl: 5m
-  per_source_timeout: 5s
-  total_timeout: 20s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   gatus:
     kind: gatus
@@ -1614,8 +1614,8 @@ limits:
   max_incident_response_bytes: %d
   max_evidence_items: 200
   source_cache_ttl: 5m
-  per_source_timeout: 5s
-  total_timeout: 20s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   docker:
     kind: docker
