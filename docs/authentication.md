@@ -381,9 +381,9 @@ other control character is refused. `config.example.yaml` still validates, and
 
 ## Verification limits
 
-The fixtures are synthetic coverage against local `httptest` servers. Ten live
-records on [verification records](verification-records.md) also read real
-services with generated credentials, and each record names the credential scope
-of its read. The scheme and the scope that a record names are the only ones a
+The fixtures are synthetic coverage against local `httptest` servers. Each live
+record on [verification records](verification-records.md) read a real service
+with generated credentials, and each record names the credential scope of its
+read. The scheme and the scope that a record names are the only ones a
 record proves. Everything else stays verified against the cited documentation
 and the local fixtures only.

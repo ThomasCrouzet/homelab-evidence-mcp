@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 	"time"
 
@@ -100,6 +101,36 @@ func TestParseOpenMetricsTypes(t *testing.T) {
 	}
 	if validType(FormatOpenMetrics100, "untyped") || validType(FormatText004, "unknown") {
 		t.Error("a format accepts a type of the other format")
+	}
+}
+
+// TestParseOpenMetricsCounterUnitVector replays the committed OpenMetrics
+// test vector of the counter_unit parser case. The vector covers the # UNIT
+// directive, the _total and _created suffixes of a counter, and the # EOF
+// marker. The created marker is metadata, so only the _total sample reaches
+// the samples.
+func TestParseOpenMetricsCounterUnitVector(t *testing.T) {
+	body, err := os.ReadFile("../upstream/testdata/metrics/openmetrics-v1.0.0-counter-unit.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stats, err := parseOne(t, string(body), FormatOpenMetrics100, []string{"cc_seconds"}, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Discarded != 0 || stats.Truncated {
+		t.Fatalf("discarded=%d truncated=%t", stats.Discarded, stats.Truncated)
+	}
+	if stats.Families["cc_seconds"] != "counter" {
+		t.Fatalf("families %+v", stats.Families)
+	}
+	if len(stats.Samples) != 1 {
+		t.Fatalf("samples %+v, want only the _total sample", stats.Samples)
+	}
+	sample := stats.Samples[0]
+	if sample.Name != "cc_seconds_total" || sample.Family != "cc_seconds" ||
+		sample.Type != "counter" || sample.Value != 1.0 {
+		t.Fatalf("sample %+v", sample)
 	}
 }
 

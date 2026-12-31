@@ -198,19 +198,19 @@ func TestReleaseOrder(t *testing.T) {
 func TestUnsupportedClaims(t *testing.T) {
 	good := repository(t)
 	release := field(good.platforms, "Metadata release")
-	liveDocker := strings.Replace(good.fixtures,
-		"Compatibility: unverified\n  Upstream version: API v1.56",
-		"Compatibility: live-verified\n  Evidence: VR-9001\n  Upstream version: API v1.56", 1)
+	liveProxmox := strings.Replace(good.fixtures,
+		"Compatibility: unverified\n  Upstream version: Proxmox VE 9.x",
+		"Compatibility: live-verified\n  Evidence: VR-9001\n  Upstream version: Proxmox VE 9.x", 1)
 	record := "\n## VR-9001\n\nRelease: " + release +
-		"\nSource: docker\nUpstream version: 1.56\nDate: 2026-11-30" +
-		"\nMethod: GET /containers/json?all=true" +
-		"\nEndpoints: /containers/json?all=true" +
-		"\nCredential scope: read-only proxy rule" +
+		"\nSource: proxmox\nUpstream version: 9.x\nDate: 2026-11-30" +
+		"\nMethod: GET /cluster/resources" +
+		"\nEndpoints: /cluster/resources" +
+		"\nCredential scope: read-only token" +
 		"\nEvidence: private\nResult: pass\n"
 	withRecord := func(record string) func(*state) {
-		return func(s *state) { s.fixtures, s.records = liveDocker, s.records+record }
+		return func(s *state) { s.fixtures, s.records = liveProxmox, s.records+record }
 	}
-	const noRecord = "docker claims live verification without a complete"
+	const noRecord = "proxmox claims live verification without a complete"
 	tests := []struct {
 		name   string
 		change func(*state)
@@ -237,10 +237,10 @@ func TestUnsupportedClaims(t *testing.T) {
 		{"live source, record", withRecord(record), ""},
 		{"live source, fenced record", withRecord("\n```text" + record + "```\n"), noRecord},
 		{"live source, old record", withRecord(strings.Replace(record, release, "v0.0.1", 1)), noRecord},
-		{"live source, other record", withRecord(strings.Replace(record, "docker", "ntfy", 1)), noRecord},
+		{"live source, other record", withRecord(strings.Replace(record, "proxmox", "ntfy", 1)), noRecord},
 		{"live source, no evidence", withRecord(strings.Replace(record, "Evidence: private", "", 1)), noRecord},
 		{"live claim after a replay level", func(s *state) {
-			s.fixtures = strings.Replace(s.fixtures, "Gap: the corpus does not prove that the proxy denies other methods", "Also live-verified.", 1)
+			s.fixtures = strings.Replace(s.fixtures, "Gap: no live node, token ACL, or task retention check", "Also live-verified.", 1)
 		}, "states unverified and also claims"},
 	}
 	for _, tt := range tests {

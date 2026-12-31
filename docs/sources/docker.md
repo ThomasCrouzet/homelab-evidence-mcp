@@ -38,11 +38,14 @@ command](../doctor.md) for its output.
 
 Use a socket proxy that permits only the required `GET` path. The server
 refuses redirects and cannot change the method. The proxy is outside this
-repository and its policy is not tested here.
+repository. The live record VR-0015 checked its policy: the proxy returned
+403 for a POST and for a non-allowlisted route, and the basic auth proxy in
+front returned 401 for a wrong credential.
 
 ## Behavior
 
-The Docker adapter has this behavior:
+The live record VR-0015 checked the Docker adapter against a real Engine API.
+The adapter has this behavior:
 
 - The adapter sends a `GET /containers/json?all=true` request.
 - A docker source can set `api_version: v1.56` to send

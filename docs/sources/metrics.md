@@ -42,7 +42,8 @@ Use a token that can read the metrics route of the exporter.
 
 ## Behavior
 
-The metrics adapter has this behavior:
+The live record VR-0011 checked the metrics adapter against a real exporter.
+The adapter has this behavior:
 
 - The adapter sends one `GET /metrics` request to the one configured URL for
   each source. The operator sets the host and any path prefix in `base_url`.

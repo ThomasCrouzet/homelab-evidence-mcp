@@ -16,8 +16,9 @@ ran on 2026-12-31.
   example.
 - **Unverified**: no live check. The `Evidence:` line names the offline proof.
 
-Ten adapters have a live-verified row for release v0.4.0, and every adapter has
-at least one documented replay. The fixture files and provenance are under
+Seventeen adapters have a live-verified row for release v0.4.0, and every
+adapter has at least one documented replay. The fixture files and provenance
+are under
 `internal/adapters/upstream/testdata/`. A live claim needs a sanitized record;
 see [verification records](verification-records.md). A version string that the
 doctor reports does not change the compatibility level of an adapter row. Only
@@ -44,12 +45,18 @@ release that the live check used.
   route needs the full basic auth credential, because Gatus has no read-only
   scope. No per-endpoint token scope exists to check
 - **Docker Engine**:
-  Compatibility: unverified
-  Upstream version: API v1.56 (docker-v29.9.3)
-  Evidence: documented replay of
+  Compatibility: live-verified
+  Upstream version: API v1.57 (docker-v29.10.2)
+  Evidence: live record VR-0015; the documented replay of
   `internal/adapters/upstream/testdata/docker/containers-v1.56.json`
+  stays as offline proof
   Access path: `GET /containers/json?all=true` through a socket proxy
-  Gap: the corpus does not prove that the proxy denies other methods
+  Gap: the live check read the container list through a read-only socket proxy
+  that permits GET on /containers/json only and blocks every other route and
+  method. The proxy returned 403 for a POST and for a non-allowlisted GET
+  route. A basic auth proxy in front returned 401 for a wrong credential. The
+  read proved one container item, a wrong credential, and a stopped service.
+  The versioned fixture stays at API v1.56; the live check ran API v1.57
 - **Loki**:
   Compatibility: live-verified
   Upstream version: Loki v3.7.9
@@ -122,28 +129,38 @@ release that the live check used.
   an equality matcher, because a regex filter answers an empty list. The API
   does not return a resolved alert, so no live read can watch a recovery
 - **Metrics**:
-  Compatibility: unverified
-  Upstream version: Prometheus text format 0.0.4 and OpenMetrics v1.0.0
-  Evidence: documented replay of
-  `internal/adapters/upstream/testdata/metrics/openmetrics-v1.0.0-counter-unit.txt`,
-  with synthetic coverage of a Prometheus text 0.0.4 scrape in the same directory,
-  and documented replays of the ZFS storage profile fixtures under
-  `internal/adapters/upstream/testdata/metrics/zfs/` (katbyte/zfs-exporter v0.1.2)
-  and of the NUT UPS profile fixtures under
-  `internal/adapters/upstream/testdata/metrics/nut/` (DRuggeri/nut_exporter v3.3.0)
+  Compatibility: live-verified
+  Upstream version: text 0.0.4, OpenMetrics 1.0.0 (node_exporter 1.13.1)
+  Evidence: live record VR-0011; the documented replays under
+  `internal/adapters/upstream/testdata/metrics/` stay as offline proof:
+  `openmetrics-v1.0.0-counter-unit.txt`, the ZFS storage profile fixtures
+  under `metrics/zfs/` (katbyte/zfs-exporter v0.1.2), and the NUT UPS profile
+  fixtures under `metrics/nut/` (DRuggeri/nut_exporter v3.3.0). Synthetic
+  coverage adds a Prometheus text 0.0.4 scrape in the same directory
   Access path: `GET /metrics` on one fixed URL for each source, with an optional
   token
-  Gap: no live exporter check and no token-scope check
+  Gap: the live check read node_exporter v1.13.1 through a GET-only bearer proxy
+  and proved 41 allowlisted samples, a wrong token, and a stopped service.
+  Counter values increased between the raw capture and the read, as counters do.
+  The exporter instance served no authentication, so the proxy rule is the
+  narrowest scope. No live OpenMetrics 1.0 read ran; the live exporter served
+  Prometheus text 0.0.4
 - **Kubernetes**:
-  Compatibility: unverified
-  Upstream version: Kubernetes v1.36.8 (core v1)
-  Evidence: documented replay of the pod and event lists under
-  `internal/adapters/upstream/testdata/kubernetes/`, with synthetic coverage of
-  an absent deleted pod, a series count, and hostile text
+  Compatibility: live-verified
+  Upstream version: k3s v1.36.8+k3s1 (Kubernetes v1.36.8)
+  Evidence: live record VR-0016; the documented replay of the pod and event
+  lists under `internal/adapters/upstream/testdata/kubernetes/` stays as
+  offline proof. Synthetic coverage adds an absent deleted pod, a series
+  count, and hostile text
   Access path: `GET /api/v1/namespaces/{namespace}/pods` and
   `GET /api/v1/namespaces/{namespace}/events` for each allowlisted namespace
-  Gap: no live RBAC scope check. A deleted pod is absent from a list and the
-  corpus does not prove its deletion
+  Gap: the live check ran k3s v1.36.8+k3s1 with a ServiceAccount limited by a
+  Role and RoleBinding to one namespace. Two requests outside the adapter read
+  proved the boundary, and the server refused both with HTTP 403: a pod list
+  outside the allowlisted namespace (the kube-system namespace) and a secret
+  list in the allowlisted namespace. The read proved two selected pods, a
+  wrong token, and a stopped service. A deleted pod is absent from a list and
+  the corpus does not prove its deletion. No live event read ran
 - **Proxmox**:
   Compatibility: unverified
   Upstream version: Proxmox VE 9.x (API viewer)
@@ -183,29 +200,44 @@ release that the live check used.
   route, or a route that needs `POST`. The firmware state is as fresh as the
   last `firmware check`
 - **AdGuardHome**:
-  Compatibility: unverified
+  Compatibility: live-verified
   Upstream version: AdGuard Home v1.0.3
-  Evidence: documented replay of the files under
-  `internal/adapters/upstream/testdata/adguard-home/` (status, statistics,
-  and query-log pages), with synthetic coverage of an invalid query-log record
+  Evidence: live record VR-0012; the documented replay of the files under
+  `internal/adapters/upstream/testdata/adguard-home/` stays as offline proof.
+  The files cover the status, statistics, and query-log pages, with synthetic
+  coverage of an invalid query-log record
   Access path: `GET /control/status` and `GET /control/stats`, with an
   optional `GET /control/querylog` read on the fixed binding filter
-  Gap: no live check. The web user database has no roles, so a credential
-  that reads can also change the configuration. Versions `0.107.x` and
-  `0.108.0-b.x` were not read and are not claimed
+  Gap: the live check read the status and statistics routes through a
+  read-only proxy that permits GET on the three control routes only. The proxy
+  returned 401 for a wrong credential, 403 for a denied path, and 405 for a
+  non-GET method. The web user database has no roles, so a credential that
+  reads can also change the configuration; the proxy rule is the narrowest
+  scope. Versions `0.107.x` and `0.108.0-b.x` were not read and are not
+  claimed. No live query-log read ran
 - **HomeAssistant**:
-  Compatibility: unverified
+  Compatibility: live-verified
   Upstream version: Home Assistant Core 2026.12.3
-  Evidence: documented replay of the state, unavailable, unknown, 404, history
-  and logbook fixtures under `internal/adapters/upstream/testdata/homeassistant/`
+  Evidence: live record VR-0014; the documented replay of the fixtures under
+  `internal/adapters/upstream/testdata/homeassistant/` stays as offline
+  proof. The files cover the state, unavailable, unknown, 404, history, and
+  logbook responses
   Access path: `GET /api/states/{entity_id}` for each allowlisted entity,
   `GET /api/` to check the token, and opt-in `GET /api/history/period/{start}`
   (up to eight entities in `filter_entity_id`) and `GET /api/logbook/{start}`
-  Gap: no live check. The adapter never calls `GET /api/states`, a write route,
-  or a service call. The binding refuses `person`, `device_tracker` and `zone`
-  entities because their state is a location. History and logbook need the
-  recorder. Logbook entries report only time, domain and configured entity.
-  Failed login count: `components/http/ban.py:165-182` counts each HTTP 401
+  Gap: the live check read three entity states with a long-lived access token
+  of a dedicated non-admin user holding the system-read-only group, the
+  documented minimum scope, and proved the item mapping, a wrong token, and a
+  stopped service. In 2026.12.3 a user with no group cannot read entity
+  states, so a read-only group is the minimum scope that reads. The same
+  token was refused with HTTP 401 on a state write route and on admin routes.
+  The adapter never calls `GET /api/states`, a write route, or a service
+  call. The binding
+  refuses `person`, `device_tracker` and `zone` entities because their state
+  is a location. History and logbook need the recorder; no live history or
+  logbook read ran. Logbook entries report only time, domain and configured
+  entity. Failed login count: `components/http/ban.py:165-182` counts each
+  HTTP 401
   answer of the client address, `components/http/ban.py:88-94` counts a 401 of
   a denied entity through the same path, and `components/http/ban.py:170` stops
   the count when the ban threshold is below one, which is how the HTTP setup
@@ -214,19 +246,24 @@ release that the live check used.
   configured `login_attempts_threshold`. The adapter sends at most two 401
   answers for one read.
 - **OpenSearch**:
-  Compatibility: unverified
+  Compatibility: live-verified
   Upstream version: OpenSearch 3.10.1
-  Evidence: documented replay of the root, cluster health, search, partial
-  shard, empty and malformed fixtures under
-  `internal/adapters/upstream/testdata/opensearch/`
+  Evidence: live record VR-0017; the documented replay of the fixtures under
+  `internal/adapters/upstream/testdata/opensearch/`, with synthetic coverage of
+  the malformed search response, stays as offline proof. They cover the root,
+  cluster health, search, partial shard, empty, and malformed responses
   Access path: `GET /`, `GET /_cluster/health?level=cluster`, and an optional
   fixed `GET /{indices}/_search`
-  Gap: no live cluster check. The kind serves `service_status`,
+  Gap: the live check read the root, cluster health, and a fixed search with
+  an internal user that held cluster_monitor and read on the one bound index
+  only. The server refused the user on a search across all indices and on a
+  write. The read proved the health item, one log line, a wrong credential,
+  and a stopped service. The kind serves `service_status`,
   `incident_context`, and `search_logs` with an index binding. The adapter sends
   no POST request, no request body, no scroll, and no `source` parameter. It
   refuses a server that does not prove the product of the binding on `GET /`.
   The proven Elasticsearch range is 8.15.0 to 9.6.0. Another release keeps its
-  read and is reported as partial
+  read and is reported as partial. No live Elasticsearch read ran
 - **Tailscale**:
   Compatibility: unverified
   Upstream version: tailscale.com/client/tailscale/v2 v2.13.0 (devices list)
@@ -286,18 +323,31 @@ release that the live check used.
   handler, and a failed health route holds raw driver text that the adapter
   never reports
 - **Grafana**:
-  Compatibility: unverified
+  Compatibility: live-verified
   Upstream version: Grafana v13.4.0 (annotations list)
-  Evidence: documented replay of
-  `internal/adapters/upstream/testdata/grafana/annotations-v13.4.0.json`
+  Evidence: live record VR-0013; the documented replay of
+  `internal/adapters/upstream/testdata/grafana/annotations-v13.4.0.json`, with
+  synthetic coverage of `annotations-empty.json` and
+  `annotations-malformed.json` in the same directory, stays as offline
+  proof
   Access path: `GET /api/annotations` with `bearer` and the `annotations:read`
   permission
-  Gap: no live check. The `/apis` annotation path and the `/api/health` body at
-  v13.4.0 are unverified. An empty array can also mean a denied dashboard scope,
-  because Grafana filters annotations by dashboard permission; an empty array is
-  reported as `empty_result` with `complete: false`. Alert annotations report
-  the history of a state change, never the current alert state. Only
-  `incident_context` is served. The adapter calls no write route.
+  Gap: the live check read four annotations with a service account token of
+  the Viewer basic role; the binding named one tag. The read proved the item
+  mapping, a wrong token, and a stopped service. A second service account
+  with the basic role None held no annotations:read permission, and its read
+  returned authentication_failed with HTTP 403. The documented minimum
+  permission, a token with only the fixed role fixed:annotations:reader, was
+  not tested: the OSS edition of v13.4.0 exposes no mechanism that assigns a
+  fixed or custom role to a service account, and fine-grained assignment
+  needs Grafana Enterprise or Cloud. The evidence kept only the configured
+  tag and dropped user, login, e-mail, and avatar fields. The `/apis`
+  annotation path and the `/api/health` body at v13.4.0 are unverified. An
+  empty array can also mean a denied dashboard scope, because Grafana filters
+  annotations by dashboard permission; an empty array is reported as
+  `empty_result` with `complete: false`. Alert annotations report the
+  history of a state change, never the current alert state. Only
+  `incident_context` is served. The adapter calls no write route
 - **Gotify**:
   Compatibility: live-verified
   Upstream version: gotify/server v3.2.0 (message history)

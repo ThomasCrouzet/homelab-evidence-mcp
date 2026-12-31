@@ -56,7 +56,8 @@ indices only.
 
 ## Behavior
 
-The OpenSearch adapter is unverified against a live cluster. The field names
+The OpenSearch adapter is live-verified against OpenSearch 3.10.1; see
+[verification records](../verification-records.md). The field names
 follow OpenSearch 3.10.1. The binding can declare the product `opensearch` or
 `elasticsearch`. The default is `opensearch`, and a configuration without the key
 keeps its present output. The adapter has this behavior:
@@ -70,9 +71,9 @@ keeps its present output. The adapter has this behavior:
   declared product and carries no response content.
 - Elasticsearch support covers 8.15.0 through 9.6.0, the range that the three
   routes were read against. A release outside the range keeps its read and
-  reports `partial`. The Elasticsearch row is unverified: no live record
-  exists. Authentication is `basic` only. An API key needs the Authorization
-  `ApiKey` scheme, which the configuration does not support yet.
+  reports `partial`. No live Elasticsearch read ran; the live record VR-0017
+  covers OpenSearch only. Authentication is `basic` only. An API key needs the
+  Authorization `ApiKey` scheme, which the configuration does not support yet.
 - It reads `GET /_cluster/health` with `level=cluster` and a server timeout of
   one second. Status `green` is `info`, `yellow` is `warning`, and `red` is
   `error`. Another status is `unknown` and makes the read partial. A response

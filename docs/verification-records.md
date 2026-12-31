@@ -80,16 +80,27 @@ claim about an adapter.
 
 ## Records
 
-The records below are live checks of release v0.4.0. Each check ran against a
-disposable service with synthetic data on a loopback binding. Each record
-names its sanitized transcript, which stays outside the repository. A record
-supports the live claim of the adapter row that names it, and only for the
-release that the record names.
+The records below are live checks of release v0.4.0. Each check ran a
+disposable service on a loopback binding, and each read returned the real
+values of its service. Each service held synthetic data and generated
+credentials, with one exception. The metrics check VR-0011 read the real
+counters of the host through a disposable node_exporter, and its record states
+that exception. Each record names its sanitized transcript, which stays
+outside the repository. A record supports the live claim of the adapter row
+that names it, and only for the release that the record names.
 
 A maintainer ran the published release binary against a disposable service
 for each check. The maintainer added each sanitized record by hand in a pull
 request. The opt-in live lane in [upstream fixtures](upstream-fixtures.md) is
 a diagnostic. `--validate` and `--doctor` alone never produce a record.
+
+No record exists for the tailscale adapter. The check needs a tailnet
+account, which is a personal account that the campaign cannot create. The
+written reason is in the [upstream fixtures](upstream-fixtures.md) matrix.
+The appliance adapters proxmox, proxmoxbackup, opnsense, and unifi also have
+no record. The Verification section of the four appliance pages
+(`docs/sources/proxmox.md`, `proxmox-backup.md`, `opnsense.md`, `unifi.md`)
+states that no read has run and names what a record needs.
 
 ## VR-0001
 
@@ -261,3 +272,170 @@ Evidence: sanitized transcript VR-0010-gotify.txt, stored outside the
 Result: pass, three notification items matched the raw message list, and the
   source reported retention_limited with complete false. A wrong token
   returned authentication_failed. A stopped service returned upstream_error.
+
+## VR-0011
+
+Release: v0.4.0
+Source: metrics
+Upstream version: 1.13.1
+Date: 2026-12-31
+Method: GET /metrics
+Endpoints: /metrics
+Credential scope: a bearer token on a GET-only proxy that permits the
+  /metrics route only. The exporter instance served no authentication, so the
+  proxy rule is the narrowest scope. The proxy returned 401 for a wrong or
+  missing token and 405 for a non-GET method.
+Evidence: sanitized transcript VR-0011-metrics.txt, stored outside the
+  repository
+Result: pass, 41 samples of the allowlisted families matched the raw
+  exposition. Family names, label sets, and types matched exactly. Counter
+  values increased between the raw capture and the read, as counters do. A
+  family outside the allowlist never entered evidence. A wrong token returned
+  authentication_failed. A stopped service returned upstream_error.
+
+## VR-0012
+
+Release: v0.4.0
+Source: adguardhome
+Upstream version: 1.0.3
+Date: 2026-12-31
+Method: GET /control/status
+Endpoints: /control/status, /control/stats
+Credential scope: a web user on a read-only proxy that permits GET on
+  /control/status, /control/stats, and /control/querylog only. AdGuard Home
+  has no roles, so a web credential that reads can also change the
+  configuration. The proxy rule is the narrowest scope. The proxy returned
+  401 for a wrong credential, 403 for a denied path, and 405 for a non-GET
+  method.
+Evidence: sanitized transcript VR-0012-adguardhome.txt, stored outside the
+  repository
+Result: pass, one resource_state item matched the raw status and statistics
+  responses. The DNS running state, the protection state, and the counters
+  agreed field by field. The item holds no domain, client, or upstream name.
+  A wrong credential returned authentication_failed. A stopped service
+  returned upstream_error.
+
+## VR-0013
+
+Release: v0.4.0
+Source: grafana
+Upstream version: 13.4.0
+Date: 2026-12-31
+Method: GET /api/annotations
+Endpoints: /api/annotations
+Credential scope: a service account token with the Viewer basic role, the
+  read-capable basic role that the API of the OSS edition assigns. The
+  effective permissions of the token were read with
+  GET /api/access-control/user/permissions: 31 actions, including
+  annotations:read on the organization scope and on the bound dashboard.
+  The binding named one tag, and the read sent that tag only. The documented
+  minimum permission, a token with only the fixed role
+  fixed:annotations:reader, was not tested. The OSS edition of v13.4.0
+  exposes no mechanism that assigns a fixed or custom role to a service
+  account: the role endpoints answer 404, a provisioning file has no
+  effect, and the /apis discovery lists no role resource. Fine-grained role
+  assignment needs Grafana Enterprise or Cloud, a paid offering. A second
+  service account with the basic role None held no annotations:read
+  permission, and its read returned authentication_failed with HTTP 403.
+Evidence: sanitized transcript VR-0013-grafana-rerun.txt, stored outside the
+  repository
+Result: pass, four annotation items matched the raw annotation list, two
+  organization annotations and two dashboard annotations. The event times
+  and the time_end values agreed with the raw response. The evidence kept
+  only the configured tag and dropped user, login, e-mail, and avatar
+  fields. A wrong token returned authentication_failed. A stopped service
+  returned upstream_error.
+
+## VR-0014
+
+Release: v0.4.0
+Source: homeassistant
+Upstream version: 2026.12.3
+Date: 2026-12-31
+Method: GET /api/states/{entity_id}
+Endpoints: /api/states/{entity_id}, /api/
+Credential scope: a long-lived access token of a dedicated non-admin user
+  holding the system-read-only group, the documented minimum scope. The user
+  is not the owner and not in the system-admin group. In 2026.12.3 a user
+  with no group cannot read entity states, so a read-only group is the
+  minimum scope that reads. The user was created with the WebSocket commands
+  config/auth/create, config/auth_provider/homeassistant/create, and
+  config/auth/update, which assigns the group, and the user created the token
+  with auth/long_lived_access_token. The adapter sent
+  GET /api/states/{entity_id} for each allowlisted entity and the GET /api/
+  token probe. It called no write route, no service call, and no entity list
+  route. The same token was refused with HTTP 401 on a state write route and
+  on admin routes. One separate probe outside the adapter read sent POST to a
+  service route. That probe got HTTP 200 with an empty result and no effect.
+  The same call as the admin user also returned HTTP 200 in this version, so
+  the probe is inconclusive, and the record claims no refusal on that route.
+Evidence: sanitized transcript VR-0014-homeassistant-rerun.txt, stored
+  outside the repository
+Result: pass, three entity items matched the raw state responses captured
+  with the same token. The state string, the domain, and the device_class
+  agreed field by field. The evidence held no friendly_name, no icon, and no
+  attribute outside the documented set. A wrong token returned
+  authentication_failed. A stopped service returned upstream_error.
+
+## VR-0015
+
+Release: v0.4.0
+Source: docker
+Upstream version: 1.57
+Date: 2026-12-31
+Method: GET /containers/json?all=true
+Endpoints: /containers/json?all=true
+Credential scope: a read-only socket proxy that permits GET on
+  /containers/json only and blocks every other route and method. The proxy
+  returned 403 for a POST and for a non-allowlisted GET route. A basic auth
+  proxy in front added a credential check that returned 401 for a wrong
+  credential.
+Evidence: sanitized transcript VR-0015-docker.txt, stored outside the
+  repository
+Result: pass, one container item matched the raw container list. The name,
+  state, status, and image agreed field by field. The evidence held no
+  environment value and no mount. A wrong credential returned
+  authentication_failed. A stopped service returned upstream_error.
+
+## VR-0016
+
+Release: v0.4.0
+Source: kubernetes
+Upstream version: k3s v1.36.8+k3s1
+Date: 2026-12-31
+Method: GET /api/v1/namespaces/{namespace}/pods
+Endpoints: /api/v1/namespaces/{namespace}/pods
+Credential scope: a ServiceAccount token with a Role and RoleBinding in the
+  one allowlisted namespace. The Role granted list on pods and events and
+  get on replicasets in the apps group. Two requests outside the adapter read
+  proved the boundary, and the server refused both with HTTP 403: a pod list
+  outside the allowlisted namespace (the kube-system namespace) and a secret
+  list in the allowlisted namespace.
+Evidence: sanitized transcript VR-0016-kubernetes.txt, stored outside the
+  repository
+Result: pass, two pod items matched the raw pod list for the label selector.
+  The phase, the readiness, and the restart count agreed field by field. A
+  pod outside the selector was not evidence. The evidence held no pod name,
+  no label value, and no annotation value. A wrong token returned
+  authentication_failed. A stopped service returned upstream_error. No live
+  event read ran.
+
+## VR-0017
+
+Release: v0.4.0
+Source: opensearch
+Upstream version: 3.10.1
+Date: 2026-12-31
+Method: GET /_cluster/health?level=cluster&timeout=1000ms
+Endpoints: /, /_cluster/health?level=cluster&timeout=1000ms, /{indices}/_search
+Credential scope: an internal user with the cluster_monitor cluster
+  privilege and the read index privilege on the one bound index only. The
+  server refused the user with HTTP 403 on a search across all indices and
+  on a write request.
+Evidence: sanitized transcript VR-0017-opensearch.txt, stored outside the
+  repository
+Result: pass, one cluster health item and one log line item matched the raw
+  responses. The health status and the unassigned shard count agreed field
+  by field. The log line text and severity agreed with the raw search hit.
+  A wrong credential returned authentication_failed. A stopped service
+  returned upstream_error.

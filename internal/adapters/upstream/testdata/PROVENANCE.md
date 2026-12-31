@@ -306,6 +306,12 @@ Verification levels:
   `pkg/services/annotations/annotationsimpl/xorm_store.go` lines 395 to 396 and
   the order follows lines 445 to 447. Values are synthetic. The names, e-mail
   and avatar URL use `example.invalid`.
+- `grafana/annotations-empty.json`: Grafana v13.4.0
+  `GET /api/annotations`. Level: synthetic-contract. Covers an empty annotation
+  array, which the adapter reads with no item and no error.
+- `grafana/annotations-malformed.json`: Grafana v13.4.0
+  `GET /api/annotations`. Level: synthetic-contract. Covers an object where the
+  annotation list must be an array, which the adapter refuses.
 
 - `unifi/info-11.1.61.json`: UniFi Network integration API 11.1.61
   `GET /v1/info`. Level: documented-replay. Covers `applicationVersion`.

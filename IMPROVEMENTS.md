@@ -11,9 +11,9 @@ byte budget. See `internal/evidence/cache.go`.
 
 Status: implemented for documented replays. The versioned corpus, provenance,
 offline replay tests, and matrix are under `internal/adapters/upstream` and
-[docs/upstream-fixtures.md](docs/upstream-fixtures.md). Ten adapters have a
-live-verified record for release v0.4.0, and every adapter has at least one
-documented replay.
+[docs/upstream-fixtures.md](docs/upstream-fixtures.md). Seventeen adapters
+have a live-verified record for release v0.4.0, and every adapter has at least
+one documented replay.
 
 ## P2: Define source-cache cancellation semantics
 

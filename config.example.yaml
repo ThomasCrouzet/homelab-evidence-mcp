@@ -238,8 +238,9 @@ sources:
   home-assistant:
     kind: home_assistant
     base_url: http://homeassistant.example.internal:8123
-    # Create a dedicated non-admin user and a long-lived access token for it.
-    # The adapter reads state, history and logbook only.
+    # Create a dedicated non-admin user with a read-only group and a
+    # long-lived access token for it. The adapter reads state, history and
+    # logbook only.
     auth:
       scheme: bearer
       token_env: HOME_ASSISTANT_TOKEN
@@ -291,7 +292,8 @@ sources:
     kind: grafana
     base_url: http://grafana.example.internal:3000
     # Use a service account token with the annotations:read permission.
-    # The adapter reads GET /api/annotations only.
+    # In the OSS edition of Grafana v13 the API assigns only basic roles,
+    # so use the Viewer role. The adapter reads GET /api/annotations only.
     auth:
       scheme: bearer
       token_env: GRAFANA_TOKEN
