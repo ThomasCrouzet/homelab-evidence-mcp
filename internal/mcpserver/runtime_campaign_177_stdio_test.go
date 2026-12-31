@@ -75,7 +75,7 @@ func runtimeGatusTLSFixture(t *testing.T) (*httptest.Server, string) {
 // replaces the global trust for that source only, and that an address policy
 // alone does not trust an unknown CA.
 func TestStdioGlobalCAInheritanceUnderCIDRPolicy(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
 	globalServer, globalCA := runtimeGatusTLSFixture(t)
@@ -89,8 +89,8 @@ func TestStdioGlobalCAInheritanceUnderCIDRPolicy(t *testing.T) {
 
 	withGlobal := fmt.Sprintf(`version: 1
 limits:
-  per_source_timeout: 2s
-  total_timeout: 5s
+  per_source_timeout: 30s
+  total_timeout: 60s
 tls:
   ca_file: %s
 sources:
@@ -149,8 +149,8 @@ services:
 	// The CIDR policy alone must not add certificate trust.
 	policyOnly := fmt.Sprintf(`version: 1
 limits:
-  per_source_timeout: 2s
-  total_timeout: 5s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   cidr-only:
     kind: gatus

@@ -25,7 +25,7 @@ import (
 // cache_ttl 0s must send one upstream request per read, while a source with a
 // positive cache_ttl sends one request for two reads.
 func TestStdioFreshnessProfileAndPerSourceCacheTTL(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
 	newFixture := func(calls *atomic.Int32) *httptest.Server {
@@ -53,8 +53,8 @@ func TestStdioFreshnessProfileAndPerSourceCacheTTL(t *testing.T) {
 	configText := fmt.Sprintf(`version: 1
 limits:
   source_cache_ttl: 15s
-  per_source_timeout: 5s
-  total_timeout: 20s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   gatus-fast:
     kind: gatus

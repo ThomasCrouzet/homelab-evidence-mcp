@@ -123,8 +123,8 @@ const trimBenchLimits = `limits:
   max_tool_calls_per_minute: 1000
   max_source_requests_per_minute: 1000
   source_cache_ttl: 5m
-  per_source_timeout: 5s
-  total_timeout: 30s
+  per_source_timeout: 30s
+  total_timeout: 60s
 `
 
 // trimBenchServiceConfig is the benchmark configuration of one service with

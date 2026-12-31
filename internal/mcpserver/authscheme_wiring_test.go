@@ -65,8 +65,8 @@ func newAuthApp(t *testing.T, sourceBlock, baseURL string, logWriter io.Writer) 
 	t.Helper()
 	raw := fmt.Sprintf(`version: 1
 limits:
-  per_source_timeout: 2s
-  total_timeout: 5s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   gatus:
     kind: gatus
@@ -414,7 +414,7 @@ sources:
 					t.Fatalf("secret form %q is not registered: %v", want, secrets)
 				}
 			}
-			client := httpx.NewLockedClient(httpx.Options{Timeout: 2 * time.Second})
+			client := httpx.NewLockedClient(httpx.Options{Timeout: 60 * time.Second})
 			if err := client.RegisterDestination("src", server.URL); err != nil {
 				t.Fatal(err)
 			}

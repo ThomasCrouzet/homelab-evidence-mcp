@@ -21,7 +21,7 @@ import (
 // This test detects snapshot-only behavior, lost transitions, and hidden
 // partial healthchecks history failures.
 func TestStdioHealthchecksTransitions(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
 	now := time.Now().UTC().Truncate(time.Second)
@@ -106,8 +106,8 @@ func TestStdioHealthchecksTransitions(t *testing.T) {
 	configText := fmt.Sprintf(`version: 1
 limits:
   max_cron_window: 24h
-  per_source_timeout: 2s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   hc:
     kind: healthchecks

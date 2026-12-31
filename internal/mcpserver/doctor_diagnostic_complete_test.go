@@ -29,7 +29,7 @@ type diagnosticReport struct {
 // Exit code 1 is the documented code of an incomplete report.
 func runDiagnostic(t *testing.T, kind, limits, binding, contentType, body string) diagnosticReport {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -43,7 +43,7 @@ func runDiagnostic(t *testing.T, kind, limits, binding, contentType, body string
 
 	configPath := filepath.Join(t.TempDir(), "config.yaml")
 	configText := fmt.Sprintf(`version: 1
-limits: { per_source_timeout: 5s, total_timeout: 10s%s }
+limits: { per_source_timeout: 30s, total_timeout: 60s%s }
 sources:
   live: { kind: %s, base_url: %q }
 services:

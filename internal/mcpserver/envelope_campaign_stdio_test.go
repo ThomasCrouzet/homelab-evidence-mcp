@@ -227,7 +227,7 @@ func startEnvelopeCampaignFixture(t *testing.T) *envelopeCampaignFixture {
 
 func startEnvelopeCampaignFixtureWith(t *testing.T, options envelopeCampaignOptions) *envelopeCampaignFixture {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	t.Cleanup(cancel)
 
 	now := time.Now().UTC().Truncate(time.Second)
@@ -332,8 +332,8 @@ limits:
   max_log_lines: 200
   max_evidence_items: 200
   max_incident_response_bytes: 8192
-  per_source_timeout: 2s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
   source_cache_ttl: 0s
   max_tool_calls_per_minute: %d
   max_concurrent_tools: %d

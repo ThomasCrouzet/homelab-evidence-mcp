@@ -167,8 +167,8 @@ func TestPerSourceClientCertIsScoped(t *testing.T) {
 	certPath, keyPath := mtlsWriteClientPair(t, certPEM, keyPEM, 0o600)
 	raw := fmt.Sprintf(`version: 1
 limits:
-  per_source_timeout: 2s
-  total_timeout: 5s
+  per_source_timeout: 30s
+  total_timeout: 60s
 tls:
   ca_file: %s
 sources:

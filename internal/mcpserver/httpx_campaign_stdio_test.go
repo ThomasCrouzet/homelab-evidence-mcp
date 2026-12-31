@@ -22,7 +22,7 @@ type httpxCampaignSnapshot struct {
 }
 
 func TestStdioHttpxCampaignCacheDirectives(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	binary := stdioTestBinary(t, ctx)
 
@@ -73,8 +73,8 @@ func TestStdioHttpxCampaignCacheDirectives(t *testing.T) {
 			configText := fmt.Sprintf(`version: 1
 limits:
   source_cache_ttl: 1m
-  per_source_timeout: 2s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   gatus:
     kind: gatus

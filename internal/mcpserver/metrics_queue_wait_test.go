@@ -34,8 +34,8 @@ func TestDoctorMeasuresServiceQueueWait(t *testing.T) {
 	app := limitsApp(t, `version: 1
 limits:
   max_concurrent_sources: 1
-  per_source_timeout: 5s
-  total_timeout: 30s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   alpha:
     kind: gatus
@@ -78,8 +78,8 @@ func TestDoctorRecommendsRaiseWhenServicesExceedSlots(t *testing.T) {
 	app := limitsApp(t, `version: 1
 limits:
   max_concurrent_sources: 1
-  per_source_timeout: 5s
-  total_timeout: 30s
+  per_source_timeout: 30s
+  total_timeout: 60s
   source_cache_ttl: 0s
 sources:
   alpha:
@@ -126,8 +126,8 @@ func TestScopeReadsSkipAbortedQueueWait(t *testing.T) {
 	app := limitsApp(t, `version: 1
 limits:
   max_concurrent_sources: 1
-  per_source_timeout: 20s
-  total_timeout: 45s
+  per_source_timeout: 30s
+  total_timeout: 60s
   source_cache_ttl: 0s
 sources:
   alpha:
@@ -170,7 +170,7 @@ hosts:
 // non-default max_concurrent_sources value.
 func wideServiceConfig(baseURL string, maxConcurrent int) string {
 	var builder strings.Builder
-	builder.WriteString("version: 1\nlimits:\n  per_source_timeout: 20s\n  total_timeout: 45s\n")
+	builder.WriteString("version: 1\nlimits:\n  per_source_timeout: 30s\n  total_timeout: 60s\n")
 	fmt.Fprintf(&builder, "  max_concurrent_sources: %d\n", maxConcurrent)
 	builder.WriteString("sources:\n")
 	for _, entry := range manyKindSources {

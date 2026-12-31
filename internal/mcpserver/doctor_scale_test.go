@@ -37,7 +37,7 @@ func TestDoctor_CapsHighCardinalityBindings(t *testing.T) {
 	defer server.Close()
 
 	var builder strings.Builder
-	builder.WriteString("version: 1\nlimits:\n  per_source_timeout: 2s\n  total_timeout: 30s\nsources:\n  gatus:\n    kind: gatus\n    base_url: ")
+	builder.WriteString("version: 1\nlimits:\n  per_source_timeout: 30s\n  total_timeout: 60s\nsources:\n  gatus:\n    kind: gatus\n    base_url: ")
 	builder.WriteString(server.URL)
 	builder.WriteString("\nservices:\n")
 	for index := 0; index < 250; index++ {

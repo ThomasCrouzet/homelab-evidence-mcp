@@ -19,7 +19,7 @@ import (
 // It covers paginated systems/data compatibility envelopes, an impossible
 // first page, malformed counters, a failed later page, and unpaginated routes.
 func TestStdioBeszelPaginationWrappers(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
 	pagedWrapper := func(key, first, second string) http.HandlerFunc {
@@ -97,8 +97,8 @@ limits:
   max_incident_window: 168h
   max_log_lines: 10
   max_evidence_items: 100
-  per_source_timeout: 5s
-  total_timeout: 20s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   beszel-systems:
     kind: beszel

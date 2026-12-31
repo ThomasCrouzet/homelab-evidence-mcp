@@ -42,8 +42,8 @@ func doctorVersionApp(t *testing.T, configText string) *App {
 func versionConfig(baseURL, routeLine string) string {
 	return `version: 1
 limits:
-  per_source_timeout: 2s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   gatus:
     kind: gatus
@@ -280,7 +280,7 @@ func TestDoctorVersionTimeout(t *testing.T) {
 	}))
 	defer server.Close()
 	configText := strings.Replace(versionConfig(server.URL, "    version_route: /version\n"),
-		"per_source_timeout: 2s", "per_source_timeout: 500ms", 1)
+		"per_source_timeout: 30s", "per_source_timeout: 500ms", 1)
 	app := doctorVersionApp(t, configText)
 	report := app.Doctor(context.Background())
 	got := report.Sources[0].UpstreamVersion

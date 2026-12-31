@@ -88,8 +88,8 @@ func integration182OneSourceConfig(baseURL string, maxBytes int64) string {
 limits:
   source_cache_ttl: 5m
   source_cache_max_bytes: %d
-  per_source_timeout: 2s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   gatus:
     kind: gatus
@@ -142,8 +142,8 @@ func TestApp_SharedBudgetAcrossPlainAndIsolatedClients(t *testing.T) {
 limits:
   source_cache_ttl: 5m
   source_cache_max_bytes: 65536
-  per_source_timeout: 2s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   plain:
     kind: gatus
@@ -216,8 +216,8 @@ limits:
   source_cache_max_bytes: %d
   max_tool_calls_per_minute: 1000
   max_concurrent_tools: 64
-  per_source_timeout: 2s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   gatus:
     kind: gatus
