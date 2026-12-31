@@ -120,22 +120,25 @@ The Proxmox VE adapter has this behavior:
 - The adapter bounds the nodes of one read, the guests, the storages, the
   tasks, the task type text, and the total items. Each cut is visible in
   `omitted` or `truncated`. A null or absent data list is an error.
+- Proxmox VE delays the answer to a wrong credential by about 3 seconds.
+  The default `limits.per_source_timeout` is `3s`, so a wrong token can report
+  `timeout`. Check the token first, or set a longer timeout to see
+  `authentication_failed`.
 
 ## Verification
 
-No live record exists for this adapter. The fixtures are documented replays
-with synthetic values. No read has run against a real Proxmox VE server, so
-this page makes no claim about a deployed version. No record exists yet,
-because no disposable Proxmox VE server was available for the check. The
-record stays open in #241.
+Live record VR-0019 in [verification records](../verification-records.md)
+states the check of release v0.4.0 against a real Proxmox VE server. The
+check ran on 2026-12-31 in a disposable virtual machine that booted the
+official 9.3-1 ISO. The server ran pve-manager 9.3.1. The fixture corpus
+targets the 9.x API.
 
-A sanitized live record needs these facts:
+The check used a `PVEAPIToken` with the `PVEAuditor` role on `/`. It ran the
+read routes of the Behavior section, each with HTTP GET, and compared each
+evidence item with the raw response. One node item, one guest item, two
+storage items, and four task events matched the raw rows field by field. A
+wrong credential returned authentication_failed after the server
+authentication delay. A stopped service returned upstream_error. The product
+API access log lists every request as a GET.
 
-- The Proxmox VE version of the tested server. The fixture corpus targets
-  the 9.x API.
-- A `PVEAPIToken` with the `PVEAuditor` role on the configured nodes,
-  guests, and storages, and read access to the task route of each node.
-- The read routes of the Behavior section, each with HTTP GET.
-
-Add the record in [verification records](../verification-records.md). Keep
-the transcript outside the repository.
+The sanitized transcript VR-0019-proxmox.txt stays outside the repository.
