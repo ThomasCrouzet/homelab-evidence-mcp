@@ -136,19 +136,21 @@ The Proxmox Backup Server adapter has this behavior:
 
 ## Verification
 
-No live record exists for this adapter. The fixtures are documented replays
-with synthetic values. No read has run against a real Proxmox Backup Server,
-so this page makes no claim about a deployed version. No record exists yet,
-because no disposable Proxmox Backup Server was available for the check. The
-record stays open in #242.
+Live record VR-0018 in [verification records](../verification-records.md)
+states the check of release v0.4.0 against a real Proxmox Backup Server. The
+check ran on 2026-12-31 in a disposable virtual machine that booted the
+official 4.2-1 ISO. The server ran version 4.2.0-1, the version that ISO
+installs. The fixture corpus stays at 4.2.15-1, because the disposable
+machine cannot reach the Proxmox package repositories.
 
-A sanitized live record needs these facts:
+The check used an API token with the `DatastoreAudit` role on the configured
+datastore and the `Audit` role on `/system/tasks`. It ran the read routes of
+the Behavior section, each with HTTP GET, and compared each evidence item
+with the raw response. One datastore state item and one backup task event
+matched the raw rows field by field. A wrong credential returned
+authentication_failed after the server authentication delay. A stopped
+service returned upstream_error. The product API access log lists every
+request of the binary as a GET.
 
-- The Proxmox Backup Server version of the tested server. The fixture corpus
-  targets 4.2.15-1.
-- An API token with the `DatastoreAudit` role on the configured datastore
-  and the `Audit` role on `/system/tasks`.
-- The read routes of the Behavior section, each with HTTP GET.
-
-Add the record in [verification records](../verification-records.md). Keep
-the transcript outside the repository.
+The sanitized transcript VR-0018-proxmoxbackup.txt stays outside the
+repository.

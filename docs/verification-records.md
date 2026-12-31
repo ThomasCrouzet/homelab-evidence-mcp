@@ -97,10 +97,10 @@ a diagnostic. `--validate` and `--doctor` alone never produce a record.
 No record exists for the tailscale adapter. The check needs a tailnet
 account, which is a personal account that the campaign cannot create. The
 written reason is in the [upstream fixtures](upstream-fixtures.md) matrix.
-The appliance adapters proxmox, proxmoxbackup, opnsense, and unifi also have
-no record. The Verification section of the four appliance pages
-(`docs/sources/proxmox.md`, `proxmox-backup.md`, `opnsense.md`, `unifi.md`)
-states that no read has run and names what a record needs.
+The appliance adapters proxmox, opnsense, and unifi also have no record. The
+Verification section of their pages (`docs/sources/proxmox.md`,
+`opnsense.md`, `unifi.md`) states that no read has run and names what a
+record needs. The proxmoxbackup adapter holds live record VR-0018 below.
 
 ## VR-0001
 
@@ -441,3 +441,34 @@ Result: pass, one cluster health item and one log line item matched the raw
   by field. The log line text and severity agreed with the raw search hit.
   A wrong credential returned authentication_failed. A stopped service
   returned upstream_error.
+
+## VR-0018
+
+Release: v0.4.0
+Source: proxmoxbackup
+Upstream version: 4.2.0-1
+Date: 2026-12-31
+Method: GET /status/datastore-usage
+Endpoints: /status/datastore-usage, /admin/datastore, /nodes/{node}/tasks
+Credential scope: an API token of a dedicated user holding the DatastoreAudit
+  role on the one configured datastore and the Audit role on /system/tasks,
+  the minimum the source page names. The server generated the secret, which
+  was stored mode 0600 and never printed. Token permissions cannot exceed
+  the user permissions.
+Evidence: sanitized transcript VR-0018-proxmoxbackup.txt, stored outside the
+  repository
+Result: pass, one datastore state item and one backup task event matched the
+  raw responses field by field. The byte counts, the backend type, and the
+  maintenance state agreed with the raw usage and datastore list rows. The
+  task event carried the exact source start time, the worker type, and the
+  OK state of the raw task row, and reported the last successful backup as
+  observed. The failed-cron read sent the errors filter and returned no item,
+  because the one task ended OK. Every task read reported retention_limited
+  with complete false. A wrong credential returned authentication_failed with
+  HTTP 401 after the server authentication delay of about 3 seconds; with the
+  default 3 second source timeout the same read reports timeout instead. A
+  stopped service returned upstream_error. The product API access log lists
+  every request of the binary user agent as a GET, and the product auth log
+  records the wrong credential rejection. The check ran the official 4.2-1
+  ISO in a disposable virtual machine; the fixture corpus stays at 4.2.15-1.
+  No live verify or prune task ran.
