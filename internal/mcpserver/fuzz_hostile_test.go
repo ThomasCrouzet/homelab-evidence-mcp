@@ -89,7 +89,9 @@ func fuzzHostileKind(f *testing.F, name evidence.SourceKind) {
 // kind that reads JSON, because an answer the adapter cannot read is a failed
 // route and not an empty result. A null answer never reads as ok, because
 // missing data stays missing. The history and the logbook of Home Assistant are
-// lists, so an answer that is not a list never reads as an empty one.
+// lists, so an answer that is not a list never reads as an empty one. An empty
+// object states nothing: the read can name the service, but it is incomplete,
+// gives a reason, and gives no item a severity other than unknown.
 func checkHostileAnswer(t *testing.T, kind evidence.SourceKind, read conformanceRead, plainText bool, body string, result conformanceResult) {
 	t.Helper()
 	for _, req := range result.requests {
@@ -129,6 +131,17 @@ func checkHostileAnswer(t *testing.T, kind evidence.SourceKind, read conformance
 	}
 	if kind == "home_assistant" && read == readWindow && !strings.HasPrefix(strings.TrimSpace(body), "[") {
 		t.Errorf("%s: an answer that is not a list gives status ok", read)
+	}
+	if strings.TrimSpace(body) != "{}" {
+		return
+	}
+	if result.outcome.Complete || result.outcome.Reason == "" {
+		t.Errorf("%s: an empty object reads as complete=%v with reason %q", read, result.outcome.Complete, result.outcome.Reason)
+	}
+	for _, item := range result.items {
+		if item.Severity != evidence.SeverityUnknown {
+			t.Errorf("%s: an empty object gives the item %q severity %q", read, item.ID, item.Severity)
+		}
 	}
 }
 
