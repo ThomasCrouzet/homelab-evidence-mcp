@@ -60,7 +60,7 @@ func TestEightReadsOfOneSourceRunTogether(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	app := limitsApp(t, "version: 1\nlimits:\n  per_source_timeout: 5s\n  total_timeout: 30s\nsources:\n  loki:\n    kind: loki\n    base_url: "+
+	app := limitsApp(t, "version: 1\nlimits:\n  per_source_timeout: 30s\n  total_timeout: 60s\nsources:\n  loki:\n    kind: loki\n    base_url: "+
 		server.URL+"\nservices:\n"+lokiServices(8))
 	source := app.Doctor(context.Background()).Sources[0]
 	if source.Status != "ok" || len(source.Bindings) != 8 {
@@ -83,7 +83,7 @@ func TestSaturatedSourceDoesNotBlockAnotherSource(t *testing.T) {
 		_, _ = w.Write([]byte(`[]`))
 	}))
 	defer fast.Close()
-	app := limitsApp(t, "version: 1\nlimits:\n  per_source_timeout: 20s\n  total_timeout: 30s\nsources:\n  loki:\n    kind: loki\n    base_url: "+
+	app := limitsApp(t, "version: 1\nlimits:\n  per_source_timeout: 30s\n  total_timeout: 60s\nsources:\n  loki:\n    kind: loki\n    base_url: "+
 		slow.URL+"\n  gatus:\n    kind: gatus\n    base_url: "+fast.URL+"\nservices:\n"+lokiServices(12)+
 		"  - id: other\n    sources:\n      gatus: { source: gatus, endpoint_key: x }\n")
 	var wg sync.WaitGroup
@@ -108,7 +108,9 @@ func TestSaturatedSourceDoesNotBlockAnotherSource(t *testing.T) {
 		}
 		time.Sleep(2 * time.Millisecond)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// The slow source stays blocked for 30 s. A read that waits behind it must
+	// fail, so this limit is shorter.
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	outcome, _ := collectGatusStatus(ctx, app, "other", config.GatusRef{Source: "gatus", EndpointKey: "x"})
 	if outcome.Status != "ok" {

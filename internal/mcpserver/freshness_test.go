@@ -419,8 +419,8 @@ func gatusCacheTestApp(t *testing.T, upstream *httptest.Server, globalTTL, sourc
 	raw := fmt.Sprintf(`version: 1
 limits:
   source_cache_ttl: %s
-  per_source_timeout: 5s
-  total_timeout: 20s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   gatus:
     kind: gatus

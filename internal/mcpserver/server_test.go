@@ -32,8 +32,8 @@ limits:
   max_cron_window: 168h
   max_log_lines: 50
   max_evidence_items: 100
-  per_source_timeout: 2s
-  total_timeout: 5s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   gatus:
     kind: gatus

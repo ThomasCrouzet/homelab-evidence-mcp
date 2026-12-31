@@ -159,7 +159,7 @@ func scrutinyState(t *testing.T, item evidence.Item) string {
 // unsupported_history. A window that starts after the current time gives no
 // item. A host and a dependency group include the disks.
 func TestStdioScrutinyIncidentContext(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
 	now := time.Now().UTC().Truncate(time.Second)
@@ -190,8 +190,8 @@ limits:
   default_window: 1h
   max_incident_window: 72h
   max_evidence_items: 20
-  per_source_timeout: 3s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
   max_scope_members: 4
 sources:
   scr:

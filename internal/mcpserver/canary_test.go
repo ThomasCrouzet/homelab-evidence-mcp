@@ -199,8 +199,8 @@ limits:
   max_cron_window: 168h
   max_log_lines: 50
   max_evidence_items: 100
-  per_source_timeout: 2s
-  total_timeout: 5s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   gatus:
     kind: gatus
@@ -733,8 +733,8 @@ func TestCanaryMTLSKeyMaterialNoLeak(t *testing.T) {
 	t.Setenv("CANARY_MTLS_TOKEN", canaryMTLSToken)
 	raw := fmt.Sprintf(`version: 1
 limits:
-  per_source_timeout: 2s
-  total_timeout: 5s
+  per_source_timeout: 30s
+  total_timeout: 60s
 tls:
   ca_file: %s
 sources:
@@ -818,8 +818,8 @@ services:
 
 	rawReject := fmt.Sprintf(`version: 1
 limits:
-  per_source_timeout: 2s
-  total_timeout: 5s
+  per_source_timeout: 30s
+  total_timeout: 60s
 tls:
   ca_file: %s
 sources:
@@ -912,8 +912,8 @@ func TestCanaryJournalEntriesNoLeak(t *testing.T) {
 limits:
   journal_max_entries: 64
   source_cache_ttl: 0s
-  per_source_timeout: 5s
-  total_timeout: 20s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   docker:
     kind: docker

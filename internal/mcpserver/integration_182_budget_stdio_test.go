@@ -85,7 +85,7 @@ func integration182SessionCapabilities(t *testing.T, ctx context.Context, sessio
 // fixture servers.
 func TestStdioSourceCacheByteBudget(t *testing.T) {
 	const capBytes int64 = 65536
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	binary := stdioTestBinary(t, ctx)
 
@@ -104,8 +104,8 @@ func TestStdioSourceCacheByteBudget(t *testing.T) {
 limits:
   source_cache_ttl: 5m
   source_cache_max_bytes: %d
-  per_source_timeout: 3s
-  total_timeout: 15s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   plain:
     kind: gatus

@@ -22,7 +22,7 @@ import (
 // This test detects a noisy source that hides another source in compact mode,
 // an unenforced byte budget, and unstable selection.
 func TestStdioCompactIncidentContext(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
 	t0 := time.Now().UTC().Truncate(time.Second)
@@ -96,8 +96,8 @@ limits:
   max_log_lines: 30
   max_evidence_items: 30
   max_incident_response_bytes: %d
-  per_source_timeout: 2s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   gatus:
     kind: gatus

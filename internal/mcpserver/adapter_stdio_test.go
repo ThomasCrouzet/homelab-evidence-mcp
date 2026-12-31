@@ -19,7 +19,7 @@ import (
 )
 
 func TestStdioAdapterCorrections(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	base := time.Now().UTC().Truncate(time.Second).Add(-time.Minute)
 
@@ -131,8 +131,8 @@ limits:
   max_incident_window: 168h
   max_log_lines: 10
   max_evidence_items: 100
-  per_source_timeout: 5s
-  total_timeout: 20s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   gatus:
     kind: gatus

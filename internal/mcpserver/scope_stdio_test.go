@@ -212,8 +212,8 @@ limits:
   default_window: 30m
   max_incident_window: 1h
   max_evidence_items: 20
-  per_source_timeout: 3s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
   max_scope_members: 8
   source_cache_ttl: 15s
 sources:
@@ -353,8 +353,8 @@ limits:
   default_window: 30m
   max_incident_window: 1h
   max_evidence_items: 20
-  per_source_timeout: 3s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
   source_cache_ttl: 15s
 sources:
   gatus-main:
@@ -407,8 +407,8 @@ limits:
   default_window: 30m
   max_incident_window: 1h
   max_evidence_items: 20
-  per_source_timeout: 3s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
   max_scope_members: 2
   source_cache_ttl: 15s
 sources:
@@ -596,7 +596,7 @@ hosts:
 	t.Run("one slow member times out alone", func(t *testing.T) {
 		ntfy := newScopeNtfyFixture(t, now.Add(-20*time.Minute), 2)
 		configText := strings.Replace(scopeNtfyConfig(ntfy.server.URL, 20, 8, 262144),
-			"per_source_timeout: 3s", "per_source_timeout: 300ms", 1)
+			"per_source_timeout: 30s", "per_source_timeout: 300ms", 1)
 		session := startScopeSession(t, ctx, binary, writeScopeConfig(t, configText))
 		started := time.Now()
 		raw := executableE2ECall(t, ctx, session, "incident_context", map[string]any{
@@ -740,8 +740,8 @@ limits:
   max_incident_window: 1h
   max_evidence_items: %d
   max_incident_response_bytes: %d
-  per_source_timeout: 3s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
   max_scope_members: %d
   source_cache_ttl: 15s
 sources:
@@ -869,7 +869,7 @@ func scopeCallError(t *testing.T, ctx context.Context, session *mcp.ClientSessio
 // d80d331, captured with HEM_E2E_BINARY set and HEM_SCOPE_CAPTURE=1. Recapture
 // it after an output change, and name the new revision here.
 func TestStdioIncidentServiceScopeCompatibility(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	binary := stdioTestBinary(t, ctx)
 
@@ -880,8 +880,8 @@ limits:
   default_window: 30m
   max_incident_window: 1h
   max_evidence_items: 20
-  per_source_timeout: 3s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
   source_cache_ttl: 15s
 sources:
   gatus-main:

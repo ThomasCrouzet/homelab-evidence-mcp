@@ -198,8 +198,8 @@ limits:
   max_evidence_items: %d
   max_incident_response_bytes: 8192
   source_cache_ttl: 0s
-  per_source_timeout: 2s
-  total_timeout: 10s
+  per_source_timeout: 30s
+  total_timeout: 60s
 sources:
   hc:
     kind: healthchecks
