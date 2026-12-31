@@ -198,19 +198,19 @@ func TestReleaseOrder(t *testing.T) {
 func TestUnsupportedClaims(t *testing.T) {
 	good := repository(t)
 	release := field(good.platforms, "Metadata release")
-	liveOpnsense := strings.Replace(good.fixtures,
-		"Compatibility: unverified\n  Upstream version: OPNsense 26.7.11",
-		"Compatibility: live-verified\n  Evidence: VR-9001\n  Upstream version: OPNsense 26.7.11", 1)
+	liveUnifi := strings.Replace(good.fixtures,
+		"Compatibility: unverified\n  Upstream version: UniFi Network 11.1.61",
+		"Compatibility: live-verified\n  Evidence: VR-9001\n  Upstream version: UniFi Network 11.1.61", 1)
 	record := "\n## VR-9001\n\nRelease: " + release +
-		"\nSource: opnsense\nUpstream version: 26.7.11\nDate: 2026-11-30" +
-		"\nMethod: GET /api/core/firmware/status" +
-		"\nEndpoints: /api/core/firmware/status" +
+		"\nSource: unifi\nUpstream version: 11.1.61\nDate: 2026-11-30" +
+		"\nMethod: GET /v1/sites" +
+		"\nEndpoints: /v1/sites" +
 		"\nCredential scope: read-only token" +
 		"\nEvidence: private\nResult: pass\n"
 	withRecord := func(record string) func(*state) {
-		return func(s *state) { s.fixtures, s.records = liveOpnsense, s.records+record }
+		return func(s *state) { s.fixtures, s.records = liveUnifi, s.records+record }
 	}
-	const noRecord = "opnsense claims live verification without a complete"
+	const noRecord = "unifi claims live verification without a complete"
 	tests := []struct {
 		name   string
 		change func(*state)
@@ -237,10 +237,10 @@ func TestUnsupportedClaims(t *testing.T) {
 		{"live source, record", withRecord(record), ""},
 		{"live source, fenced record", withRecord("\n```text" + record + "```\n"), noRecord},
 		{"live source, old record", withRecord(strings.Replace(record, release, "v0.0.1", 1)), noRecord},
-		{"live source, other record", withRecord(strings.Replace(record, "opnsense", "ntfy", 1)), noRecord},
+		{"live source, other record", withRecord(strings.Replace(record, "unifi", "ntfy", 1)), noRecord},
 		{"live source, no evidence", withRecord(strings.Replace(record, "Evidence: private", "", 1)), noRecord},
 		{"live claim on an unverified row", func(s *state) {
-			s.fixtures = strings.Replace(s.fixtures, "Gap: no live check.", "Gap: also live-verified.", 1)
+			s.fixtures = strings.Replace(s.fixtures, "Gap: no live console check.", "Gap: also live-verified.", 1)
 		}, "states unverified and also claims"},
 	}
 	for _, tt := range tests {

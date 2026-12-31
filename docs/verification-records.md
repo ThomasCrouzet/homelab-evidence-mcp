@@ -97,11 +97,10 @@ a diagnostic. `--validate` and `--doctor` alone never produce a record.
 No record exists for the tailscale adapter. The check needs a tailnet
 account, which is a personal account that the campaign cannot create. The
 written reason is in the [upstream fixtures](upstream-fixtures.md) matrix.
-The appliance adapters opnsense and unifi also have no record. The
-Verification section of their pages (`docs/sources/opnsense.md`,
-`unifi.md`) states that no read has run and names what a record needs. The
-proxmoxbackup adapter holds live record VR-0018 below, and the proxmox
-adapter holds live record VR-0019 below.
+The unifi adapter also has no record; the written reason is in the
+[upstream fixtures](upstream-fixtures.md) matrix. The opnsense adapter holds
+live record VR-0020 below, the proxmoxbackup adapter holds live record
+VR-0018 below, and the proxmox adapter holds live record VR-0019 below.
 
 ## VR-0001
 
@@ -500,3 +499,38 @@ Result: pass, one node item, one guest item, and two storage items matched
   service returned upstream_error. The product API access log lists every
   request as a GET. The check ran the official 9.3-1 ISO in a disposable
   virtual machine with one synthetic guest.
+
+## VR-0020
+
+Release: v0.4.0
+Source: opnsense
+Upstream version: 26.7
+Date: 2026-12-31
+Method: GET /api/core/firmware/status
+Endpoints: /api/core/firmware/status, /api/routes/gateway/status,
+  /api/interfaces/overview/interfacesInfo, /api/core/service/search
+Credential scope: an API key of a dedicated user holding only the four Web
+  GUI privileges that cover the four read routes (System: Firmware, System:
+  Gateways, Status: Interfaces, Status: Services). The product generated the
+  user password and the API key and secret through its own user API; the
+  secret was stored mode 0600 and never printed. The server cannot limit the
+  key to read operations, so the user privileges are the scope.
+Evidence: sanitized transcript VR-0020-opnsense.txt, stored outside the
+  repository
+Result: pass, seven items matched the raw responses field by field: the
+  firmware item (version 26.7, state no_check with severity unknown, because
+  no firmware check has run on the tested firewall and product_check is
+  null), one gateway item (state none with unknown delay, loss, and stddev,
+  because the raw values are ~), two interface items (state up, enabled),
+  and three service items (state running). A wrong credential returned
+  authentication_failed with HTTP 401 on the first route. A stopped web GUI
+  reported timeout, because the loopback forward accepts the TCP connection
+  while the guest port is closed; the record claims no upstream_error for
+  this product. The product access log lists all 14 requests of the binary
+  user agent as GET, and no non-GET request of the binary appears in it. The
+  check ran the official 26.7 serial image as a live session in a disposable
+  virtual machine over HTTPS with a lab CA; the fixture corpus stays at
+  26.7.11. The same key was refused with HTTP 403 on
+  /api/core/system/status, and it read /api/core/firmware/info with HTTP 200,
+  because the firmware privilege covers the firmware routes. No firmware
+  check ran, so the update and error state mappings stay unproven live.
