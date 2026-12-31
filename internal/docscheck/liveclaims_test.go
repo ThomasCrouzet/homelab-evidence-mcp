@@ -81,10 +81,14 @@ func TestLiveClaimsInDocs(t *testing.T) {
 // TestLiveClaimsRuleMutants proves that the rule flags a wrong count, a none
 // claim, and a universal claim, including a claim that a line break wraps, a
 // claim that puts the live-verified word before the word "adapters", and a
-// count of live records that the records page contradicts. It accepts a count
-// that equals the matrix count, a record count that equals the page count, a
-// universal claim when every row is live-verified, a count of records without
-// the live word, and a statement about one adapter.
+// count of live records that the records page contradicts. It also flags a
+// sentence that denies a live source and a sentence that states that no
+// record is possible on availability grounds. It accepts a count that equals
+// the matrix count, a record count that equals the page count, a universal
+// claim when every row is live-verified, a count of records without the live
+// word, a statement about one adapter, a negation that attaches to no live
+// source, and an impossibility claim on a ground that is not an availability
+// gap.
 func TestLiveClaimsRuleMutants(t *testing.T) {
 	bad := []struct {
 		sentence string
@@ -116,6 +120,15 @@ func TestLiveClaimsRuleMutants(t *testing.T) {
 		{"Seventeen live records exist for release v0.4.0.", 17, 22, 16},
 		{"The project has 17 live-verified records for release v0.4.0.", 17, 22, 3},
 		{"Ten live records on the page read real\nservices with generated credentials.", 17, 22, 17},
+		// A sentence that denies a live source contradicts a live-verified
+		// row.
+		{"Compatibility comes from versioned fixtures, not from live servers: the upstream matrix states the version and the proof for each source.", 17, 22, 17},
+		{"Compatibility comes from fixtures, never from live checks.", 17, 22, 17},
+		{"The proof comes not from live reads but from replays.", 17, 22, 17},
+		// A sentence that states that no record is possible on availability
+		// grounds states a fact as an impossibility.
+		{"No record is possible because no disposable Proxmox VE server was available for the check.", 17, 22, 17},
+		{"No record is possible because no disposable OPNsense firewall was available.", 17, 22, 17},
 	}
 	for _, tt := range bad {
 		if problems := LiveClaimProblems("mutant.md", tt.sentence, tt.count, tt.total, tt.records); len(problems) == 0 {
@@ -153,6 +166,17 @@ func TestLiveClaimsRuleMutants(t *testing.T) {
 		{"Ten live checks ran against disposable services.", 17, 22, 17},
 		// A universal word before "live record" is not a number.
 		{"Each live record names the credential scope of its read.", 17, 22, 17},
+		// A negation that attaches to no live source stays valid.
+		{"It is not a live verification of the adapter.", 17, 22, 17},
+		{"It proves the code path, not a live upstream service.", 17, 22, 17},
+		// The corrected count claim and the corrected missing-record wording.
+		{"Compatibility comes from versioned fixtures for every adapter.", 17, 22, 17},
+		{"Seventeen adapters also hold a live-verified row for release v0.4.0.", 17, 22, 17},
+		{"No record exists yet, because no disposable Proxmox VE server was available for the check.", 17, 22, 17},
+		{"The record stays open in #241.", 17, 22, 17},
+		// An impossibility claim on a ground that is not an availability gap
+		// stays valid.
+		{"No record is possible because the check needs a tailnet account, which is a personal account that the campaign cannot create.", 17, 22, 17},
 	}
 	for _, tt := range good {
 		if problems := LiveClaimProblems("mutant.md", tt.sentence, tt.count, tt.total, tt.records); len(problems) != 0 {
@@ -399,9 +423,57 @@ func TestMatrixEvidenceMutants(t *testing.T) {
 // noLiveRecordWords finds the statement that no live record exists.
 var noLiveRecordWords = regexp.MustCompile(`(?i)no live record exists`)
 
+// missingRecordWords finds a sentence that states that no record exists.
+var missingRecordWords = regexp.MustCompile(`(?i)\bno record\b`)
+
+// pageSentences joins the non-empty lines of each paragraph into one text
+// and splits the sentences, so a statement that a line break hides stays
+// visible. A fenced example block is not a statement of the page.
+func pageSentences(text string) []string {
+	var sentences []string
+	lines := strings.Split(fence.ReplaceAllString(text, ""), "\n")
+	for first := 0; first < len(lines); {
+		if strings.TrimSpace(lines[first]) == "" {
+			first++
+			continue
+		}
+		last := first
+		for last < len(lines) && strings.TrimSpace(lines[last]) != "" {
+			last++
+		}
+		sentences = append(sentences, sentenceSplit(strings.Join(lines[first:last], " "))...)
+		first = last
+	}
+	return sentences
+}
+
+// recordsAccountFor reports that the records page holds one sentence that
+// names the adapter and states its missing record. A name that appears only
+// inside the body of another record does not account for the adapter, and a
+// name in one sentence with a missing record in another sentence does not
+// either.
+func recordsAccountFor(name, records string) bool {
+	adapter := regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(name) + `\b`)
+	for _, sentence := range pageSentences(records) {
+		if adapter.MatchString(sentence) && missingRecordWords.MatchString(sentence) {
+			return true
+		}
+	}
+	return false
+}
+
+// unverifiedAccountedFor reports that an unverified adapter is accounted
+// for: one sentence of the records page names it and states its missing
+// record, or its source page states that no live record exists and names
+// what a record needs.
+func unverifiedAccountedFor(name, records, page string) bool {
+	return recordsAccountFor(name, records) || noLiveRecordWords.MatchString(page)
+}
+
 // TestUnverifiedAdaptersAccountedFor refuses an unverified adapter that no
-// page accounts for. The records page names it, or its source page states
-// that no live record exists and names what a record needs.
+// page accounts for. One sentence of the records page names it and states
+// its missing record, or its source page states that no live record exists
+// and names what a record needs.
 func TestUnverifiedAdaptersAccountedFor(t *testing.T) {
 	s := repository(t)
 	for _, row := range fixtureRows(s.fixtures) {
@@ -412,14 +484,43 @@ func TestUnverifiedAdaptersAccountedFor(t *testing.T) {
 		if name == "" {
 			continue
 		}
-		named := regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(name) + `\b`).MatchString(s.records)
 		page := sourcePageFile(name)
 		raw, err := os.ReadFile(root + "docs/sources/" + page)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !named && !noLiveRecordWords.MatchString(string(raw)) {
-			t.Errorf("upstream-fixtures.md: %s is unverified, but the records page does not name it and docs/sources/%s states no missing record", name, page)
+		if !unverifiedAccountedFor(name, s.records, string(raw)) {
+			t.Errorf("upstream-fixtures.md: %s is unverified, but no sentence of the records page states its missing record and docs/sources/%s states no missing record", name, page)
 		}
+	}
+}
+
+// TestUnverifiedAccountMutants proves that the records branch of
+// TestUnverifiedAdaptersAccountedFor refuses an adapter that only the body
+// of another record names, and accepts one sentence that names the adapter
+// and states its missing record, including a statement that a line break
+// wraps. A name in one sentence and a missing record in another sentence do
+// not account for the adapter.
+func TestUnverifiedAccountMutants(t *testing.T) {
+	bodyOnly := "## VR-0001\n\nRelease: v0.4.0\nSource: gatus\nResult: pass, the proxmox route answered.\n"
+	if unverifiedAccountedFor("proxmox", bodyOnly, "") {
+		t.Error("the records branch accepts an adapter that only a record body names")
+	}
+	separate := "The proxmox adapter is an appliance. No record exists for the tailscale adapter.\n"
+	if unverifiedAccountedFor("proxmox", separate, "") {
+		t.Error("the records branch accepts a name and a missing record in different sentences")
+	}
+	if !unverifiedAccountedFor("tailscale", separate, "") {
+		t.Error("the records branch refuses a sentence that states the missing record")
+	}
+	wrapped := "The appliance adapters proxmox, proxmoxbackup, opnsense, and unifi also have\nno record.\n"
+	for _, name := range []string{"proxmox", "proxmoxbackup", "opnsense", "unifi"} {
+		if !unverifiedAccountedFor(name, wrapped, "") {
+			t.Errorf("the records branch refuses the wrapped missing-record sentence for %s", name)
+		}
+	}
+	// The source page branch stays valid on its own.
+	if !unverifiedAccountedFor("proxmox", "", "No live record exists for this adapter.") {
+		t.Error("the source page branch refuses a page that states the missing record")
 	}
 }

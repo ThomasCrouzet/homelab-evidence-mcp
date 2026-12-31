@@ -15,7 +15,10 @@ import (
 // holds live verification, or that states that every adapter holds live
 // verification, must agree with that matrix. A page that states a count of
 // live records must agree with the record sections of
-// docs/verification-records.md.
+// docs/verification-records.md. The rule also refuses a sentence that denies
+// a live source for a compatibility claim, and a sentence that states that no
+// record is possible on availability grounds, because an availability gap at
+// the check time does not make a record impossible.
 //
 // The rule scans the pages that the test file lists. It leaves out
 // CHANGELOG.md, a historical record that states the count of its own change,
@@ -71,6 +74,25 @@ var (
 	// "record", with an optional verified form between them. A count of
 	// records without the live word names another subject, so it stays out.
 	liveRecordCountClaim = regexp.MustCompile(`(?i)\b(` + liveNumberPattern() + `|[0-9]+)\s+live[-\s]+(?:verif\w*[-\s]+)?records?\b`)
+	// liveNotSourceClaim finds a sentence that denies a live source for a
+	// compatibility claim, for example "compatibility comes from versioned
+	// fixtures, not from live servers". A live-verified row contradicts the
+	// denial, so the rule refuses the form when the matrix has a
+	// live-verified row. A negation that attaches to no live source, for
+	// example "it is not a live verification of the adapter", stays out,
+	// because no source preposition stands between the negation and the live
+	// word.
+	liveNotSourceClaim = regexp.MustCompile(`(?i)\b(?:not|never|no longer)\b[^.]{0,40}?\b(?:from|against|through|by)\b[^.]{0,25}?\blive[-\s]+(?:servers?|services?|checks?|reads?|appliances?|instances?|records?|verification)\b`)
+	// noRecordPossibleWords finds a sentence that states that no record is
+	// possible.
+	noRecordPossibleWords = regexp.MustCompile(`(?i)\bno record is possible\b`)
+	// availabilityWords finds an availability ground: the words that name a
+	// disposable appliance that was available at the check time. An
+	// availability gap does not make a record impossible, because a
+	// disposable appliance can be built later, so a sentence that states
+	// both is refused. A ground that is not an availability gap, for example
+	// a personal account that the campaign cannot create, stays out.
+	availabilityWords = regexp.MustCompile(`(?i)\b(?:available|availability|disposable)\b`)
 )
 
 // liveClaimCount reads the number of a count claim match.
@@ -90,8 +112,11 @@ func liveClaimCount(word string) (int, bool) {
 // adapters must equal liveCount, and a count claim of live records must
 // equal recordCount. A claim that no adapter holds live verification is a
 // problem when liveCount is above zero. A universal claim that every adapter
-// holds live verification is a problem when liveCount is below totalCount.
-// The rule reports the line number of the first line of the paragraph.
+// holds live verification is a problem when liveCount is below totalCount. A
+// sentence that denies a live source is a problem when liveCount is above
+// zero. A sentence that states that no record is possible on availability
+// grounds is always a problem. The rule reports the line number of the first
+// line of the paragraph.
 func LiveClaimProblems(name, text string, liveCount, totalCount, recordCount int) []string {
 	var problems []string
 	lines := strings.Split(text, "\n")
@@ -140,6 +165,12 @@ func LiveClaimProblems(name, text string, liveCount, totalCount, recordCount int
 			}
 			if liveCount > 0 && liveNoneClaim.MatchString(sentence) {
 				problems = append(problems, name+":"+strconv.Itoa(first+1)+": states that no adapter holds live verification, the matrix has "+strconv.Itoa(liveCount)+" live-verified rows: "+sentence)
+			}
+			if liveCount > 0 && liveNotSourceClaim.MatchString(sentence) {
+				problems = append(problems, name+":"+strconv.Itoa(first+1)+": denies a live source, the matrix has "+strconv.Itoa(liveCount)+" live-verified rows: "+sentence)
+			}
+			if noRecordPossibleWords.MatchString(sentence) && availabilityWords.MatchString(sentence) {
+				problems = append(problems, name+":"+strconv.Itoa(first+1)+": states that no record is possible on availability grounds, and an availability gap does not make a record impossible: "+sentence)
 			}
 		}
 		first = last
