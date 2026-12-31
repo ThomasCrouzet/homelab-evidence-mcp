@@ -18,7 +18,7 @@ the record states the check date.
   example.
 - **Unverified**: no live check. The `Evidence:` line names the offline proof.
 
-Eighteen adapters have a live-verified row for release v0.4.0, and every
+Nineteen adapters have a live-verified row for release v0.4.0, and every
 adapter has at least one documented replay. The fixture files and provenance
 are under
 `internal/adapters/upstream/testdata/`. A live claim needs a sanitized record;
@@ -167,16 +167,20 @@ release that the live check used.
   wrong token, and a stopped service. A deleted pod is absent from a list and
   the corpus does not prove its deletion. No live event read ran
 - **Proxmox**:
-  Compatibility: unverified
-  Upstream version: Proxmox VE 9.x (API viewer)
-  Evidence: documented replay of the four files under
-  `internal/adapters/upstream/testdata/proxmox/`
+  Compatibility: live-verified
+  Upstream version: Proxmox VE 9.3.1 (API viewer)
+  Evidence: live record VR-0019; the documented replay of the four files under
+  `internal/adapters/upstream/testdata/proxmox/` stays as offline proof
   Access path: `GET /cluster/resources`, `GET /nodes/{node}/status`,
   `GET /nodes/{node}/storage`, and `GET /nodes/{node}/tasks`
-  Gap: no live node, token ACL, or task retention check. No record exists yet,
-  because no disposable Proxmox VE server was available for the check. The
-  record stays open in #241. The API document does not state its own exact
-  version string. The source read at
+  Gap: the live check ran pve-manager 9.3.1 from the official 9.3-1 ISO in a
+  disposable virtual machine with one synthetic guest. It proved the node,
+  guest, and storage state items, four task events with their exact source
+  times, a wrong credential, and a stopped service. The server delays its 401
+  answer by about 3 seconds, so a wrong credential reports timeout with the
+  default 3 second source timeout and authentication_failed with a longer
+  one. The product API access log lists every request as a GET. The API
+  document does not state its own exact version string. The source read at
   2026-12-22 shows that `since` and `until` compare `starttime` only
   (`PVE/API2/Tasks.pm`, lines 196-197), and that a running task has no `endtime`
   (same file, line 233).
