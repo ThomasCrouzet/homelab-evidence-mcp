@@ -46,8 +46,14 @@ command](../doctor.md) for its output.
 An API key inherits the privileges of its user. The server cannot limit the key
 to read operations. Use a separate user with only the Web GUI privileges that
 grant read access to the Firmware Status, Interfaces Overview, Gateway Status,
-and Services pages. Do not use the root or an administrator user. The narrowest
-scope is a proxy rule that permits `GET` on `/api/core/firmware/status`,
+and Services pages. Do not use the root or an administrator user.
+
+The live check VR-0020 proved that four privileges cover the four routes:
+System: Firmware, System: Gateways, Status: Interfaces, and Status: Services.
+The firmware privilege also covers other firmware routes. A route outside the
+four privileges was refused with HTTP 403.
+
+The narrowest scope is a proxy rule that permits `GET` on `/api/core/firmware/status`,
 `/api/routes/gateway/status`, `/api/interfaces/overview/interfacesInfo`, and
 `/api/core/service/search`.
 
@@ -77,7 +83,8 @@ The firmware `status` word is `none`, `error`, `update`, or `upgrade`. The word
 An empty `product.product_check` list has the same result. With another value,
 it reports `state: none` and severity `info`. An `update` or `upgrade` state, and
 an `error` state, have severity `warning`. Another word gives `state: unknown`
-and severity `unknown`. The firmware state comes from the last stored check. The
+and severity `unknown`. An empty or null answer of the firmware route is a
+failed route, not a word. The firmware state comes from the last stored check. The
 adapter cannot read the age of that check, so
 `attributes.firmware_check_age_unknown` is `true`.
 
@@ -118,19 +125,12 @@ a log.
 
 ## Verification
 
-No live record exists for this adapter. The fixtures are documented replays
-with synthetic values. No read has run against a real OPNsense firewall, so
-this page makes no claim about a deployed version. No record exists yet,
-because no disposable OPNsense firewall was available for the check. The
-record stays open in #243.
-
-A sanitized live record needs these facts:
-
-- The OPNsense version of the tested firewall. The fixture corpus targets
-  26.7.11.
-- An API key of a dedicated user with only the read privileges of the four
-  routes.
-- The four read routes of the Behavior section, each with HTTP GET.
-
-Add the record in [verification records](../verification-records.md). Keep
-the transcript outside the repository.
+Live record VR-0020 exists for this adapter: release v0.4.0 read an OPNsense
+26.7 firewall that ran the official 26.7 serial image as a live session in a
+disposable virtual machine. The check used a dedicated user holding only the
+four read privileges and an API key that the product generated through its
+own user API, over HTTPS with a lab CA. The fixtures stay documented replays
+with synthetic values, and the fixture corpus targets 26.7.11. No firmware
+check ran on the tested firewall, so the update and error state mappings
+stay unproven live. See [verification records](../verification-records.md).
+Keep the transcript outside the repository.

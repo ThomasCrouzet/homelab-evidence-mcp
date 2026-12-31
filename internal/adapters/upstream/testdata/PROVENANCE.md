@@ -1,17 +1,26 @@
 # Upstream fixture provenance
 
-These fixtures are test source. They contain synthetic values. No fixture is a
-captured production payload, and no test contacts a live upstream service.
+These fixtures are test source. Every fixture but one holds synthetic values.
+One fixture, `metrics/node/node-metrics-v1.13.1.txt`, is a captured payload:
+the bytes of one `GET /metrics` answer of a disposable prom/node-exporter
+v1.13.1 container. No test contacts a live upstream service. The capture ran
+once, outside the tests, and every replay reads the committed file.
 The review date is 2026-11-05 for Gatus, Docker, Loki, Healthchecks, Beszel, and
-ntfy, 2026-12-22 for all other adapters, and 2026-12-29 for the metrics profile
-fixtures. The `# HELP` lines of the metrics profile fixtures are paraphrases of
-the upstream description strings, not byte-for-byte copies.
+ntfy, 2026-12-22 for all other adapters, 2026-12-29 for the metrics profile
+fixtures, and 2026-12-31 for the captured node_exporter fixture. The `# HELP`
+lines of the metrics profile fixtures are paraphrases of the upstream
+description strings, not byte-for-byte copies. The captured fixture keeps its
+`# HELP` lines byte for byte.
 
 Verification levels:
 
 - `documented-replay`: the structure follows the identified upstream release or
   official API document. The values are synthetic. The bytes were not captured
   from a live instance.
+- `captured-replay`: the bytes were captured from one answer of a live instance
+  of the identified release. No line was edited. Complete families were removed
+  only when the entry names them. No host name, address, serial, device, or
+  mount name of the capture host remains in the file.
 - `synthetic-contract`: an adapter edge case that is not an upstream example.
 
 ## Files
@@ -118,6 +127,24 @@ Verification levels:
 - `metrics/nut/nut-ups-malformed-v3.3.0.txt`: the page shape of the same
   exporter. Level: synthetic-contract. Covers four sample lines that break
   the text format grammar next to two valid lines.
+- `metrics/node/node-metrics-v1.13.1.txt`: prom/node-exporter v1.13.1
+  `GET /metrics` answer, captured on 2026-12-31 from a disposable container of
+  the development Docker daemon. Product: Prometheus node_exporter. Version:
+  1.13.1, verified with `node_exporter --version` inside the container. Image:
+  `prom/node-exporter:v1.13.1` pinned by the manifest digest
+  `sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe`
+  (linux/amd64 image `sha256:f99f6e8dcad00fb95ff9fe81ceb1e6442fd9b4180f177da02e8437c845d570eb`).
+  Command: `docker run -d --publish 127.0.0.1:19100:9100 <image>
+  --collector.disable-defaults --collector.cpu --collector.loadavg`, then one
+  `GET http://127.0.0.1:19100/metrics`. The container mounted no host path and
+  used no host network and no host PID. Level: captured-replay. Families
+  removed: none. No line was edited; the file holds the answer bytes as they
+  came. The disabled default collectors keep every host name, address, serial,
+  device, and mount name out of the page, and each kept line was read against
+  the names, addresses, devices, and mounts of the capture host. The kernel
+  values of the host (cpu seconds, load averages) stay in the file; they name
+  no host identity. Size: 18611 bytes. SHA-256:
+  `3c139381aa430aeaf7e0398aff955c129ebc28fdb7319f9519a78a269eeda056`.
 - `proxmox-backup/datastore-usage-4.2.15-1.json`: Proxmox Backup Server
   4.2.15-1 `GET /status/datastore-usage`. Level: documented-replay. Covers the
   configured datastore, a second datastore under `s3`, and an estimate.
@@ -520,9 +547,12 @@ Verification levels:
 
 ## Review
 
-Each fixture uses example hostnames and synthetic identifiers. The corpus has no
-tokens, ping URLs, private addresses, personal data, or instructions to an
-agent. Do not add a captured production response without a new review.
+Every fixture but the captured one uses example hostnames and synthetic
+identifiers. The captured fixture holds real counter values of a disposable
+container, and its entry states the capture and the sanitization. The corpus has
+no tokens, ping URLs, private addresses, personal data, or instructions to an
+agent. Do not add a captured response without a new review and a
+`captured-replay` entry that names the image digest and the removed families.
 
 The replay tests in `replay_test.go` load these files and run them through the
 adapters. Normal CI stays offline and deterministic.

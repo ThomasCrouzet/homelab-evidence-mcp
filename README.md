@@ -84,7 +84,7 @@ Restart the client, then ask: "What happened to the media service in the last ho
 | Network and DNS | [OPNsense](docs/sources/opnsense.md), [UniFi Network](docs/sources/unifi.md), [Tailscale](docs/sources/tailscale.md), [AdGuard Home](docs/sources/adguard-home.md) | Gateway, device, and DNS state |
 | Home automation | [Home Assistant](docs/sources/home-assistant.md) | Entity state, history, logbook |
 
-The server reads Pi-hole v6 and TrueNAS only [through a metrics exporter](docs/transport-blocked-sources.md). Compatibility comes from versioned fixtures for every adapter. Seventeen adapters also hold a live-verified row for release v0.4.0. The [upstream matrix](docs/upstream-fixtures.md) states the version and the proof for each source.
+The server reads Pi-hole v6 and TrueNAS only [through a metrics exporter](docs/transport-blocked-sources.md). Compatibility comes from versioned fixtures for every adapter. 21 adapters also hold a live-verified row for release v0.4.0. The UniFi check ran on a console with no device, so it read no device state. The [upstream matrix](docs/upstream-fixtures.md) states the version and the proof for each source.
 
 ## Tools
 

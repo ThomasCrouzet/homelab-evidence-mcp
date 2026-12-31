@@ -3,7 +3,8 @@
 This page records what the project verifies for each adapter. It separates test
 replays from live execution. The fixture review date is 2026-11-05 for Gatus,
 Docker, Loki, Healthchecks, Beszel, and ntfy, 2026-12-22 for all other
-adapters, and 2026-12-29 for the metrics profile fixtures. The live checks of
+adapters, 2026-12-29 for the metrics profile fixtures, and 2026-12-31 for the
+captured node_exporter fixture. The live checks of
 release v0.4.0 ran on 2026-12-31. A live-verified row names its record, and
 the record states the check date.
 
@@ -17,9 +18,10 @@ the record states the check date.
   example.
 - **Unverified**: no live check. The `Evidence:` line names the offline proof.
 
-Seventeen adapters have a live-verified row for release v0.4.0, and every
-adapter has at least one documented replay. The fixture files and provenance
-are under
+21 adapters have a live-verified row for release v0.4.0, and every
+adapter has at least one documented replay. The UniFi check ran on a console
+with no device, so it proves the routes and not the device mapping. The fixture
+files and provenance are under
 `internal/adapters/upstream/testdata/`. A live claim needs a sanitized record;
 see [verification records](verification-records.md). A version string that the
 doctor reports does not change the compatibility level of an adapter row. Only
@@ -137,7 +139,10 @@ release that the live check used.
   `openmetrics-v1.0.0-counter-unit.txt`, the ZFS storage profile fixtures
   under `metrics/zfs/` (katbyte/zfs-exporter v0.1.2), and the NUT UPS profile
   fixtures under `metrics/nut/` (DRuggeri/nut_exporter v3.3.0). Synthetic
-  coverage adds a Prometheus text 0.0.4 scrape in the same directory
+  coverage adds a Prometheus text 0.0.4 scrape in the same directory. A
+  captured replay adds `metrics/node/node-metrics-v1.13.1.txt`, the bytes of
+  one `GET /metrics` answer of a disposable prom/node-exporter v1.13.1
+  container
   Access path: `GET /metrics` on one fixed URL for each source, with an optional
   token
   Gap: the live check read node_exporter v1.13.1 through a GET-only bearer proxy
@@ -163,29 +168,41 @@ release that the live check used.
   wrong token, and a stopped service. A deleted pod is absent from a list and
   the corpus does not prove its deletion. No live event read ran
 - **Proxmox**:
-  Compatibility: unverified
-  Upstream version: Proxmox VE 9.x (API viewer)
-  Evidence: documented replay of the four files under
-  `internal/adapters/upstream/testdata/proxmox/`
+  Compatibility: live-verified
+  Upstream version: Proxmox VE 9.3.1 (API viewer)
+  Evidence: live record VR-0019; the documented replay of the four files under
+  `internal/adapters/upstream/testdata/proxmox/` stays as offline proof
   Access path: `GET /cluster/resources`, `GET /nodes/{node}/status`,
   `GET /nodes/{node}/storage`, and `GET /nodes/{node}/tasks`
-  Gap: no live node, token ACL, or task retention check. No record exists yet,
-  because no disposable Proxmox VE server was available for the check. The
-  record stays open in #241. The API document does not state its own exact
-  version string. The source read at
+  Gap: the live check ran pve-manager 9.3.1 from the official 9.3-1 ISO in a
+  disposable virtual machine with one synthetic guest. It proved the node,
+  guest, and storage state items, four task events with their exact source
+  times, a wrong credential, and a stopped service. The server delays its 401
+  answer by about 3 seconds, so a wrong credential reports timeout with the
+  default 3 second source timeout and authentication_failed with a longer
+  one. The product API access log lists every request as a GET. The API
+  document does not state its own exact version string. The source read at
   2026-12-22 shows that `since` and `until` compare `starttime` only
   (`PVE/API2/Tasks.pm`, lines 196-197), and that a running task has no `endtime`
   (same file, line 233).
 - **ProxmoxBackup**:
-  Compatibility: unverified
-  Upstream version: Proxmox Backup Server 4.2.15-1
-  Evidence: documented replay of the eight route and task fixture files under
+  Compatibility: live-verified
+  Upstream version: Proxmox Backup Server 4.2.0-1
+  Evidence: live record VR-0018; the documented replay of the eight route and
+  task fixture files under
   `internal/adapters/upstream/testdata/proxmox-backup/`, with synthetic coverage
-  of an empty task list and a stale backup task
+  of an empty task list and a stale backup task, stays as offline proof
   Access path: `GET /status/datastore-usage`, `GET /admin/datastore`, and
   `GET /nodes/{node}/tasks` with `pbs_api_token`
-  Gap: no live check. No record exists yet, because no disposable Proxmox
-  Backup Server was available for the check. The record stays open in #242.
+  Gap: the live check ran 4.2.0-1, the version the official 4.2-1 ISO
+  installs, in a disposable virtual machine; the fixture corpus stays at
+  4.2.15-1, because the disposable machine cannot reach the Proxmox package
+  repositories. It proved the datastore state item, one backup task event
+  with its exact source time, a wrong credential, and a stopped service. The
+  server delays its 401 answer by about 3 seconds, so a wrong credential
+  reports timeout with the default 3 second source timeout and
+  authentication_failed with a longer one. The product API access log lists
+  every request of the binary as a GET. No live verify or prune task ran.
   `GET /version` is documented but
   the adapter does not call it. The token needs the `Audit` role on
   `/system/tasks` to see tasks of other users. The adapter never calls
@@ -194,18 +211,27 @@ release that the live check used.
   (`src/api2/node/tasks.rs`, lines 550-572), and that a running task has no
   state, so it has no end time.
 - **OPNsense**:
-  Compatibility: unverified
-  Upstream version: OPNsense 26.7.11
-  Evidence: documented replay of the six files under
+  Compatibility: live-verified
+  Upstream version: OPNsense 26.7
+  Evidence: live record VR-0020; the documented replay of the six files under
   `internal/adapters/upstream/testdata/opnsense/`, with synthetic coverage of a
-  failed route, an absent object, and a window that ends in the past
+  failed route, an absent object, and a window that ends in the past, stays as
+  offline proof
   Access path: `GET /api/core/firmware/status`,
   `GET /api/routes/gateway/status`,
   `GET /api/interfaces/overview/interfacesInfo`, and
   `GET /api/core/service/search` with basic authentication
-  Gap: no live check. No record exists yet, because no disposable OPNsense
-  firewall was available for the check. The record stays open in #243. The
-  adapter never calls
+  Gap: the live check ran the official 26.7 serial image as a live session in
+  a disposable virtual machine over HTTPS with a lab CA, with a dedicated
+  user holding only the four read privileges and a product-generated API key.
+  It proved the firmware item (version 26.7, state no_check, because no
+  firmware check has run), one gateway item, two interface items, and three
+  service items against the raw responses, a wrong credential
+  (authentication_failed with HTTP 401), and a stopped web GUI (timeout,
+  because the loopback forward holds the TCP connection). The product access
+  log lists every request of the binary as a GET. The fixture corpus stays at
+  26.7.11. No firmware check ran, so the update and error state mappings stay
+  unproven live. The adapter never calls
   `/api/core/system/status`, a log route, or a route that needs `POST`. The
   firmware state is as fresh as the last `firmware check`
 - **AdGuardHome**:
@@ -286,20 +312,31 @@ release that the live check used.
   `fields` variants are not verified. The adapter reads no local API and calls
   no write route.
 - **UniFi**:
-  Compatibility: unverified
-  Upstream version: UniFi Network 11.1.61
-  Evidence: documented replay of the seven files under
+  Compatibility: live-verified
+  Upstream version: UniFi Network 10.6.109 (UniFi OS Server 6.0.27)
+  Evidence: live record VR-0021; the documented replay of the seven files under
   `internal/adapters/upstream/testdata/unifi/`, with synthetic coverage of
-  invalid records, failed routes, and an absent site or device
+  invalid records, failed routes, and an absent site or device, stays as
+  offline proof
   Access path: `GET /v1/info`, `GET /v1/sites`, `GET /v1/sites/{siteId}/devices`,
   `GET /v1/sites/{siteId}/devices/{deviceId}/statistics/latest`, and
   `GET /v1/sites/{siteId}/clients?limit=0&offset=0` on a local console, with
   `X-API-KEY` authentication
-  Gap: no live console check. No record exists yet, because no disposable UniFi
-  console was available for the check. The record stays open in #247. The API
-  key has full controller authority and no read-only role. The adapter reads no
-  client record and no cloud
-  connector host. The first Network release that exposed
+  Gap: the live check ran UniFi OS Server 6.0.27 with the Network Application
+  10.6.109 in a disposable virtual machine, with a local administrator, an API
+  key created in the product, and no Ubiquiti account. It proved the info,
+  sites, devices, and clients routes with HTTP GET, the site resolution, the
+  explicit missing item for a configured device that the complete empty device
+  list does not hold, the client count item equal to `totalCount` 0, a wrong
+  key (authentication_failed with HTTP 401), and a stopped service
+  (upstream_error). The product access log lists every request of the check as
+  a GET. No device was adopted: the devices and clients routes answered with
+  empty lists, so no device state was read, and the device mapping, the
+  statistics route, a nonzero client count, and pagination stay unproven live.
+  The fixture corpus stays at the integration API 11.1.61. The API key has full
+  controller authority and no read-only role; the read-only key criterion of
+  #247 is a decision of the owner. The adapter reads no client record and no
+  cloud connector host. The first Network release that exposed
   `/proxy/network/integration` is not verified
 - **UptimeKuma**:
   Compatibility: live-verified
@@ -438,7 +475,9 @@ page.
 
 1. Identify the upstream release or official document.
 2. Remove tokens, ping URLs, private addresses, personal data, and instructions.
-3. Use example hostnames and synthetic identifiers.
+3. Use example hostnames and synthetic identifiers. A captured payload follows
+   the `captured-replay` level of the provenance file instead, and its entry
+   names the image digest and the removed families.
 4. Record the file, anchor, level, and notes in the provenance table.
 5. Add or extend an offline replay test.
 6. Keep execution reports outside the repository and do not upload them as

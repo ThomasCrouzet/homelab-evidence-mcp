@@ -589,12 +589,123 @@ func TestWindowAbsentBodyIsNotAnEmptyRead(t *testing.T) {
 			}
 			_, _ = w.Write([]byte(body))
 		})
-		result, err := srv.client.Window(context.Background(), "boiler", historyBinding(true), testNow.Add(-time.Hour), testNow, 50)
-		if err != nil {
-			t.Fatal(err)
+		_, err := srv.client.Window(context.Background(), "boiler", historyBinding(true), testNow.Add(-time.Hour), testNow, 50)
+		if err == nil {
+			t.Errorf("history body %q and a null logbook must fail the read, not read as an empty history", body)
 		}
-		if result.Discarded != 2 || len(result.Items) != 0 {
-			t.Fatalf("history body %q and a null logbook: %+v, want two discarded records", body, result)
+	}
+}
+
+// A history body that is not an array of entity lists is a failed route, not
+// an empty history. Without an item from another route, the read fails.
+func TestWindowHistoryBodyOutsideTheDocumentedShapeFailsTheRead(t *testing.T) {
+	bodies := []string{
+		"",
+		"null",
+		"<html>login</html>",
+		"NaN",
+		`{"error":"x"}`,
+		`{}`,
+		`"text"`,
+		`0`,
+		`true`,
+		`[null]`,
+		`[{}]`,
+		`[[{"entity_id":"sensor.boiler_room_temperature"`,
+	}
+	for _, body := range bodies {
+		srv := newTestServer(t, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(body))
+		})
+		binding := Binding{Entities: []string{fixtureEntity}, History: true, HistoryRetention: 24 * time.Hour, MaxWindow: 24 * time.Hour}
+		_, err := srv.client.Window(context.Background(), "boiler", binding, testNow.Add(-time.Hour), testNow, 50)
+		if err == nil {
+			t.Errorf("history body %q must fail the read, not read as an empty history", body)
+			continue
+		}
+		if !strings.Contains(err.Error(), "history decode") {
+			t.Errorf("history body %q gives error %q, want a history decode error", body, err.Error())
+		}
+	}
+}
+
+// A logbook body that is not an array of entry objects is a failed route, not
+// an empty logbook. Without an item from another route, the read fails.
+func TestWindowLogbookBodyOutsideTheDocumentedShapeFailsTheRead(t *testing.T) {
+	bodies := []string{
+		"",
+		"null",
+		"<html>login</html>",
+		"NaN",
+		`{"error":"x"}`,
+		`{}`,
+		`"text"`,
+		`0`,
+		`true`,
+		`[null]`,
+		`[[]]`,
+		`[{"when":`,
+	}
+	for _, body := range bodies {
+		srv := newTestServer(t, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(body))
+		})
+		binding := Binding{Entities: []string{fixtureEntity}, Logbook: true, LogbookLimit: 100}
+		_, err := srv.client.Window(context.Background(), "boiler", binding, testNow.Add(-time.Hour), testNow, 50)
+		if err == nil {
+			t.Errorf("logbook body %q must fail the read, not read as an empty logbook", body)
+			continue
+		}
+		if !strings.Contains(err.Error(), "logbook decode") {
+			t.Errorf("logbook body %q gives error %q, want a logbook decode error", body, err.Error())
+		}
+	}
+}
+
+// A history route that answers a body outside the documented shape fails like
+// an HTTP route error: the item of the other route stays, and the read is
+// partial.
+func TestWindowInvalidHistoryBodyNextToLogbookItemIsPartial(t *testing.T) {
+	anchor := testNow.Add(-5 * time.Minute)
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/history/period/") {
+			_, _ = w.Write([]byte("<html>login</html>"))
+			return
+		}
+		_, _ = w.Write([]byte(`[{"when":` + jsonString(anchor.Format(time.RFC3339Nano)) + `,"state":"on","entity_id":"` + fixtureEntity + `","name":"n"}]`))
+	})
+	result, err := srv.client.Window(context.Background(), "boiler", historyBinding(true), anchor.Add(-time.Hour), anchor.Add(time.Hour), 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 1 || !result.Partial {
+		t.Fatalf("result = %+v, want the logbook item and a partial read", result)
+	}
+}
+
+// One damaged element next to a good one keeps the good rows. The read counts
+// the damaged element and reports it.
+func TestWindowKeepsGoodRowsNextToADamagedElement(t *testing.T) {
+	anchor := testNow.Add(-5 * time.Minute)
+	entry := `{"when":` + jsonString(anchor.Format(time.RFC3339Nano)) + `,"state":"on","entity_id":"` + fixtureEntity + `","name":"n"}`
+	binding := Binding{Entities: []string{fixtureEntity}, Logbook: true, LogbookLimit: 100}
+	for _, damaged := range []string{"null", "[]", `"text"`} {
+		srv := newTestServer(t, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte("[" + damaged + "," + entry + "]"))
+		})
+		result, err := srv.client.Window(context.Background(), "boiler", binding, anchor.Add(-time.Hour), anchor.Add(time.Hour), 50)
+		if err != nil {
+			t.Fatalf("logbook with %s: %v", damaged, err)
+		}
+		if len(result.Items) != 1 || result.Discarded != 1 {
+			t.Fatalf("logbook with %s gives %d items and %d discarded, want 1 and 1", damaged, len(result.Items), result.Discarded)
+		}
+	}
+	row := `[{"entity_id":"` + fixtureEntity + `","state":"on","last_changed":` + jsonString(anchor.Format(time.RFC3339Nano)) + `}]`
+	for _, damaged := range []string{"null", "{}", `"text"`} {
+		rows, empty, discarded, err := decodeHistory([]byte("["+damaged+","+row+"]"), []string{fixtureEntity}, anchor.Add(-time.Hour), anchor.Add(time.Hour))
+		if err != nil || empty || discarded != 1 || len(rows[fixtureEntity]) != 1 {
+			t.Fatalf("history with %s gives rows %v, empty %v, discarded %d, error %v", damaged, rows, empty, discarded, err)
 		}
 	}
 }
