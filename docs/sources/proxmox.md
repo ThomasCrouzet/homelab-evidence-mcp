@@ -120,3 +120,20 @@ The Proxmox VE adapter has this behavior:
 - The adapter bounds the nodes of one read, the guests, the storages, the
   tasks, the task type text, and the total items. Each cut is visible in
   `omitted` or `truncated`. A null or absent data list is an error.
+
+## Verification
+
+No live record exists for this adapter. The fixtures are documented replays
+with synthetic values. No read has run against a real Proxmox VE server, so
+this page makes no claim about a deployed version.
+
+A sanitized live record needs these facts:
+
+- The Proxmox VE version of the tested server. The fixture corpus targets
+  the 9.x API.
+- A `PVEAPIToken` with the `PVEAuditor` role on the configured nodes,
+  guests, and storages, and read access to the task route of each node.
+- The read routes of the Behavior section, each with HTTP GET.
+
+Add the record in [verification records](../verification-records.md). Keep
+the transcript outside the repository.

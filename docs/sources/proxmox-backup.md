@@ -133,3 +133,20 @@ The Proxmox Backup Server adapter has this behavior:
   and datastore list routes. To see tasks of other users, also assign the
   `Audit` role on `/system/tasks`: it holds the `Sys.Audit` privilege. Token
   permissions cannot exceed the user permissions.
+
+## Verification
+
+No live record exists for this adapter. The fixtures are documented replays
+with synthetic values. No read has run against a real Proxmox Backup Server,
+so this page makes no claim about a deployed version.
+
+A sanitized live record needs these facts:
+
+- The Proxmox Backup Server version of the tested server. The fixture corpus
+  targets 4.2.15-1.
+- An API token with the `DatastoreAudit` role on the configured datastore
+  and the `Audit` role on `/system/tasks`.
+- The read routes of the Behavior section, each with HTTP GET.
+
+Add the record in [verification records](../verification-records.md). Keep
+the transcript outside the repository.

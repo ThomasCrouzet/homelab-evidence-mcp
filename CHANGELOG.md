@@ -334,6 +334,11 @@ This file records project changes. Its format uses
   rules keep their exact behavior.
 - Add tests for the digit growth of `byte_size`, for equal timestamps in the
   compact selection, and for the omitted source report of a trimmed response.
+- State the missing live record on the Proxmox VE, Proxmox Backup Server,
+  OPNsense, and UniFi Network source pages. Each page names the upstream
+  version and the access that a sanitized live record needs. No read has run
+  against a real appliance, and the pages make no live claim. The record
+  format stays in `docs/verification-records.md`.
 
 ### Fixed
 
