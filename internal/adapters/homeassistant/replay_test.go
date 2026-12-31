@@ -39,19 +39,28 @@ func TestReplayDocumentedFixtures(t *testing.T) {
 
 	start := time.Date(2026, 12, 20, 7, 0, 0, 0, time.UTC)
 	end := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
-	rows, empty, discarded := decodeHistory(fixture(t, "history-minimal-2026.12.3.json"), []string{entity}, start, end)
+	rows, empty, discarded, err := decodeHistory(fixture(t, "history-minimal-2026.12.3.json"), []string{entity}, start, end)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if empty || discarded != 0 || len(rows[entity]) != 3 {
 		t.Fatalf("history rows=%d empty=%t discarded=%d", len(rows[entity]), empty, discarded)
 	}
 	if !rows[entity][1].at.Equal(time.Date(2026, 12, 20, 8, 30, 0, 0, time.UTC)) || rows[entity][1].state != "on" {
 		t.Fatalf("second history row = %+v", rows[entity][1])
 	}
-	rows, empty, discarded = decodeHistory(fixture(t, "history-empty-2026.12.3.json"), []string{entity}, start, end)
+	rows, empty, discarded, err = decodeHistory(fixture(t, "history-empty-2026.12.3.json"), []string{entity}, start, end)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !empty || discarded != 0 || len(rows) != 0 {
 		t.Fatalf("empty history rows=%d empty=%t discarded=%d", len(rows), empty, discarded)
 	}
 
-	entries, empty, discarded := decodeLogbook(fixture(t, "logbook-2026.12.3.json"))
+	entries, empty, discarded, err := decodeLogbook(fixture(t, "logbook-2026.12.3.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if empty || discarded != 0 || len(entries) != 1 {
 		t.Fatalf("logbook entries=%d empty=%t discarded=%d", len(entries), empty, discarded)
 	}
