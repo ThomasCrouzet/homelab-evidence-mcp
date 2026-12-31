@@ -6,12 +6,13 @@
 // set, is the hash manifest of the release.
 //
 // The generator refuses a candidate it cannot name exactly: a dist directory
-// that holds any file outside the release set, a binary whose embedded target
-// disagrees with its file name, binaries that disagree on their toolchain or
-// on their module list, and a build stamped from a dirty tree or from a
-// revision other than the one the document names. It copies only whitelisted
-// fields into the document, so no local path, no credential, and no build
-// server identity can enter the published metadata.
+// that holds any file outside the release set, a release file that names no
+// SPDX identifier, a binary whose embedded target disagrees with its file
+// name, binaries that disagree on their toolchain or on their module list,
+// and a build stamped from a dirty tree or from a revision other than the one
+// the document names. It copies only whitelisted fields into the document, so
+// no local path, no credential, and no build server identity can enter the
+// published metadata.
 package sbom
 
 import (
@@ -433,7 +434,10 @@ func buildDocument(opts Options, set releaseSet) (document, error) {
 	files := append([]string(nil), set.files...)
 	sort.Strings(files)
 	for _, name := range files {
-		id := filePackageIDs[name]
+		id, ok := filePackageIDs[name]
+		if !ok || id == "" {
+			return document{}, fmt.Errorf("the release file %s names no SPDX identifier", name)
+		}
 		doc.Packages = append(doc.Packages, pkg{
 			SPDXID:                id,
 			Name:                  name,

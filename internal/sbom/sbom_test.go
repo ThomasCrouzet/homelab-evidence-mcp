@@ -213,6 +213,50 @@ func TestBuildDocumentNamesRevisionAndReleaseSet(t *testing.T) {
 	}
 }
 
+// TestBuildDocumentRefusesAnUnknownReleaseFile proves that the document
+// refuses a release file that names no SPDX identifier. expectedTextFiles and
+// filePackageIDs cover one set, and a drift between them must stop the
+// generator instead of writing a package with an empty identifier, which is
+// not valid SPDX.
+func TestBuildDocumentRefusesAnUnknownReleaseFile(t *testing.T) {
+	set := syntheticSet()
+	set.files = append(set.files, "EXTRA.txt")
+	if _, err := buildDocument(testOptions(t, ""), set); err == nil {
+		t.Error("buildDocument accepted a release file without an SPDX identifier")
+	}
+}
+
+// TestExpectedTextFilesMatchFilePackageIDs proves that expectedTextFiles and
+// filePackageIDs cover the same set of release files, so a file that joins
+// one list joins the other in the same change.
+func TestExpectedTextFilesMatchFilePackageIDs(t *testing.T) {
+	listed := make(map[string]bool, len(expectedTextFiles))
+	for _, name := range expectedTextFiles {
+		if listed[name] {
+			t.Errorf("expectedTextFiles lists %s twice", name)
+		}
+		listed[name] = true
+	}
+	ids := map[string]bool{}
+	for name, id := range filePackageIDs {
+		if !listed[name] {
+			t.Errorf("filePackageIDs holds %s, which expectedTextFiles does not list", name)
+		}
+		if id == "" {
+			t.Errorf("filePackageIDs gives %s an empty identifier", name)
+		}
+		if ids[id] {
+			t.Errorf("filePackageIDs gives the identifier %s to two files", id)
+		}
+		ids[id] = true
+	}
+	for _, name := range expectedTextFiles {
+		if _, ok := filePackageIDs[name]; !ok {
+			t.Errorf("expectedTextFiles holds %s, which filePackageIDs does not name", name)
+		}
+	}
+}
+
 // TestMarshalDocumentIsDeterministic proves that the same inputs give the same
 // bytes, so two runs of the generator produce one identical document.
 func TestMarshalDocumentIsDeterministic(t *testing.T) {

@@ -795,6 +795,12 @@ This file records project changes. Its format uses
 - Compare the binary list of the SBOM generator with the Makefile. A test
   reads the TARGETS list of the Makefile. It refuses a target that the
   generator does not name, and a binary that the Makefile does not build.
+- Correct the SBOM generator and its verification page. The generator stops
+  on a release file that names no SPDX identifier. A test ties the release
+  file list to the identifier list, and a test proves the refusal. The module
+  check states the comparison after replacement. `go version -m` prints the
+  original path of a replaced module on the `dep` line and the replacement on
+  the `=>` line. The SBOM names the replacement.
 
 ## [0.4.0] - 2026-12-23
 

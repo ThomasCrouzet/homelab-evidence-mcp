@@ -85,10 +85,11 @@ differ from the candidate bytes. `SHA256SUMS` is the hash manifest of the
 release, and it covers `sbom.spdx.json` too.
 
 The generator refuses a candidate it cannot name exactly. It stops on a dist
-directory with a missing or extra file. It stops on a binary whose embedded
-target disagrees with its file name. It stops on binaries that disagree on their
-module list or toolchain. It stops on a build stamped from a dirty tree or from
-another revision.
+directory with a missing or extra file. It stops on a release file that names
+no SPDX identifier. It stops on a binary whose embedded target disagrees with
+its file name. It stops on binaries that disagree on their module list or
+toolchain. It stops on a build stamped from a dirty tree or from another
+revision.
 
 The published metadata holds no credential, no local path, and no build server
 identity. The generator copies only module paths, versions, targets, and the
@@ -185,7 +186,9 @@ git rev-parse "vX.Y.Z^{commit}"
 ```
 
 **Check the modules.** The `dep` lines of a verified binary name the same
-modules as the SBOM packages.
+modules as the SBOM packages after replacement. A replaced module prints its
+original path on the `dep` line and its replacement on the `=>` line. The
+SBOM names the replacement.
 
 ```bash
 go version -m homelab-evidence-mcp_linux_amd64
