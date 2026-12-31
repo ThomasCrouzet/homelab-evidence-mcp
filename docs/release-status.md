@@ -55,7 +55,7 @@ changes, so the bundle and the documentation at a tag stay immutable and
 match their source revision. The bundle holds the configuration schema and
 every tool input and output schema. Its manifest records the public schema
 version, the SHA-256 hash of each file, and the deprecation list. The file
-`released.sha256` records the digest of each schema file, and a test refuses
+`released.sha256` records the digest of each bundle file, and a test refuses
 a change of a recorded file. A second test pins the digest of
 `released.sha256` itself, so a deletion and a regeneration cannot move the
 recorded digests. The public schema version is independent of the project

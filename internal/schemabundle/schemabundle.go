@@ -246,19 +246,14 @@ func sameToolSet(base, scoped map[string]toolSchema) error {
 }
 
 // ReleasedDigests returns the content of released.sha256 for a generated
-// bundle. It records the digest of each schema file, one line per file in
-// the form that shasum -c reads: the hex digest, two spaces, and the path
-// relative to the version directory, sorted by path. The manifest is not a
-// schema file, so it is not listed: it is derived from Deprecations, and
-// TestBundleMatchesCommittedFiles compares it with the generated bundle byte
-// for byte. A deprecation entry still needs a new schema version, because
-// its required "deprecated": true marker changes a recorded schema file.
+// bundle. It records the digest of each file, one line per file in the form
+// that shasum -c reads: the hex digest, two spaces, and the path relative to
+// the version directory, sorted by path. The manifest is listed too, so a
+// change of a removal version or of a migration note needs a new schema
+// version, as a schema change does.
 func ReleasedDigests(files map[string][]byte) []byte {
 	paths := make([]string, 0, len(files))
 	for path := range files {
-		if path == "manifest.json" {
-			continue
-		}
 		paths = append(paths, path)
 	}
 	sort.Strings(paths)
@@ -304,8 +299,7 @@ func WriteReleasedDigests(dir string, files map[string][]byte) (bool, error) {
 // recorded digests of a version directory and the generated bundle. The
 // generator stops on a problem before any write, so it never writes a
 // directory that disagrees with released.sha256: the correction is a bump of
-// version.SchemaVersion or a restore of the file. The manifest is not
-// recorded, so a manifest change alone is not a problem. A directory without
+// version.SchemaVersion or a restore of the file. A directory without
 // released.sha256 holds no recorded digest, so it has no problem.
 func RecordedDigestProblems(dir string, files map[string][]byte) []string {
 	name := filepath.Join("schemas", filepath.Base(dir))
@@ -350,9 +344,6 @@ func RecordedDigestProblems(dir string, files map[string][]byte) []string {
 		}
 	}
 	for path := range files {
-		if path == "manifest.json" {
-			continue
-		}
 		if _, ok := recorded[path]; !ok {
 			problems = append(problems, fmt.Sprintf("%s is not listed in released.sha256; bump version.SchemaVersion or restore the file", filepath.Join(name, filepath.FromSlash(path))))
 		}

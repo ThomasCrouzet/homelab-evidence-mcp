@@ -15,8 +15,8 @@ Each bundle holds:
   or a group advertises them.
 - `manifest.json`: the public schema version, the tool files, the SHA-256
   hash of each file, and the deprecation list.
-- `released.sha256`: the SHA-256 digest of each schema file, one line per
-  file in the form that `shasum -c` reads.
+- `released.sha256`: the SHA-256 digest of each file of the bundle, one line
+  per file in the form that `shasum -c` reads.
 
 Run `make schema-bundle` to regenerate the bundle of the current public
 schema version from the current code. A test in `internal/schemabundle`
@@ -24,7 +24,7 @@ fails when the committed bundle differs from the code. The command writes
 `released.sha256` only in a version directory that holds no other file. It
 refuses a non-empty directory without the file, and it never rewrites or
 removes an existing one. It also stops with the version-bump message before
-any write when a recorded schema file changed, so it never writes a
+any write when a recorded file changed, so it never writes a
 directory that disagrees with the recorded digests. A test pins the digest
 of `released.sha256` itself, so a deletion and a regeneration cannot move
 the recorded digests.
@@ -32,8 +32,8 @@ the recorded digests.
 A release tag keeps its own copy of this directory, so the bundle at a tag
 never changes. Bump `SchemaVersion` in `internal/version/version.go` when the
 public schemas change, and leave the directory of a published schema version
-untouched. A test refuses any difference between a schema file and its
-recorded digest, so a change of the public schemas needs a new public schema
+untouched. A test refuses any difference between a recorded file and its
+digest, so a change of the public schemas needs a new public schema
 version. A new version directory adds the SHA-256 of its `released.sha256`
 to `releasedDigestsPins` in `internal/schemabundle` in the same change. The
 manifest does not record the project version, so a version change alone
