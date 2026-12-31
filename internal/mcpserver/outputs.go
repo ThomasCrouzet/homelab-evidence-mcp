@@ -28,10 +28,13 @@ type AdapterRow struct {
 	CacheTTL string `json:"cache_ttl,omitempty"`
 }
 
-// CapabilitiesOut is the output of evidence_capabilities.
+// CapabilitiesOut is the output of evidence_capabilities. SchemaVersion is
+// the explicit version of the public schema contract, independent of the
+// project version.
 type CapabilitiesOut struct {
 	Name           string                `json:"name"`
 	Version        string                `json:"version"`
+	SchemaVersion  string                `json:"schema_version"`
 	ReadOnly       bool                  `json:"readonly"`
 	Transport      string                `json:"transport"`
 	AdaptersActive []AdapterRow          `json:"adapters_active"`

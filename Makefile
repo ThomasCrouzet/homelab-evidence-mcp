@@ -1,4 +1,4 @@
-.PHONY: build build-matrix print-version test test-e2e test-quick test-adapter test-load race lint lint-docs lint-private vet fmt fuzz bench demo clean coverage test-live
+.PHONY: build build-matrix print-version test test-e2e test-quick test-adapter test-load race lint lint-docs lint-private vet fmt fuzz bench demo clean coverage test-live schema-bundle
 
 # The source file is authoritative. Override VERSION only for a local build.
 VERSION ?= $(shell tr -d '[:space:]' < internal/version/version.txt)
@@ -14,6 +14,11 @@ build:
 
 print-version:
 	@printf '%s\n' '$(VERSION)'
+
+# Regenerate the versioned schema bundle in schemas/v<SchemaVersion>/ from
+# the current code.
+schema-bundle:
+	go run ./cmd/schema-bundle
 
 # Build every release target from the same version and flags.
 # The recipe uses POSIX sh because GNU Make defaults to /bin/sh.

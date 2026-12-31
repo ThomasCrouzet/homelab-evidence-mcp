@@ -1,0 +1,67 @@
+{
+  "schema_version": "1",
+  "hash": "sha256",
+  "tools": [
+    {
+      "name": "evidence_capabilities",
+      "input": "tools/base/evidence_capabilities.input.schema.json",
+      "output": "tools/base/evidence_capabilities.output.schema.json",
+      "scoped_output": "tools/scoped/evidence_capabilities.output.schema.json"
+    },
+    {
+      "name": "failed_crons",
+      "input": "tools/base/failed_crons.input.schema.json",
+      "output": "tools/base/failed_crons.output.schema.json"
+    },
+    {
+      "name": "get_evidence",
+      "input": "tools/base/get_evidence.input.schema.json",
+      "output": "tools/base/get_evidence.output.schema.json"
+    },
+    {
+      "name": "incident_context",
+      "input": "tools/base/incident_context.input.schema.json",
+      "output": "tools/base/incident_context.output.schema.json",
+      "scoped_input": "tools/scoped/incident_context.input.schema.json",
+      "scoped_output": "tools/scoped/incident_context.output.schema.json"
+    },
+    {
+      "name": "list_services",
+      "input": "tools/base/list_services.input.schema.json",
+      "output": "tools/base/list_services.output.schema.json",
+      "scoped_output": "tools/scoped/list_services.output.schema.json"
+    },
+    {
+      "name": "search_logs",
+      "input": "tools/base/search_logs.input.schema.json",
+      "output": "tools/base/search_logs.output.schema.json"
+    },
+    {
+      "name": "service_status",
+      "input": "tools/base/service_status.input.schema.json",
+      "output": "tools/base/service_status.output.schema.json"
+    }
+  ],
+  "deprecations": [],
+  "files": {
+    "config.schema.json": "0169a2e94b7379c0e029d74283c3a48c84909b66baa3b4c3bfd741b066a94d1c",
+    "tools/base/evidence_capabilities.input.schema.json": "f2eebb2416e1fa287b579842e9f781464c0dddd21fb9b996db7e417f963e8b60",
+    "tools/base/evidence_capabilities.output.schema.json": "304a3fcc5c30249e38388cb64dd06bfb027795d353cfc45823bacadfced6e939",
+    "tools/base/failed_crons.input.schema.json": "a4aad9cb74b9c85134ed4dee018d25e917fc76bf731347c650b8b1c644bbb907",
+    "tools/base/failed_crons.output.schema.json": "8761fd55ff0d1d0f88165b6a1e4654289143a8f18958a8850c19b84e60ed455f",
+    "tools/base/get_evidence.input.schema.json": "efb01c5bed428af003afabec2714c2b5866d4f4bf238f2c885c40535f015cfd6",
+    "tools/base/get_evidence.output.schema.json": "46df628eda718653dbc601dbb3ccdaf9c838e24698e8e869b458f16b574c68fd",
+    "tools/base/incident_context.input.schema.json": "a92001c99530a2a569a58082220cc2de3678facd463aaa4d896e5946a8ae268a",
+    "tools/base/incident_context.output.schema.json": "117c79eee590eee99d684df9e1efb3d4c6c0b73a5d3b7275ad6e1b9c59e195c9",
+    "tools/base/list_services.input.schema.json": "ea1f16a2e067bb29f444950961445eff338becfa857502a060938ddc9500f2b0",
+    "tools/base/list_services.output.schema.json": "07bb1e10f0252c7a45a1c56b9a567439303368fb8c5557aa696dd679c4ac59b0",
+    "tools/base/search_logs.input.schema.json": "a8fdfd251c0d77ad54d3c0153fbc404007623776b53ab533512f1170d11bbb22",
+    "tools/base/search_logs.output.schema.json": "c0db660f515c017096a5f725588e024147ec332180f5dec52dda77f8c7511054",
+    "tools/base/service_status.input.schema.json": "dbe047a3af5b6e4630295e61f5cdeaa09f87e85985ff654a01c5650f9aeaea79",
+    "tools/base/service_status.output.schema.json": "90ba4114aee933632264923d01716fae1a7505e7ea340dc285673edfcb14a2f0",
+    "tools/scoped/evidence_capabilities.output.schema.json": "eff2e53f8acffc39054d7474cd3584870b2a5be525dd1cdd9f22214ec4868e8b",
+    "tools/scoped/incident_context.input.schema.json": "07b8d5a1bf009e0057c64ec4124940ab54b99efefe847feeb60048403f831677",
+    "tools/scoped/incident_context.output.schema.json": "4b045e578ba34276ddf149d71093ca38f234ee88c77b1ab648f0a7df64d10625",
+    "tools/scoped/list_services.output.schema.json": "f8847274785c91cd3c1df3c0f1a49b2fa5f978ac3a3756f4418cb5a912368f54"
+  }
+}

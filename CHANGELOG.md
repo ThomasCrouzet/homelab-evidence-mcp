@@ -8,6 +8,37 @@ This file records project changes. Its format uses
 
 ### Added
 
+- Add an explicit public schema version and a versioned schema bundle.
+  `evidence_capabilities` reports the public schema version as
+  `schema_version`, independent of the project version. `make schema-bundle`
+  writes the configuration schema and every tool input and output schema to
+  `schemas/v1/`, with a manifest that records the schema version, the
+  SHA-256 hash of each file, and the deprecation list. The file
+  `released.sha256` records the digest of each schema file. The generator
+  writes it only in a version directory that holds no other file, refuses a
+  non-empty directory without it, and never rewrites it. A test refuses a
+  change of a recorded file under an unchanged schema version, and a second
+  test pins the digest of `released.sha256` itself. A test in
+  `internal/schemabundle` fails when the committed bundle differs from the
+  code. Stdio tests validate the wire responses of a base
+  session and of a host session against the published bundle files and
+  check that the advertised schemas are the published files. The
+  documentation checks in `internal/docscheck` validate the manifest, the
+  deprecation policy pages, and the bundle directory that the release pages
+  name. Each page of the documentation site carries a preview banner that
+  states it can describe unreleased behavior, and a blank line separates
+  the banner from the page body.
+- Correct the schema bundle and its documentation. The release pages
+  state that each release tag carries the bundle only from the next release,
+  because the earlier tags predate it. The deprecation check requires the
+  field and its removal version on one line, so a policy example alone does
+  not satisfy it. A test ties each deprecation entry to a `deprecated: true`
+  marker of the published schemas and refuses a marker without an entry. The
+  schema bundle generator finds the repository root from the working
+  directory, so a run under `GOFLAGS=-trimpath` works. The schema files keep
+  sorted keys through a canonical serialization, so a library upgrade that
+  reorders keys leaves the bundle unchanged. The preview banner of the
+  release status page carries no link to itself.
 - Add secret-canary and trust-marker regression tests. The canary tests
   inject synthetic values through each authentication scheme, each adapter,
   the mTLS key material, the transition journal, and the prompt arguments,
@@ -390,6 +421,19 @@ This file records project changes. Its format uses
 
 ### Fixed
 
+- Correct the schema bundle documentation and the bundle command. The
+  deprecation policy pages state that a deprecation entry needs a new public
+  schema version, because its required `deprecated: true` marker changes a
+  recorded schema file, and the recorded digests never move. The tool output
+  schema page states that the bundle publishes every tool input and output
+  schema and the configuration schema, and that the attribute schemas keep
+  their own version. The attribute schema page names the attribute schema
+  version explicitly. `make schema-bundle` stops with the version-bump
+  message before any write when a recorded schema file changed, so it never
+  writes a version directory that disagrees with `released.sha256`. A test
+  compares the generated bundle with the recorded digests, and documentation
+  checks refuse the replaced claim forms and require the corrected
+  statements.
 - Count the evidence items that a response limit removes in `truncated_items`
   for `incident_context`, in the service call and in the host or group scope
   call. The counter now matches the `omitted_items` of the same response. This

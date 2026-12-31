@@ -47,6 +47,29 @@ make build
 A development build is not a release candidate and is not covered by release
 checksums or provenance attestations.
 
+## Schema bundle
+
+From the next release, each release tag contains an immutable schema bundle
+at `schemas/v1/` and the matching documentation at `docs/`. A tag never
+changes, so the bundle and the documentation at a tag stay immutable and
+match their release. The bundle holds the configuration schema and every tool
+input and output schema. Its manifest records the public schema version, the
+SHA-256 hash of each file, and the deprecation list. The file
+`released.sha256` records the digest of each schema file, and a test refuses
+a change of a recorded file. A second test pins the digest of
+`released.sha256` itself, so a deletion and a regeneration cannot move the
+recorded digests. The public schema version is independent of the project
+version.
+
+- Current development bundle: [schemas/v1/](../schemas/v1/)
+- Bundle and documentation of a release: the same paths at its tag, for
+  example `https://github.com/ThomasCrouzet/homelab-evidence-mcp/tree/v0.5.0/schemas/v1`
+
+The v0.4.0 release and the earlier releases predate the schema bundle. From
+the next release, the release notes link to the bundle and the documentation
+at their own tag. The [release checklist](release-checklist.md) lists the
+step.
+
 ## Feature availability
 
 | Capability | v0.1.3 | v0.3.0 | v0.4.0 |

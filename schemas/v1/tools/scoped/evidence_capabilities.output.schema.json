@@ -1,0 +1,506 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "adapter_kinds": {
+      "items": {
+        "enum": [
+          "gatus",
+          "docker",
+          "loki",
+          "healthchecks",
+          "beszel",
+          "ntfy",
+          "prometheus",
+          "alertmanager",
+          "metrics",
+          "kubernetes",
+          "proxmox",
+          "proxmox_backup",
+          "opnsense",
+          "adguard_home",
+          "home_assistant",
+          "tailscale",
+          "unifi",
+          "opensearch",
+          "uptime_kuma",
+          "scrutiny",
+          "grafana",
+          "gotify"
+        ],
+        "type": "string"
+      },
+      "type": [
+        "null",
+        "array"
+      ]
+    },
+    "adapters_active": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "cache_ttl": {
+            "type": "string"
+          },
+          "freshness_future_tolerance": {
+            "type": "string"
+          },
+          "freshness_live_max_age": {
+            "type": "string"
+          },
+          "freshness_profile": {
+            "type": "string"
+          },
+          "freshness_recent_max_age": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "gatus",
+              "docker",
+              "loki",
+              "healthchecks",
+              "beszel",
+              "ntfy",
+              "prometheus",
+              "alertmanager",
+              "metrics",
+              "kubernetes",
+              "proxmox",
+              "proxmox_backup",
+              "opnsense",
+              "adguard_home",
+              "home_assistant",
+              "tailscale",
+              "unifi",
+              "opensearch",
+              "uptime_kuma",
+              "scrutiny",
+              "grafana",
+              "gotify"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "type": [
+        "null",
+        "array"
+      ]
+    },
+    "compatibility_notes": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "null",
+        "array"
+      ]
+    },
+    "dependency_groups": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "null",
+        "array"
+      ]
+    },
+    "evidence_cache": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {
+          "type": "integer"
+        },
+        "evictions": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "expired": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "items": {
+          "type": "integer"
+        },
+        "max_bytes": {
+          "type": "integer"
+        },
+        "max_items": {
+          "type": "integer"
+        },
+        "oversized_rejected": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "bytes",
+        "max_items",
+        "max_bytes",
+        "evictions",
+        "expired",
+        "oversized_rejected"
+      ],
+      "type": "object"
+    },
+    "features": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "null",
+        "array"
+      ]
+    },
+    "hosts": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "null",
+        "array"
+      ]
+    },
+    "journal": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {
+          "type": "integer"
+        },
+        "entries": {
+          "type": "integer"
+        },
+        "evictions": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_bytes": {
+          "type": "integer"
+        },
+        "max_entries": {
+          "type": "integer"
+        },
+        "started_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "started_at",
+        "entries",
+        "bytes",
+        "max_entries",
+        "max_bytes",
+        "evictions"
+      ],
+      "type": [
+        "null",
+        "object"
+      ]
+    },
+    "limits": {
+      "additionalProperties": true,
+      "type": "object"
+    },
+    "name": {
+      "type": "string"
+    },
+    "readonly": {
+      "type": "boolean"
+    },
+    "runtime_metrics": {
+      "additionalProperties": false,
+      "properties": {
+        "budget_rejections": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "compaction_ops": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "decoded_bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "gc": {
+          "additionalProperties": false,
+          "properties": {
+            "gc_cpu_fraction": {
+              "type": "number"
+            },
+            "last_pause_ms": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "num_forced_gc": {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "num_gc": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "pause_total_ms": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "num_gc",
+            "pause_total_ms",
+            "last_pause_ms",
+            "num_forced_gc",
+            "gc_cpu_fraction"
+          ],
+          "type": "object"
+        },
+        "heap": {
+          "additionalProperties": false,
+          "properties": {
+            "alloc_bytes": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "heap_alloc_bytes": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "heap_inuse_bytes": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "heap_objects": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "heap_sys_bytes": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "sys_bytes": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "alloc_bytes",
+            "sys_bytes",
+            "heap_objects",
+            "heap_alloc_bytes",
+            "heap_sys_bytes",
+            "heap_inuse_bytes"
+          ],
+          "type": "object"
+        },
+        "queue_wait_ms_total": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "queue_waits": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "redaction_ops": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "retries": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source_overflow": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sources": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "budget_rejections": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "retries": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "timeouts": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "upstream_latency_ms_total": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "upstream_requests": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "name",
+              "upstream_requests",
+              "upstream_latency_ms_total",
+              "retries",
+              "timeouts",
+              "budget_rejections"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "timeouts": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "truncated_items": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "upstream_latency_ms_total": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "upstream_requests": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "upstream_requests",
+        "upstream_latency_ms_total",
+        "queue_waits",
+        "queue_wait_ms_total",
+        "retries",
+        "timeouts",
+        "budget_rejections",
+        "decoded_bytes",
+        "truncated_items",
+        "redaction_ops",
+        "compaction_ops",
+        "heap",
+        "gc"
+      ],
+      "type": "object"
+    },
+    "schema_version": {
+      "type": "string"
+    },
+    "scope_limits": {
+      "additionalProperties": false,
+      "properties": {
+        "max_scope_members": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "max_scope_members"
+      ],
+      "type": [
+        "null",
+        "object"
+      ]
+    },
+    "services_count": {
+      "type": "integer"
+    },
+    "source_cache": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {
+          "type": "integer"
+        },
+        "coalesced": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hits": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_bytes": {
+          "type": "integer"
+        },
+        "misses": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "size": {
+          "type": "integer"
+        },
+        "ttl": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "hits",
+        "misses",
+        "coalesced",
+        "size",
+        "bytes",
+        "max_bytes",
+        "ttl"
+      ],
+      "type": "object"
+    },
+    "tools": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "null",
+        "array"
+      ]
+    },
+    "transport": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string"
+    },
+    "warnings": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "null",
+        "array"
+      ]
+    }
+  },
+  "required": [
+    "name",
+    "version",
+    "schema_version",
+    "readonly",
+    "transport",
+    "adapters_active",
+    "adapter_kinds",
+    "services_count",
+    "tools",
+    "limits",
+    "source_cache",
+    "evidence_cache",
+    "runtime_metrics",
+    "features",
+    "compatibility_notes",
+    "warnings"
+  ],
+  "type": "object"
+}

@@ -51,14 +51,14 @@ before the cache entry. See [evidence model](evidence-model.md).
 
 ## Schema changes
 
-The schema version follows the compatibility policy of
+The attribute schema version follows the compatibility policy of
 [tool output schemas](tool-output-schemas.md#compatibility-policy):
 
-- An added key or an added prefix rule is additive. It keeps the version and
-  needs a minor release.
+- An added key or an added prefix rule is additive. It keeps the attribute
+  schema version and needs a minor release.
 - A removed or renamed key, or a changed value shape, is breaking. It needs a
-  new schema version and a major release.
-- The current version is `AttributeSchemaVersion` in
+  new attribute schema version and a major release.
+- The current attribute schema version is `AttributeSchemaVersion` in
   `internal/evidence/allowlist.go`.
 
 ## Schemas by source kind

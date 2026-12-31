@@ -49,3 +49,25 @@ you write in this directory.
 
 `.github/workflows/docs.yml` builds the site on every change to `docs/` or
 `site/`. It deploys to GitHub Pages only from `main`.
+
+## Preview labeling and release versioning
+
+The sync step adds a preview banner to every generated page. The banner
+states that the page tracks the default branch and can describe unreleased
+behavior. It links to the release status page, which names the latest
+release and the current development schema bundle. The banner of the release
+status page carries no link to itself.
+
+The site deploys from `main` only, so the deployed site is the preview today.
+The release-versioned scheme keeps the existing deep links valid:
+
+- The latest release documentation becomes the default landing path.
+- The default-branch documentation moves under a preview path and keeps the
+  preview banner.
+- A redirect sends each old deep link to the correct release page.
+
+That scheme needs a release tag that carries the site tooling, because the
+deploy builds the documentation of the latest release tag. It also needs a
+change of `.github/workflows/docs.yml` that builds that tag at the root path
+and the default branch under a preview path. Until both land, the banner
+states the preview status of every page.

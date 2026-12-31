@@ -1,0 +1,1058 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ThomasCrouzet/homelab-evidence-mcp/config.schema.json",
+  "title": "homelab-evidence-mcp configuration",
+  "description": "Use these rules for editor validation. The binary uses more validation rules. Always run this command: homelab-evidence-mcp --config path --validate",
+  "type": "object",
+  "required": ["version", "sources"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "default_window": { "type": "string", "description": "Use a Go duration, for example 1h." },
+        "max_incident_window": { "type": "string" },
+        "max_cron_window": { "type": "string" },
+        "max_log_lines": { "type": "integer", "minimum": 0, "maximum": 500, "description": "A value of 0 uses the default of 100." },
+        "max_evidence_items": { "type": "integer", "minimum": 0, "maximum": 1000, "description": "A value of 0 uses the default of 200." },
+        "max_scope_members": { "type": "integer", "minimum": 0, "maximum": 64, "description": "Upper bound of the member services that one host or dependency-group call reads. A value of 0 uses the default of 16." },
+        "max_incident_response_bytes": {
+          "type": "integer",
+          "minimum": 8192,
+          "maximum": 4194304,
+          "description": "Set the compact incident response budget. The default is 262144 and the maximum is 4194304."
+        },
+        "per_source_timeout": { "type": "string" },
+        "total_timeout": { "type": "string" },
+        "max_log_line_bytes": { "type": "integer", "minimum": 0, "maximum": 16384, "description": "A value of 0 uses the default of 2048 bytes." },
+        "max_body_bytes": { "type": "integer", "minimum": 0, "maximum": 8388608, "description": "A value of 0 uses the default of 2 MiB. The maximum is 8 MiB." },
+        "evidence_cache_ttl": { "type": "string", "description": "Set the local cache TTL for get_evidence." },
+        "evidence_cache_max": { "type": "integer", "minimum": 0, "maximum": 1000, "description": "A value of 0 deactivates the get_evidence cache." },
+        "evidence_cache_max_bytes": {
+          "type": "integer",
+          "minimum": 4096,
+          "maximum": 67108864,
+          "description": "Set the serialized evidence payload budget for get_evidence. The default is 8 MiB and the maximum is 64 MiB. This value is not exact process memory."
+        },
+        "journal_max_entries": { "type": "integer", "minimum": 0, "maximum": 1000, "description": "Set the entry bound of the optional in-memory transition journal. A value of 0 deactivates the journal. This is the default." },
+        "journal_max_bytes": {
+          "type": "integer",
+          "minimum": 4096,
+          "maximum": 67108864,
+          "description": "Set the serialized entry budget of the transition journal. The default is 1 MiB when the journal is enabled. This value is not exact process memory."
+        },
+        "source_cache_ttl": {
+          "type": "string",
+          "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",
+          "description": "The source response cache keeps the same GET responses for a short time. The default is 15s. Use 0s through 5m. A value of 0 deactivates this cache. This value is the default for every source, not a cap on a per-source cache_ttl. The source or collection time supplies the evidence timestamp."
+        },
+        "freshness_profile": {
+          "type": "string",
+          "enum": ["fast", "normal", "slow"],
+          "description": "Set the global freshness profile for the live, recent, and stale age thresholds. fast uses 30s and 2m. normal uses 2m and 15m and keeps the original behavior. slow uses 15m and 1h. A source can override this value with its own freshness_profile. The default is normal."
+        },
+        "source_cache_max_bytes": {
+          "anyOf": [
+            { "type": "integer", "const": 0 },
+            { "type": "integer", "minimum": 65536, "maximum": 268435456 }
+          ],
+          "description": "Set the shared source response body byte budget for one server process. Missing or 0 uses 32 MiB. Explicit values range from 64 KiB to 256 MiB. The value counts cached response body bytes, not map overhead, active requests, or exact process memory."
+        },
+        "max_tool_calls_per_minute": { "type": "integer", "minimum": 0, "maximum": 1000, "description": "A value of 0 uses the default of 120." },
+        "max_source_requests_per_minute": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000,
+          "description": "Bound each source instance to this many requests in a sliding minute. Every source kind uses this limit and a source can override it with max_requests_per_minute. Values 1 through 1000 are accepted. A value of 0 uses 100, and evidence_capabilities reports the effective value."
+        },
+        "max_concurrent_source_requests": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64,
+          "description": "Bound the concurrent upstream requests of each source instance. Every source kind uses this limit and a source can override it with max_concurrent_requests. Values 1 through 64 are accepted. A value of 0 uses 8, and evidence_capabilities reports the effective value."
+        },
+        "max_concurrent_tools": { "type": "integer", "minimum": 0, "maximum": 64, "description": "A value of 0 uses the default of 8." },
+        "max_concurrent_sources": { "type": "integer", "minimum": 0, "maximum": 64, "description": "Bound the collection goroutines of one tool call or doctor run. Values 1 through 64 are accepted. A value of 0 uses the default of 8." },
+        "warn_empty_bindings": { "type": "boolean" }
+      }
+    },
+    "audit": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "file": { "type": "string", "maxLength": 4096, "description": "Set the optional path for the rotating JSONL audit log. The binary sets mode 0600 on Unix. On Windows, use a user-only ACL. The binary does not examine Windows ACLs." },
+        "max_bytes": { "type": "integer", "minimum": 0, "maximum": 104857600, "description": "A value of 0 uses the default of 10 MiB." },
+        "max_files": { "type": "integer", "minimum": 0, "maximum": 20, "description": "A value of 0 uses the default of 3." }
+      }
+    },
+    "tls": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The TLS configuration can include an optional CA bundle. TLS certificate verification is always active.",
+      "properties": {
+        "ca_file": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "description": "The PEM file contains CA certificates that the client adds to the system trust store."
+        }
+      }
+    },
+    "sources": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 64,
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["kind", "base_url"],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["gatus", "docker", "loki", "healthchecks", "beszel", "ntfy", "prometheus", "alertmanager", "metrics", "kubernetes", "proxmox", "proxmox_backup", "opnsense", "adguard_home", "home_assistant", "tailscale", "unifi", "opensearch", "uptime_kuma", "scrutiny", "grafana", "gotify"]
+          },
+          "base_url": {
+            "type": "string",
+            "maxLength": 4096,
+            "format": "uri",
+            "pattern": "^https?://[^\\s/?#@]+(?:/[^\\s?#]*)?$",
+            "description": "Use an absolute http(s) URL. The client keeps path prefixes. It does not accept userinfo, query strings, or fragments."
+          },
+          "api_version": {
+            "type": "string",
+            "pattern": "^v?[0-9]+\\.[0-9]+$",
+            "description": "Use only for a docker source. Add an explicit Engine API prefix such as v1.56 to read routes. Do not also put a version in base_url."
+          },
+          "version_route": {
+            "type": "string",
+            "maxLength": 1024,
+            "pattern": "^$|^/([^/\\s?#\\\\\\x00-\\x1F\\x7F-\\x9F\\xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000][^\\s?#\\\\\\x00-\\x1F\\x7F-\\x9F\\xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]*)?$",
+            "not": { "pattern": "(^|/)\\.\\.?(/|$)" },
+            "description": "Opt in to the upstream version check of --doctor for this source. Use one fixed relative GET path, for example /loki/api/v1/status/buildinfo on a loki source. The path cannot hold a query string, a fragment, whitespace, a control character, a backslash, or a dot segment. An absent or empty value sends no version request. Set it only where the adapter documentation names a safe GET endpoint."
+          },
+          "ca_file": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "Add extra CA trust for this source only. It replaces the global tls.ca_file for this source. TLS hostname verification stays active."
+          },
+          "client_cert_file": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^[^\\x00-\\x1F\\x7F-\\x9F]*[^\\s\\x00-\\x1F\\x7F-\\x9F][^\\x00-\\x1F\\x7F-\\x9F]*$",
+            "description": "Use a PEM certificate chain file for mTLS to this source only. Set client_key_file with it. The file must be a regular file and not a symbolic link. TLS server verification stays active."
+          },
+          "client_key_file": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^[^\\x00-\\x1F\\x7F-\\x9F]*[^\\s\\x00-\\x1F\\x7F-\\x9F][^\\x00-\\x1F\\x7F-\\x9F]*$",
+            "description": "Use the PEM private key file that matches client_cert_file. Set client_cert_file with it. On Unix, let only the owner access the file. Use mode 0600. On Windows, use a user-only ACL. The binary refuses a symbolic link and unsafe permissions at startup."
+          },
+          "allowed_cidrs": {
+            "type": "array",
+            "maxItems": 32,
+            "items": { "type": "string", "description": "Use an IPv4 or IPv6 CIDR. Every dial must resolve to an address in one of these networks." },
+            "description": "Optional per-source dial-time address policy. It mitigates DNS rebinding and limits a source to approved networks. TLS hostname verification stays active."
+          },
+          "max_requests_per_minute": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000,
+            "description": "Override limits.max_source_requests_per_minute for this source. A value of 0 inherits the global limit."
+          },
+          "max_concurrent_requests": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 64,
+            "description": "Override limits.max_concurrent_source_requests for this source. A value of 0 inherits the global limit."
+          },
+          "freshness_profile": {
+            "type": "string",
+            "enum": ["fast", "normal", "slow"],
+            "description": "Override limits.freshness_profile for this source. fast uses 30s and 2m thresholds. normal uses 2m and 15m. slow uses 15m and 1h. An absent value inherits the global profile."
+          },
+          "cache_ttl": {
+            "type": "string",
+            "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",
+            "description": "Override limits.source_cache_ttl for this source. Use 0s through 5m. An absent value inherits the global TTL. A value of 0s disables the source response cache for this source. On a cache hit, observed_at keeps the initial collection time."
+          },
+          "retry": {
+            "type": "object",
+            "required": [
+              "max_attempts"
+            ],
+            "additionalProperties": false,
+            "description": "Repeat a transient GET failure. Retries are disabled when this block is absent. Every attempt counts toward the source rate and concurrency limits.",
+            "properties": {
+              "max_attempts": {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 5,
+                "description": "Total attempts, including the first request. Values 2 through 5 are accepted."
+              },
+              "base_delay": {
+                "type": "string",
+                "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",
+                "default": "200ms",
+                "description": "Wait before the second attempt. Use a Go duration, for example 1.5s. Each later wait doubles, with jitter. Use 10ms through 5s. The default is 200ms."
+              },
+              "max_delay": {
+                "type": "string",
+                "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",
+                "default": "1500ms",
+                "description": "Cap one wait, and cap a Retry-After value. Use a Go duration, for example 1.5s. Use 10ms through 30s and at least base_delay. The default is 1500ms."
+              },
+              "total_timeout": {
+                "type": "string",
+                "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",
+                "default": "2s",
+                "description": "Bound the waits and the repeated attempts, measured from the start of the first attempt. Use a Go duration, for example 1.5s. Use 100ms through 30s. The default is 2s. The source timeout bounds the complete read."
+              }
+            }
+          },
+          "token_env": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+          "token_file": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Use a regular file with a maximum size of 4 KiB. On Unix, let only the owner access the file. Use mode 0600. The binary does not accept files that a group or other users can access. On Windows, use a user-only ACL. The binary does not examine Windows ACLs." },
+          "token_header": {
+            "type": "string",
+            "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$",
+            "description": "Use X-Api-Key by default for Healthchecks. Use Authorization for other sources."
+          },
+          "headers": {
+            "type": "object",
+            "maxProperties": 64,
+            "additionalProperties": { "type": "string", "maxLength": 4096 },
+            "propertyNames": { "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$" },
+            "description": "Use static headers without secrets. Do not use authentication-related names, method or URL override headers, representation or conditional headers, or reserved headers."
+          },
+          "auth": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["scheme"],
+            "description": "Use one declarative authentication scheme. Set only the keys that the scheme reads. Every secret needs a _env or _file reference and at least 8 characters. A literal token, password, or secret key is refused. Do not set auth together with token_env, token_file, or token_header.",
+            "properties": {
+              "scheme": {
+                "type": "string",
+                "enum": ["bearer", "basic", "header", "pve_api_token", "pbs_api_token"],
+                "description": "bearer sends Authorization: Bearer TOKEN. basic sends Authorization: Basic base64(USER:PASSWORD). header sends a custom header with the token as the full value. pve_api_token sends Authorization: PVEAPIToken=TOKENID=SECRET. pbs_api_token sends Authorization: PBSAPIToken TOKENID:SECRET."
+              },
+              "header": {
+                "type": "string",
+                "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$",
+                "description": "The header name for the header scheme. The binary also refuses a reserved name and a name that repeats a static header."
+              },
+              "username": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^[^:\\x00-\\x1F\\x7F-\\x9F]+$",
+                "description": "The basic-auth user name. It is not a secret, and it must not contain a colon."
+              },
+              "token_id": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^[^\\x00-\\x20\\x7F-\\xA0:=]+@[^\\x00-\\x20\\x7F-\\xA0:=@!]+![^\\x00-\\x20\\x7F-\\xA0:=@!]+$",
+                "description": "The PVE or PBS token identifier, for example monitoring@pve!readonly. It is not a secret."
+              },
+              "token_env": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+              "token_file": { "type": "string", "maxLength": 4096, "pattern": "^[^\\x00-\\x1F\\x7F-\\x9F]*[^\\s\\x00-\\x1F\\x7F-\\x9F][^\\x00-\\x1F\\x7F-\\x9F]*$", "description": "Use an owner-only file with a maximum size of 4 KiB. The rules are the same as for token_file of the source." },
+              "password_env": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+              "password_file": { "type": "string", "maxLength": 4096, "pattern": "^[^\\x00-\\x1F\\x7F-\\x9F]*[^\\s\\x00-\\x1F\\x7F-\\x9F][^\\x00-\\x1F\\x7F-\\x9F]*$", "description": "Use an owner-only file with a maximum size of 4 KiB. The rules are the same as for token_file of the source." },
+              "secret_env": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+              "secret_file": { "type": "string", "maxLength": 4096, "pattern": "^[^\\x00-\\x1F\\x7F-\\x9F]*[^\\s\\x00-\\x1F\\x7F-\\x9F][^\\x00-\\x1F\\x7F-\\x9F]*$", "description": "Use an owner-only file with a maximum size of 4 KiB. The rules are the same as for token_file of the source." }
+            },
+            "allOf": [
+              {
+                "if": { "properties": { "scheme": { "const": "bearer" } }, "required": ["scheme"] },
+                "then": {
+                  "propertyNames": { "enum": ["scheme", "token_env", "token_file"] },
+                  "oneOf": [{ "required": ["token_env"] }, { "required": ["token_file"] }]
+                }
+              },
+              {
+                "if": { "properties": { "scheme": { "const": "header" } }, "required": ["scheme"] },
+                "then": {
+                  "required": ["header"],
+                  "propertyNames": { "enum": ["scheme", "header", "token_env", "token_file"] },
+                  "oneOf": [{ "required": ["token_env"] }, { "required": ["token_file"] }]
+                }
+              },
+              {
+                "if": { "properties": { "scheme": { "const": "basic" } }, "required": ["scheme"] },
+                "then": {
+                  "required": ["username"],
+                  "propertyNames": { "enum": ["scheme", "username", "password_env", "password_file"] },
+                  "oneOf": [{ "required": ["password_env"] }, { "required": ["password_file"] }]
+                }
+              },
+              {
+                "if": { "properties": { "scheme": { "enum": ["pve_api_token", "pbs_api_token"] } }, "required": ["scheme"] },
+                "then": {
+                  "required": ["token_id"],
+                  "propertyNames": { "enum": ["scheme", "token_id", "secret_env", "secret_file"] },
+                  "oneOf": [{ "required": ["secret_env"] }, { "required": ["secret_file"] }]
+                }
+              }
+            ]
+          }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "kind": { "const": "healthchecks" } }, "required": ["kind"] },
+            "then": {
+              "anyOf": [
+                { "required": ["token_env"] },
+                { "required": ["token_file"] },
+                { "required": ["auth"] }
+              ]
+            }
+          },
+          {
+            "not": {
+              "required": ["token_env", "token_file"]
+            },
+            "description": "Do not set both token_env and token_file."
+          },
+          {
+            "if": { "required": ["token_header"] },
+            "then": {
+              "anyOf": [
+                { "required": ["token_env"] },
+                { "required": ["token_file"] }
+              ]
+            }
+          },
+          {
+            "not": { "required": ["auth", "token_env"] },
+            "description": "Do not set auth together with token_env. Use one method."
+          },
+          {
+            "not": { "required": ["auth", "token_file"] },
+            "description": "Do not set auth together with token_file. Use one method."
+          },
+          {
+            "not": { "required": ["auth", "token_header"] },
+            "description": "Do not set auth together with token_header. Use one method."
+          },
+          {
+            "if": { "required": ["client_cert_file"] },
+            "then": { "required": ["client_key_file"] },
+            "description": "Set client_key_file together with client_cert_file."
+          },
+          {
+            "if": { "required": ["client_key_file"] },
+            "then": { "required": ["client_cert_file"] },
+            "description": "Set client_cert_file together with client_key_file."
+          }
+        ]
+      }
+    },
+    "services": {
+      "type": "array",
+      "maxItems": 1000,
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+          "display_name": { "type": "string", "maxLength": 256 },
+          "sources": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "gatus": {
+                "type": "object",
+                "required": ["source", "endpoint_key"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "endpoint_key": { "type": "string", "minLength": 1, "maxLength": 256 }
+                }
+              },
+              "docker": {
+                "type": "object",
+                "required": ["source", "container_name"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "container_name": { "type": "string", "minLength": 1, "maxLength": 256 }
+                }
+              },
+              "loki": {
+                "type": "object",
+                "required": ["source", "selector"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "selector": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 512,
+                    "description": "Use a simple selector with equality labels and optional |= or |~ filters. Each label key can occur once. The binary validates the syntax and rejects a repeated key."
+                  },
+                  "retention": {
+                    "type": "string",
+                    "pattern": "^\\+?(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+$",
+                    "description": "The operator-stated retention span of the Loki server, as a Go duration such as 720h. Use 1h through 8760h. Without it, a windowed read reports unknown_history_coverage. A window that starts before the collection time of the read minus this span reports retention_limited. A cache hit keeps the verdict of the original collection."
+                  }
+                }
+              },
+              "healthchecks": {
+                "type": "object",
+                "required": ["source"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "check_name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "description": "Match one check by name or slug. More than one match is an ambiguous_binding error. Prefer check_unique_key or check_uuid for one check."
+                  },
+                  "check_tags": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 32,
+                    "items": { "type": "string", "minLength": 1, "maxLength": 128 }
+                  },
+                  "check_uuid": { "type": "string", "minLength": 1, "maxLength": 256 },
+                  "check_unique_key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "pattern": "^[A-Za-z0-9_-]+$",
+                    "description": "Use the unique_key from a read-only Healthchecks API key. Do not combine it with check_uuid."
+                  },
+                  "status_filter": { "type": "string", "enum": ["up", "down", "grace", "paused", "new"] },
+                  "history_mode": {
+                    "type": "string",
+                    "enum": ["snapshot", "transitions"],
+                    "description": "Use snapshot for current state only. Use transitions to read dated up/down history in windowed failed_crons and incident_context."
+                  }
+                },
+                "anyOf": [
+                  { "required": ["check_name"] },
+                  { "required": ["check_uuid"] },
+                  { "required": ["check_unique_key"] },
+                  { "required": ["check_tags"] }
+                ]
+              },
+              "beszel": {
+                "type": "object",
+                "required": ["source", "system_name"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "system_name": { "type": "string", "minLength": 1, "maxLength": 256 }
+                }
+              },
+              "ntfy": {
+                "type": "object",
+                "required": ["source", "topic"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "topic": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" }
+                }
+              },
+              "prometheus": {
+                "type": "object",
+                "required": ["source", "queries", "metrics", "labels", "step", "retention"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "queries": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 16,
+                    "items": {
+                      "type": "object",
+                      "required": ["name", "query"],
+                      "additionalProperties": false,
+                      "properties": {
+                        "name": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}$" },
+                        "query": { "type": "string", "minLength": 1, "maxLength": 1024 },
+                        "warning_below": { "type": "number" }
+                      }
+                    }
+                  },
+                  "metrics": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "items": { "type": "string", "pattern": "^[A-Za-z_:][A-Za-z0-9_:]{0,255}$" }
+                  },
+                  "labels": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 32,
+                    "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$" }
+                  },
+                  "rules": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "minLength": 1, "maxLength": 128 },
+                    "description": "Name the alerting and recording rules of the service. The adapter reads no rule and no alert without this list."
+                  },
+                  "step": { "type": "string", "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$" },
+                  "retention": { "type": "string", "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$" },
+                  "series_limit": { "type": "integer", "minimum": 1, "maximum": 1000 },
+                  "sample_limit": { "type": "integer", "minimum": 1, "maximum": 1000 }
+                }
+              },
+              "alertmanager": {
+                "type": "object",
+                "required": ["source"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "alert_filter": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 8,
+                    "items": { "type": "string", "minLength": 1, "maxLength": 256 },
+                    "description": "Use Alertmanager matcher expressions for the alerts route. The configuration fixes them, so a tool argument cannot change the query."
+                  },
+                  "silence_filter": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 8,
+                    "items": { "type": "string", "minLength": 1, "maxLength": 256 },
+                    "description": "Use Alertmanager matcher expressions for the silences route. The configuration fixes them, so a tool argument cannot change the query."
+                  }
+                }
+              },
+              "metrics": {
+                "type": "object",
+                "required": ["source", "families", "labels"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "families": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 32,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "pattern": "^[a-zA-Z_:][a-zA-Z0-9_:]{0,199}$" }
+                  },
+                  "labels": {
+                    "type": "array",
+                    "maxItems": 16,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,199}$" }
+                  }
+                }
+              },
+              "kubernetes": {
+                "type": "object",
+                "required": ["source", "namespaces"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "namespaces": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 16,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "maxLength": 63, "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" },
+                    "description": "Allowlist of namespaces. The adapter reads one pod list and one event list for each namespace and never a cluster-wide list."
+                  },
+                  "label_selector": { "type": "string", "maxLength": 256, "description": "Selects the pods. An event is evidence when it names a selected pod, a direct owner of the pod, the owner of that owner, or a workload object of the workloads list. Without a selector, each event of the namespaces is evidence." },
+                  "workloads": {
+                    "type": "array",
+                    "maxItems": 16,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "maxLength": 265, "allOf": [{ "pattern": "^[^/]+/.{1,253}$" }], "pattern": "^(Deployment|ReplicaSet|StatefulSet|DaemonSet|Job|CronJob)/[a-z0-9]([-a-z0-9]*[a-z0-9])?([.][a-z0-9]([-a-z0-9]*[a-z0-9])?)*$" },
+                    "description": "Names the workload objects of the service as Kind/name. The name is a DNS subdomain. An event of a named object is evidence without the get permission on ReplicaSets. An event of another top workload of a known kind does not make the read incomplete."
+                  },
+                  "page_limit": { "type": "integer", "minimum": 1, "maximum": 500 },
+                  "restart_warning": { "type": "integer", "minimum": 1, "maximum": 1000 },
+                  "include_message": { "type": "boolean" },
+                  "event_retention": {
+                    "type": "string",
+                    "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",
+                    "description": "Configured event history bound, from 1h to 168h. A window that starts before this bound is retention_limited."
+                  }
+                }
+              },
+              "proxmox": {
+                "type": "object",
+                "required": ["source"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "nodes": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9.-]{0,62}$" },
+                    "description": "Name the expected cluster nodes. The adapter reports a listed node that is absent as an explicit missing item, and the read is not complete. Without this list the adapter reads every node of the cluster and hides the node names."
+                  },
+                  "guests": {
+                    "type": "array",
+                    "maxItems": 1000,
+                    "uniqueItems": true,
+                    "items": { "type": "integer", "minimum": 1, "maximum": 999999999 },
+                    "description": "Name the guest vmids of the service. Without this list the adapter reads no guest. A guest that is not named is never evidence."
+                  },
+                  "storages": {
+                    "type": "array",
+                    "maxItems": 128,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$" },
+                    "description": "Name the storages of the service. Without this list the adapter reads no storage. A storage on a node outside the node list is not read."
+                  },
+                  "max_guests": { "type": "integer", "minimum": 1, "maximum": 1000, "description": "Bound the guest records of one read. The default is 100." },
+                  "max_storages": { "type": "integer", "minimum": 1, "maximum": 128, "description": "Bound the storage records of one read. The default is 32." },
+                  "task_limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Bound the task records of one window read. The default is 50." },
+                  "task_retention": { "type": "string", "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$", "description": "Set the task history retention of the cluster. Use 1h through 8760h. The default is 168h. A task window always reports retention_limited, because the API does not publish its retention." }
+                }
+              },
+              "proxmox_backup": {
+                "type": "object",
+                "required": ["source", "datastore"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "datastore": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+                    "description": "The one datastore that this binding reads. Task reads pass this name as the fixed store filter."
+                  },
+                  "node": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+                    "description": "The node for the fixed task route. The default is localhost."
+                  },
+                  "task_limit": { "type": "integer", "minimum": 1, "maximum": 200 },
+                  "task_window": {
+                    "type": "string",
+                    "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",
+                    "description": "Cap the time span of one task read. Use 1m through 720h. The default is 168h."
+                  }
+                }
+              },
+              "opnsense": {
+                "type": "object",
+                "required": ["source"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "gateways": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$" },
+                    "description": "Name the gateways that the binding reads. Without this list the adapter reads no gateway."
+                  },
+                  "interfaces": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$" },
+                    "description": "Name the interfaces that the binding reads. Without this list the adapter reads no interface."
+                  },
+                  "services": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$" },
+                    "description": "Name the services that the binding reads. Without this list the adapter reads no service."
+                  }
+                }
+              },
+              "adguard_home": {
+                "type": "object",
+                "required": ["source"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "query_log": {
+                    "type": "boolean",
+                    "description": "Enable the bounded query-log read in incident_context. It is off by default because the query log is household browsing history."
+                  },
+                  "query_log_limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 500,
+                    "description": "Records per query-log page. The default is 100. The adapter reads at most two pages."
+                  },
+                  "query_log_window": {
+                    "type": "string",
+                    "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",
+                    "description": "Cap the time span of one query-log read. Use 1m through 168h. The default is 24h."
+                  },
+                  "query_log_reason": {
+                    "type": "string",
+                    "enum": ["NotFilteredNotFound", "NotFilteredWhiteList", "NotFilteredError", "FilteredBlackList", "FilteredSafeBrowsing", "FilteredParental", "FilteredInvalid", "FilteredSafeSearch", "FilteredBlockedService", "Rewrite", "RewriteEtcHosts", "RewriteRule"],
+                    "description": "Fixed filtering reason that the query-log request sends. A tool argument never changes it."
+                  }
+                }
+              },
+              "home_assistant": {
+                "type": "object",
+                "required": ["source", "entities"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "entities": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "uniqueItems": true,
+                    "description": "Allowlist of entity ids. Each read uses GET /api/states/{entity_id} for these ids only. Do not select person, device_tracker or zone entities: their state is a location.",
+                    "items": {
+                      "type": "string",
+                      "minLength": 3,
+                      "maxLength": 255,
+                      "pattern": "^[a-z0-9]+(_[a-z0-9]+)*\\.[a-z0-9]+(_[a-z0-9]+)*$"
+                    }
+                  },
+                  "history": {
+                    "type": "boolean",
+                    "description": "Enable the bounded history read in incident_context. The default is false."
+                  },
+                  "logbook": {
+                    "type": "boolean",
+                    "description": "Enable the bounded logbook read in incident_context. The adapter reports only the time, the domain and the configured entity, never the text, name or message of an entry. The default is false."
+                  },
+                  "history_retention": {
+                    "type": "string",
+                    "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",
+                    "description": "Set the history retention that the recorder keeps. Use 1h through 720h. The default is 24h. A window that starts before the retention reports retention_limited."
+                  },
+                  "max_window": {
+                    "type": "string",
+                    "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",
+                    "description": "Cap the time span of one history or logbook read. Use 1m through 720h. The default is 24h."
+                  },
+                  "logbook_limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 200,
+                    "description": "Bound the logbook events of one entity read. The default is 100."
+                  }
+                }
+              },
+              "tailscale": {
+                "type": "object",
+                "required": ["source", "devices"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "tailnet": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "pattern": "^(-|[A-Za-z0-9][A-Za-z0-9._-]{0,127})$",
+                    "description": "The tailnet name, or - for the default tailnet of the credential. The default is -."
+                  },
+                  "devices": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" },
+                    "description": "Device identifiers (nodeId or legacy id) that the binding reads from the tailnet device list. A named device that is absent gives an explicit missing item."
+                  }
+                }
+              },
+              "unifi": {
+                "type": "object",
+                "required": ["source", "site", "devices"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "site": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._ -]{0,127}$",
+                    "description": "The UniFi site name or internal reference. The adapter resolves it to a site id on each read."
+                  },
+                  "devices": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "maxLength": 64, "pattern": "^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$" },
+                    "description": "Device names or ids that the binding reads from the site device list. A named device that is absent gives an explicit missing item."
+                  },
+                  "client_count": {
+                    "type": "boolean",
+                    "description": "Read the connected client total count only, with limit 0. The default is false. No client record reaches evidence."
+                  }
+                }
+              },
+              "opensearch": {
+                "type": "object",
+                "required": ["source"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "indices": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 8,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-z0-9][a-z0-9._*-]{0,127}$" },
+                    "description": "Index names of the fixed search. The binding rejects *, _all, and a name that starts with _. Without this list the adapter reads cluster health only."
+                  },
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024,
+                    "description": "Fixed Lucene query string. The adapter wraps it in parentheses and adds an absolute time range. A tool argument never changes it."
+                  },
+                  "time_field": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9@][A-Za-z0-9@._-]{0,127}$",
+                    "description": "Event time field inside _source. The fields list must contain it. A string needs a zone; a number is an epoch in milliseconds."
+                  },
+                  "message_field": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9@][A-Za-z0-9@._-]{0,127}$",
+                    "description": "Field that holds the message text of a log_line item. The fields list must contain it."
+                  },
+                  "product": {
+                    "type": "string",
+                    "enum": ["opensearch", "elasticsearch"],
+                    "default": "opensearch",
+                    "description": "Declared upstream product. opensearch is the default and keeps the present behaviour. elasticsearch is supported from 8.15.0 to 9.6.0, with basic authentication, and its row is unverified."
+                  },
+                  "severity_field": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9@][A-Za-z0-9@._-]{0,127}$",
+                    "description": "Optional severity field. It must be in the fields list and must not be the message field. A dotted path reads a dotted key, nested objects, and an array of objects. An absent value falls back to the common names and then to the text."
+                  },
+                  "fields": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 32,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9@][A-Za-z0-9@._-]{0,127}$" },
+                    "description": "_source allowlist of the search. Other fields never reach the evidence."
+                  },
+                  "size": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 500,
+                    "description": "Record bound of one search. The default is 100."
+                  },
+                  "timeout": {
+                    "type": "string",
+                    "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",
+                    "description": "Server timeout of the search. Use 100ms through 10s. The default is 1s."
+                  },
+                  "terminate_after": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100000,
+                    "description": "Maximum documents a search visits on each shard. The default is 10000."
+                  },
+                  "max_window": {
+                    "type": "string",
+                    "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",
+                    "description": "Cap the time span of one search. Use 1m through 168h. The default is 24h."
+                  }
+                }
+              },
+              "uptime_kuma": {
+                "type": "object",
+                "required": ["source", "slug", "monitors"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "slug": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+                    "description": "The public status page slug. The adapter reads only this page and its heartbeat list."
+                  },
+                  "monitors": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "maxLength": 256, "pattern": "^[^\\x00-\\x1f\\x7f]+$" },
+                    "description": "Published monitor ids or names that the binding reads. A named monitor that is absent gives an explicit missing item."
+                  }
+                }
+              },
+              "scrutiny": {
+                "type": "object",
+                "required": ["source", "disks"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "stale_after": { "type": "string", "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$", "description": "Set the collector-date threshold. Use 1m through 720h. The default is 24h. A stale sample gives a warning and removes the healthy state." },
+                  "disks": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "object",
+                      "required": ["scrutiny_uuid"],
+                      "additionalProperties": false,
+                      "properties": {
+                        "scrutiny_uuid": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The stable primary key of one disk record in the summary map. The adapter never emits this value." },
+                        "label": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", "description": "Optional operator label of the disk. When present, it is the source_id of the item." }
+                      }
+                    },
+                    "description": "Disks that the binding reads from the summary. A named disk that is absent gives an explicit missing item."
+                  }
+                }
+              },
+              "grafana": {
+                "type": "object",
+                "required": ["source"],
+                "anyOf": [
+                  { "required": ["tags"] },
+                  { "required": ["dashboard_uid"] }
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "tags": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 16,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "minLength": 1, "maxLength": 64 },
+                    "description": "Scope the read to annotations with every named tag. Each read uses GET /api/annotations only. The binding must name tags or one dashboard UID. An MCP argument never changes the scope."
+                  },
+                  "dashboard_uid": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                    "description": "Scope the read to one dashboard. The binding must name tags or one dashboard UID. An MCP argument never changes the scope."
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": ["alert", "annotation"],
+                    "description": "Optional annotation type filter sent as type."
+                  },
+                  "include_text": {
+                    "type": "boolean",
+                    "description": "Include bounded, redacted annotation text as an attribute. The default is false. User, login, e-mail, avatar, data, and unnamed dashboard and panel ids are always dropped."
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 200,
+                    "description": "Cap the annotation records of one read. The default is 100. A full page reports truncated."
+                  },
+                  "max_window": {
+                    "type": "string",
+                    "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",
+                    "description": "Cap the time span of one annotations read. Use 1m through 720h. The default is 168h. A clamped window reports truncated."
+                  }
+                }
+              },
+              "gotify": {
+                "type": "object",
+                "required": ["source", "application_id"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+                  "application_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 4294967295,
+                    "description": "The Gotify application id. The adapter reads the message history of this application only."
+                  },
+                  "include_title": {
+                    "type": "boolean",
+                    "description": "Put the message title into the evidence. The default is false."
+                  },
+                  "include_message": {
+                    "type": "boolean",
+                    "description": "Put the message body into the evidence. The default is false."
+                  },
+                  "retention": {
+                    "type": "string",
+                    "pattern": "^[-+]?(?:0|(?:(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$",
+                    "description": "The retention span that the operator states for the server. A window that starts before this span reports retention_limited. A missing value marks every read retention_limited."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "hosts": {
+      "type": "array",
+      "maxItems": 64,
+      "description": "Optional incident scopes. Each host names a fixed set of member services.",
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+          "display_name": { "type": "string", "maxLength": 256 },
+          "members": {
+            "type": "array",
+            "maxItems": 64,
+            "description": "Member service ids. Each id must name a configured service and must appear once.",
+            "items": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" }
+          }
+        }
+      }
+    },
+    "dependency_groups": {
+      "type": "array",
+      "maxItems": 64,
+      "description": "Optional dependency groups. Each group names one upstream dependency that its member services share.",
+      "items": {
+        "type": "object",
+        "required": ["id", "dependency"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+          "display_name": { "type": "string", "maxLength": 256 },
+          "dependency": { "type": "string", "minLength": 1, "maxLength": 256, "description": "A configured service id or a plain operator label." },
+          "members": {
+            "type": "array",
+            "maxItems": 64,
+            "description": "Member service ids. Each id must name a configured service and must appear once.",
+            "items": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" }
+          }
+        }
+      }
+    },
+    "redact": {
+      "type": "array",
+      "maxItems": 128,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "exact": { "type": "string", "maxLength": 4096 },
+          "regex": { "type": "string", "maxLength": 4096 }
+        },
+        "anyOf": [
+          {
+            "required": ["exact"],
+            "properties": { "exact": { "type": "string", "minLength": 1 } }
+          },
+          {
+            "required": ["regex"],
+            "properties": { "regex": { "type": "string", "minLength": 1 } }
+          }
+        ]
+      }
+    }
+  }
+}
