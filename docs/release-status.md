@@ -3,7 +3,7 @@
 The default branch and the latest public release can differ by documentation
 commits.
 
-Project version: 0.4.0
+Project version: 0.5.0
 
 Latest release: v0.4.0
 
@@ -33,7 +33,7 @@ default branch.
 ## Default branch
 
 `main` contains the release and later changes. The source version reports
-`0.4.0`.
+`0.5.0`.
 
 A development build of `main` is available from a clone:
 
