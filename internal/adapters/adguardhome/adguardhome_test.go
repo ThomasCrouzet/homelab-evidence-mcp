@@ -470,7 +470,7 @@ func TestSnapshotOmitsAnUnknownStatusField(t *testing.T) {
 }
 
 func TestSnapshotIncompleteStatusIsPartial(t *testing.T) {
-	for _, body := range []string{`null`, `{}`, `{"running":true}`} {
+	for _, body := range []string{`{}`, `{"running":true}`} {
 		server := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == statusPath {
 				_, _ = w.Write([]byte(body))
@@ -486,6 +486,40 @@ func TestSnapshotIncompleteStatusIsPartial(t *testing.T) {
 			t.Fatalf("body %s must give a partial read with unknown severity: %+v", body, result)
 		}
 	}
+}
+
+// A null body is not a status and not a statistics answer: the route failed,
+// and the item marks that route as absent. When both routes answer null, the
+// read fails instead of naming a DNS state that comes from nothing.
+func TestSnapshotNullBodyIsAFailedRoute(t *testing.T) {
+	t.Run("status route answers null", func(t *testing.T) {
+		server := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == statusPath {
+				_, _ = w.Write([]byte(`null`))
+				return
+			}
+			_, _ = w.Write(fixture(t, "stats-v1.0.3.json"))
+		})
+		result, err := server.client.Snapshot(context.Background(), "dns", Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !result.Partial || result.Items[0].Severity != "unknown" {
+			t.Fatalf("result = %+v, want a partial read with unknown severity", result)
+		}
+		attrs := result.Items[0].Attributes
+		if attrs["status_present"] != false || attrs["running_known"] != false {
+			t.Fatalf("attributes = %v, want status_present=false and running_known=false", attrs)
+		}
+	})
+	t.Run("both routes answer null", func(t *testing.T) {
+		server := newTestServer(t, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`null`))
+		})
+		if _, err := server.client.Snapshot(context.Background(), "dns", Options{}); err == nil {
+			t.Fatal("two null answers must fail the read, not give a DNS state item")
+		}
+	})
 }
 
 func TestSnapshotNeverReportsAStartTimeOf1970(t *testing.T) {

@@ -289,6 +289,13 @@ func (c *Client) readFirmware(ctx context.Context, serviceID string) (routeRead,
 		return out, err
 	}
 	var raw firmwareBody
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		// A null body decodes into a zero struct without an error, so without
+		// this check a route that answered nothing would read as a firmware
+		// status without a word.
+		return out, errors.New("the opnsense firmware response does not decode")
+	}
 	if err := json.Unmarshal(body, &raw); err != nil {
 		return out, errors.New("the opnsense firmware response does not decode")
 	}

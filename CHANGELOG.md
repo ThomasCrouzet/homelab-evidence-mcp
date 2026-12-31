@@ -390,6 +390,12 @@ This file records project changes. Its format uses
 
 ### Fixed
 
+- Do not read an unreadable Home Assistant history or logbook answer as an
+  empty history. An HTML page, an empty body, or JSON of another shape is now a
+  failed route. A real empty array keeps its meaning.
+- Do not name an item from a null answer of the AdGuard Home status and
+  statistics routes or of the OPNsense firmware route. A null or empty answer is
+  now a failed route.
 - Count the evidence items that a response limit removes in `truncated_items`
   for `incident_context`, in the service call and in the host or group scope
   call. The counter now matches the `omitted_items` of the same response. This

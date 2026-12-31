@@ -513,3 +513,40 @@ func TestRequestBudgetKeepsEarlierItems(t *testing.T) {
 		t.Fatalf("partial=%t missing=%t items=%d requests=%d", result.Partial, result.MissingExpected, len(result.Items), len(server.paths))
 	}
 }
+
+// A null firmware body is not a firmware status: the route failed. When no
+// route answers, the read fails instead of naming a state that comes from
+// nothing.
+func TestFirmwareNullBodyIsAFailedRoute(t *testing.T) {
+	t.Run("all routes answer null", func(t *testing.T) {
+		server := &testServer{bodies: map[string]string{
+			FirmwarePath: "null", GatewayPath: "null", InterfacesPath: "null", ServicesPath: "null",
+		}}
+		client := newTestClient(t, server)
+		_, err := client.Read(context.Background(), "svc", Options{
+			Gateways: []string{"WAN_GW"}, Interfaces: []string{"wan"}, Services: []string{"openssh"},
+		})
+		if err == nil {
+			t.Fatal("four null answers must fail the read, not give a firmware item")
+		}
+	})
+	t.Run("firmware answers null next to valid routes", func(t *testing.T) {
+		server := fixtureServer(t)
+		server.bodies[FirmwarePath] = "null"
+		client := newTestClient(t, server)
+		result, err := client.Read(context.Background(), "svc", Options{
+			Gateways: []string{"WAN_GW"}, Interfaces: []string{"wan"}, Services: []string{"openssh"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !result.Partial {
+			t.Fatal("a failed firmware route must make the read partial")
+		}
+		for _, item := range result.Items {
+			if item.Attributes["object"] == "firmware" {
+				t.Fatalf("a null firmware body must not give a firmware item: %+v", item)
+			}
+		}
+	})
+}

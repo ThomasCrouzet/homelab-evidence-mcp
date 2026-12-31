@@ -7,6 +7,7 @@
 package adguardhome
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -319,6 +320,9 @@ func (c *Client) readStatus(ctx context.Context) (statusBody, time.Time, error) 
 	if err != nil {
 		return statusBody{}, time.Time{}, err
 	}
+	if err := checkObjectBody(body, "status"); err != nil {
+		return statusBody{}, time.Time{}, err
+	}
 	var status statusBody
 	if err := json.Unmarshal(body, &status); err != nil {
 		return statusBody{}, time.Time{}, fmt.Errorf("adguard_home status decode: %w", err)
@@ -331,11 +335,28 @@ func (c *Client) readStats(ctx context.Context) (statsBody, time.Time, error, bo
 	if err != nil {
 		return statsBody{}, time.Time{}, err, false
 	}
+	if err := checkObjectBody(body, "statistics"); err != nil {
+		return statsBody{}, time.Time{}, err, false
+	}
 	var stats statsBody
 	if err := json.Unmarshal(body, &stats); err != nil {
 		return statsBody{}, time.Time{}, fmt.Errorf("adguard_home statistics decode: %w", err), false
 	}
 	return stats, observed, nil, len(stats.DNSQueries) == 0
+}
+
+// checkObjectBody refuses an answer that holds no object. A null or empty body
+// decodes into a zero struct without an error, so without this check a route
+// that answered nothing would read as a status without fields.
+func checkObjectBody(body []byte, name string) error {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 {
+		return fmt.Errorf("adguard_home %s decode: empty response", name)
+	}
+	if bytes.Equal(trimmed, []byte("null")) {
+		return fmt.Errorf("adguard_home %s decode: null response", name)
+	}
+	return nil
 }
 
 // Window reads the query-log entries that fall inside the window. The query

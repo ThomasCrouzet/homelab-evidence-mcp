@@ -97,6 +97,11 @@ read ran. It has this behavior:
   local rate limit and the byte limit. A source route that fails, with HTTP 500
   or another code, does not add to `omitted`. The read then reports
   `partial_fetch`, or the route error when it has no item.
+- A history or logbook answer that is not the documented shape is a failed
+  route. The read reports `partial_fetch` with other items, or the route error
+  without an item. An HTML page, an empty body, or JSON of another shape never
+  reads as an empty history. A real empty array keeps its meaning. A damaged
+  element next to a good one is a discarded record, and the good rows stay.
 - A token probe that fails for another reason than 401 proves nothing about the
   token. The read keeps its items, stops the requests that can answer 401, and
   reports a partial read. Without an item, the read fails with the probe error.
