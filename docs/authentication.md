@@ -254,8 +254,13 @@ The private key never enters a request header, a log line, an audit event, a
 tool result, or a cache key. The TLS handshake proves the key without it. The
 built-in redaction rules also remove a PEM private key block from evidence
 text. `TestStdioMtlsClientCert` searches stdout, stderr, the audit file, and
-the error outputs for key material. `TestLockedClientMtlsPermittedRead` proves
-a permitted read. `TestLockedClientMtlsMissingCertRejected` and
+the error outputs for key material. `TestCanaryMTLSKeyMaterialNoLeak`
+searches the tool results, the audit records, the log output, and a rejected
+handshake for the key body lines and the source token. Its fixture requires
+the bearer token, and the rejecting configuration carries the same token, so
+a read that drops the credential fails the test.
+`TestLockedClientMtlsPermittedRead` proves a permitted read.
+`TestLockedClientMtlsMissingCertRejected` and
 `TestLockedClientMtlsUntrustedCertRejected` prove that the server rejects a
 missing or untrusted client certificate.
 `TestLockedClientMtlsServerVerificationActive` proves that the client still

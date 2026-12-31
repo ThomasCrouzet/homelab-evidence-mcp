@@ -8,6 +8,21 @@ This file records project changes. Its format uses
 
 ### Added
 
+- Add secret-canary and trust-marker regression tests. The canary tests
+  inject synthetic values through each authentication scheme, each adapter,
+  the mTLS key material, the transition journal, and the prompt arguments,
+  then search the text content, the structured content, the audit records,
+  and the log output of at least one tool call for each value, and the prompt
+  messages for the prompt argument. The trust-marker tests check that
+  `untrusted` and `redactions_applied` survive the evidence cache read, the
+  cache eviction boundary, the compaction, the response byte budget trim, and
+  the cursor pages, in the struct and in the wire text the host reads, and
+  that a replayed cursor returns the same redacted page. A documentation rule
+  refuses a claim of guaranteed prompt-injection prevention in the pages and
+  in the prompt messages. The rule joins the wrapped lines of a paragraph
+  before it splits the sentences. It decides each sentence alone. It allows
+  an explicit negative form only when the form attaches to the claim word
+  that the claim pattern matched.
 - Add offline memory load tests and document `GOMEMLIMIT`. `make test-load`
   runs load tests with local fixtures and synthetic data. The scenarios cover
   many source instances, a host scope at the configured member limit, and a
@@ -249,6 +264,25 @@ This file records project changes. Its format uses
 
 ### Changed
 
+- Correct the canary tests and the prompt-claim rule after a review. The mTLS
+  test requires the bearer token in its fixture, and the rejecting
+  configuration carries the same token. The canary case of a tool applies the
+  change of every read that the tool drives. A new test expires a real cursor
+  and searches the error outputs for the canaries and the cursor value. The
+  prompt test searches the prompt descriptions. The prompt-claim rule refuses
+  more claim forms, and a bare negative word excuses a claim only when it
+  attaches to the claim word. The rule scans the hand-written site page.
+- Correct the prompt-claim rule and the regression tests after a second
+  review. The rule joins the wrapped lines of a paragraph before it splits
+  the sentences. A claim that a line break hides stays visible, and a wrapped
+  disclaimer stays valid. A negative form excuses a claim only when it
+  attaches to the claim word that the claim pattern matched. Only an article,
+  an auxiliary, or an adverb can sit between them. The new claim forms are a
+  protection that names hardening, a leading no with a modal verb, and a
+  claim of no effect. The compaction test requires one keeper per byte budget
+  above its floor. The journal test compares the entry counts of two reads of
+  one state. The canary file header states what the positive controls prove.
+  SECURITY.md names the service id as the field that the audit record holds.
 - Shorten the README. Move its details to the tool reference, the configuration
   reference, and the installation, operations, and development pages.
 - Give each source its own page with a configuration example, the narrowest
