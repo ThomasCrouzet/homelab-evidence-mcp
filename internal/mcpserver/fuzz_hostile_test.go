@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -72,7 +73,7 @@ func fuzzHostileKind(f *testing.F, name evidence.SourceKind) {
 			for _, problem := range run.problems {
 				t.Errorf("%s: %s", read, problem)
 			}
-			checkHostileAnswer(t, read, body, result)
+			checkHostileAnswer(t, read, run.c.PlainText, body, result)
 			if t.Failed() {
 				return
 			}
@@ -80,15 +81,23 @@ func fuzzHostileKind(f *testing.F, name evidence.SourceKind) {
 	})
 }
 
-// checkHostileAnswer applies the two rules that the rules of every read do
-// not cover. The configured address stays out of the evidence, because an
-// error that quotes the request URL would disclose it. A long slice of the
-// raw payload stays out of the error text, because an error that quotes the
-// body would disclose it.
-func checkHostileAnswer(t *testing.T, read conformanceRead, body string, result conformanceResult) {
+// checkHostileAnswer applies the rules that the rules of every read do not
+// cover. The configured address stays out of the evidence, because an error
+// that quotes the request URL would disclose it. A long slice of the raw
+// payload stays out of the error text, because an error that quotes the body
+// would disclose it. A body that is not valid JSON never reads as ok for a
+// kind that reads JSON, because an answer the adapter cannot read is a failed
+// route and not an empty result. An ok read names no item when the answer
+// holds nothing, because missing data stays missing.
+func checkHostileAnswer(t *testing.T, read conformanceRead, plainText bool, body string, result conformanceResult) {
 	t.Helper()
 	for _, req := range result.requests {
-		host := req.URL.Host
+		// A server-side request keeps the address in the Host header, not in
+		// URL.Host, so the rule reads both.
+		host := req.Host
+		if host == "" {
+			host = req.URL.Host
+		}
 		if host == "" {
 			continue
 		}
@@ -99,14 +108,24 @@ func checkHostileAnswer(t *testing.T, read conformanceRead, body string, result 
 			}
 		}
 	}
-	if len(body) < 64 || result.outcome.Error == "" {
+	if len(body) >= 64 && result.outcome.Error != "" {
+		for _, slice := range []string{body[:32], body[len(body)-32:]} {
+			if strings.Contains(result.outcome.Error, slice) {
+				t.Errorf("%s: the error text quotes the raw payload", read)
+				return
+			}
+		}
+	}
+	if plainText || result.outcome.Status != "ok" || len(result.requests) == 0 {
 		return
 	}
-	for _, slice := range []string{body[:32], body[len(body)-32:]} {
-		if strings.Contains(result.outcome.Error, slice) {
-			t.Errorf("%s: the error text quotes the raw payload", read)
-			return
-		}
+	if !json.Valid([]byte(body)) {
+		t.Errorf("%s: a body that is not valid JSON gives status ok", read)
+		return
+	}
+	trimmed := strings.TrimSpace(body)
+	if result.outcome.ItemCount > 0 && (trimmed == "" || trimmed == "null") {
+		t.Errorf("%s: an ok read names %d items from an answer that holds nothing", read, result.outcome.ItemCount)
 	}
 }
 

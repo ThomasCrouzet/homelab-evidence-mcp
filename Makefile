@@ -99,6 +99,21 @@ fuzz:
 	go test ./internal/adapters/beszel -fuzz=FuzzDecodeSystemPage -fuzztime=5s
 	go test ./internal/adapters/gatus -fuzz=FuzzDecodeEndpointStatuses -fuzztime=5s
 	go test ./internal/adapters/docker -fuzz=FuzzDecodeContainers -fuzztime=5s
+	go test ./internal/mcpserver -run='^FuzzHostileAdguardHome$$' -fuzz='^FuzzHostileAdguardHome$$' -fuzztime=5s
+	go test ./internal/mcpserver -run='^FuzzHostileAlertmanager$$' -fuzz='^FuzzHostileAlertmanager$$' -fuzztime=5s
+	go test ./internal/mcpserver -run='^FuzzHostileGotify$$' -fuzz='^FuzzHostileGotify$$' -fuzztime=5s
+	go test ./internal/mcpserver -run='^FuzzHostileGrafana$$' -fuzz='^FuzzHostileGrafana$$' -fuzztime=5s
+	go test ./internal/mcpserver -run='^FuzzHostileHomeAssistant$$' -fuzz='^FuzzHostileHomeAssistant$$' -fuzztime=5s
+	go test ./internal/mcpserver -run='^FuzzHostileKubernetes$$' -fuzz='^FuzzHostileKubernetes$$' -fuzztime=5s
+	go test ./internal/mcpserver -run='^FuzzHostileOpenSearch$$' -fuzz='^FuzzHostileOpenSearch$$' -fuzztime=5s
+	go test ./internal/mcpserver -run='^FuzzHostileOpnsense$$' -fuzz='^FuzzHostileOpnsense$$' -fuzztime=5s
+	go test ./internal/mcpserver -run='^FuzzHostilePrometheus$$' -fuzz='^FuzzHostilePrometheus$$' -fuzztime=5s
+	go test ./internal/mcpserver -run='^FuzzHostileProxmox$$' -fuzz='^FuzzHostileProxmox$$' -fuzztime=5s
+	go test ./internal/mcpserver -run='^FuzzHostileProxmoxBackup$$' -fuzz='^FuzzHostileProxmoxBackup$$' -fuzztime=5s
+	go test ./internal/mcpserver -run='^FuzzHostileScrutiny$$' -fuzz='^FuzzHostileScrutiny$$' -fuzztime=5s
+	go test ./internal/mcpserver -run='^FuzzHostileTailscale$$' -fuzz='^FuzzHostileTailscale$$' -fuzztime=5s
+	go test ./internal/mcpserver -run='^FuzzHostileUnifi$$' -fuzz='^FuzzHostileUnifi$$' -fuzztime=5s
+	go test ./internal/mcpserver -run='^FuzzHostileUptimeKuma$$' -fuzz='^FuzzHostileUptimeKuma$$' -fuzztime=5s
 
 bench:
 	go test ./internal/evidence ./internal/mcpserver ./internal/adapters/ntfy ./internal/adapters/loki ./internal/redaction -run '^$$' -bench . -benchtime=100x -count=1
