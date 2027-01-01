@@ -43,6 +43,22 @@ func TestVerifyJobChecksReproducibilityAndGeneratesSBOM(t *testing.T) {
 	if repro < build {
 		t.Error("the reproducible build check runs before the build matrix")
 	}
+
+	// The secret scan can leave its report in the checkout, and Go then stamps
+	// the binaries as modified.
+	scan := stepIndex(verify, "Secret scan")
+	clean := stepIndex(verify, "Clean source tree")
+	if scan < 0 || clean < 0 {
+		t.Fatalf("the verify job lacks the secret scan or the clean tree step")
+	}
+	if clean < scan || clean != build-1 {
+		t.Error("the clean tree step does not run after the secret scan and directly before the build matrix")
+	}
+	for _, want := range []string{"rm -f results.sarif", "git status --porcelain", "exit 1"} {
+		if !strings.Contains(verify.Steps[clean].Run, want) {
+			t.Errorf("the clean tree step does not contain %q", want)
+		}
+	}
 	if !strings.Contains(verify.Steps[repro].Run, "set -euo pipefail") {
 		t.Error("the reproducible build check does not stop on the first failure")
 	}

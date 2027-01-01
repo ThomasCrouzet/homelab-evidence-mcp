@@ -122,6 +122,21 @@ jobs:
       - name: MCP interoperability
         run: python3 scripts/interop_check.py "$RUNNER_TEMP/homelab-evidence-mcp-interop"
 
+      - name: Clean source tree
+        # The secret scan can write its report in the checkout. Go stamps a
+        # build from a tree with an untracked file as modified, and the SBOM
+        # step refuses that stamp. Any other change stops the job here.
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f results.sarif
+          changes="$(git status --porcelain)"
+          if [ -n "$changes" ]; then
+            echo "The source tree is not clean before the build:" >&2
+            echo "$changes" >&2
+            exit 1
+          fi
+
       - name: Build matrix
         shell: bash
         env:

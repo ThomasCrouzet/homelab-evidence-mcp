@@ -47,7 +47,7 @@ code. A test fails when the committed bundle differs from the code. The
 command writes `released.sha256` only in a version directory that holds no
 other file. It refuses a non-empty directory without the file, and it never
 rewrites an existing file. It stops with the version-bump message before any
-write when a recorded schema file changed, so it never writes a directory
+write when a recorded file changed, so it never writes a directory
 that disagrees with `released.sha256`. A test refuses a change of a recorded
 schema file under an unchanged `SchemaVersion`. A second test pins the
 digest of `released.sha256` itself. The command finds the repository root

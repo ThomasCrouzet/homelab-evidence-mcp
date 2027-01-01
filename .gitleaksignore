@@ -1,0 +1,4 @@
+# A manual release run scans the complete history. This line of one commit
+# holds a synthetic token, the alphabet and the ten digits, in a redaction
+# test. It is not a credential. The scan keeps every rule for all other lines.
+5a3eba6fc8b1e4c3045c4da07ca2cb7452bd6fb4:internal/adapters/loki/loki_test.go:github-pat:221

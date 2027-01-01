@@ -9,7 +9,7 @@ run needs the tag, so the pages cannot name the new run before the tag exists.
 2. Run `make schema-bundle`. It writes nothing when the committed bundle
    matches the code. The bundle does not record the project version, so a
    version change alone leaves it unchanged. It stops with the version-bump
-   message when a recorded schema file changed.
+   message when a recorded file changed.
 3. Add the `CHANGELOG.md` section for the version.
 4. Set `Project version` in `platforms.md` and in `release-status.md`. Update
    the source version in the `Default branch` text of `release-status.md`.

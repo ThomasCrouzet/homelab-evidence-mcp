@@ -121,8 +121,8 @@ devices and clients routes answered with empty lists, so no device state was
 read. The device mapping, the statistics route, a nonzero client count, and
 pagination stay unproven live. The fixtures stay documented replays with
 synthetic values, and the fixture corpus targets the integration API 11.1.61.
-The read-only key criterion of #247 stays open, and it is a decision of the
-owner.
+The adapter sends GET only. The key itself is not read-only, so the access
+section names the routes that a reverse proxy permits.
 
 The record is in [verification records](../verification-records.md). The
 transcript stays outside the repository.

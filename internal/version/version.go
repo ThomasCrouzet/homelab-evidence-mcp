@@ -28,7 +28,7 @@ func init() {
 // version when its schemas did not change. The server reports it as
 // schema_version in evidence_capabilities, and the versioned schema bundle
 // at schemas/v<SchemaVersion>/ carries it in its manifest. Bump it when the
-// public schemas change. The bundle records the digest of each schema file
+// public schemas change. The bundle records the digest of each file
 // in released.sha256, and a test refuses a change of a recorded file under
 // an unchanged version, so the bundle of a published schema version stays
 // immutable.

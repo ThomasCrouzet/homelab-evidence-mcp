@@ -56,7 +56,7 @@ version. `evidence_capabilities` reports it as `schema_version`. The bundle
 at `schemas/v2/` holds the configuration schema and every tool input and
 output schema. Its manifest records the schema version, the SHA-256 hash of
 each file, and the deprecation list. The file `released.sha256` records the
-digest of each schema file, and a test refuses a change of a recorded file
+digest of each file of the bundle, and a test refuses a change of a recorded file
 under an unchanged schema version. A second test pins the digest of
 `released.sha256` itself, so a deletion and a regeneration cannot move the
 recorded digests. `make schema-bundle` regenerates the bundle, and a test
@@ -87,7 +87,7 @@ published schemas of the bundle.
   `deprecated: true` marker changes a recorded schema file, and a test
   refuses a change of a recorded file under an unchanged version. The entry
   joins the manifest of the new version directory.
-- The removal version is a release tag, for example `v0.5.0`. The field
+- The removal version is a release tag, for example `v1.0.0`. The field
   works in every release before that tag and is absent from it.
 - A removal is a breaking change. It follows the compatibility policy of
   [tool output schemas](tool-output-schemas.md#compatibility-policy).

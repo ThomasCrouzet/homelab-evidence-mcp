@@ -334,9 +334,8 @@ release that the live check used.
   empty lists, so no device state was read, and the device mapping, the
   statistics route, a nonzero client count, and pagination stay unproven live.
   The fixture corpus stays at the integration API 11.1.61. The API key has full
-  controller authority and no read-only role; the read-only key criterion of
-  #247 is a decision of the owner. The adapter reads no client record and no
-  cloud connector host. The first Network release that exposed
+  controller authority and no read-only role. The adapter reads no client
+  record and no cloud connector host. The first Network release that exposed
   `/proxy/network/integration` is not verified
 - **UptimeKuma**:
   Compatibility: live-verified

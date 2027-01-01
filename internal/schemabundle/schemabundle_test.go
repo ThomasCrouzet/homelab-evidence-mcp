@@ -331,7 +331,7 @@ func TestBundleMatchesCommittedFiles(t *testing.T) {
 // its directory, so a change of the recorded digests stays a reviewed code
 // change.
 var releasedDigestsPins = map[string]string{
-	"v2": "0f23a49a99ac67f4954d2c96838bf20f3a57d8de9d8c9d4e07204fa5d7d52098",
+	"v2": "3a837df6fc6b6ffd5edbcb7325cae4e6ec85513f841266fb353eee4b28317063",
 }
 
 // TestReleasedDigestsPinned verifies each committed released.sha256 against
@@ -422,8 +422,7 @@ func TestReleasedDigestsMatch(t *testing.T) {
 				t.Errorf("schemas/%s/%s differs from its recorded digest; bump version.SchemaVersion or restore the file", entry.Name(), name)
 			}
 		}
-		// Every schema file of the directory is listed. The manifest and the
-		// digests file itself are not schema files.
+		// Every file of the directory is listed, but the digests file itself.
 		err = filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
 			if err != nil {
 				return err
@@ -436,7 +435,7 @@ func TestReleasedDigestsMatch(t *testing.T) {
 				return err
 			}
 			rel = filepath.ToSlash(rel)
-			if rel == "manifest.json" || rel == "released.sha256" {
+			if rel == "released.sha256" {
 				return nil
 			}
 			if _, ok := listed[rel]; !ok {
@@ -588,9 +587,8 @@ func TestManifestIntegrity(t *testing.T) {
 
 // TestRecordedDigestProblems checks the comparison of the generated bundle
 // with the recorded digests of a version directory. A matching bundle and a
-// directory without released.sha256 have no problem, and a manifest change
-// alone is not a problem, because the manifest is not recorded. A changed
-// digest, a recorded file that the bundle no longer holds, a generated schema
+// directory without released.sha256 have no problem. A changed manifest, a
+// changed digest, a recorded file that the bundle no longer holds, a generated schema
 // file that the digests do not list, and a malformed line each give one
 // problem with the version-bump correction.
 func TestRecordedDigestProblems(t *testing.T) {
@@ -604,6 +602,7 @@ func TestRecordedDigestProblems(t *testing.T) {
 		return hex.EncodeToString(sum[:]) + "  " + path + "\n"
 	}
 	digests := line(files["config.schema.json"], "config.schema.json") +
+		line(files["manifest.json"], "manifest.json") +
 		line(files["tools/base/a.output.schema.json"], "tools/base/a.output.schema.json")
 	write := func(t *testing.T, content string) string {
 		t.Helper()
@@ -635,8 +634,10 @@ func TestRecordedDigestProblems(t *testing.T) {
 			"tools/base/a.output.schema.json": files["tools/base/a.output.schema.json"],
 			"manifest.json":                   []byte("{\"schema_version\": \"1\", \"deprecations\": []}\n"),
 		}
-		if problems := RecordedDigestProblems(dir, changed); len(problems) != 0 {
-			t.Errorf("a manifest change alone has problems: %v", problems)
+		problems := RecordedDigestProblems(dir, changed)
+		if len(problems) != 1 ||
+			!strings.Contains(problems[0], "schemas/v1/manifest.json differs from its recorded digest") {
+			t.Errorf("a manifest change alone gives %v, want one problem", problems)
 		}
 	})
 	t.Run("changed digest", func(t *testing.T) {
@@ -665,7 +666,8 @@ func TestRecordedDigestProblems(t *testing.T) {
 		}
 	})
 	t.Run("generated file not listed", func(t *testing.T) {
-		dir := write(t, line(files["config.schema.json"], "config.schema.json"))
+		dir := write(t, line(files["config.schema.json"], "config.schema.json")+
+			line(files["manifest.json"], "manifest.json"))
 		problems := RecordedDigestProblems(dir, files)
 		if len(problems) != 1 || !strings.Contains(problems[0], "schemas/v1/tools/base/a.output.schema.json is not listed in released.sha256") {
 			t.Errorf("an unlisted generated file gives %v, want one problem", problems)

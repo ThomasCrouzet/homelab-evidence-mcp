@@ -547,8 +547,7 @@ Endpoints: /v1/info, /v1/sites, /v1/sites/{siteId}/devices,
 Credential scope: an API key of a local administrator, created in the product
   through its own Users API and sent as the X-API-KEY header. The key has full
   controller authority; the product offers no read-only role for the
-  integration API, and the read-only key criterion of #247 is a decision of
-  the owner. The product generated the key, which was stored mode 0600 and
+  integration API. The product generated the key, which was stored mode 0600 and
   never printed.
 Evidence: sanitized transcript VR-0021-unifi.txt, stored outside the
   repository

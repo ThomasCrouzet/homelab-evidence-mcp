@@ -6,818 +6,96 @@ This file records project changes. Its format uses
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-01
+
+This release adds cursors for truncated results, a stated coverage window for
+each source, an optional transition journal, and offline configuration checks.
+It also adds a public schema bundle and an SBOM. The example configurations of
+version 0.4.0 stay valid.
+
+Before the upgrade, read the Loki entry in `Changed`. A Loki binding without
+`retention` now reports incomplete coverage.
+
 ### Added
 
-- Add a release SBOM and a reproducible build gate. The verify job of the
-  release workflow runs `scripts/check-reproducible-build.sh`, which rebuilds
-  the five targets with a fresh build cache and fails when any byte differs
-  from the shipped build. `go run ./cmd/sbom` writes an SPDX 2.3 document,
-  `sbom.spdx.json`, that names the exact source revision, the five release
-  binaries with their targets, the two license files, and every Go module of
-  the build, read from the build information inside the binaries. The document
-  holds no content hash, because the signing job changes the macOS bytes after
-  it is generated. The checksum job adds the document to the final set, so
-  `SHA256SUMS` covers it. The generator refuses a dist directory with a missing
-  or extra file, a binary whose embedded target disagrees with its file name,
-  binaries that disagree on their module list or toolchain, and a build stamped
-  from a dirty tree or from another revision. It copies no local path, no
-  credential, and no build server identity into the document. The release
-  verification page explains how to verify the SBOM, the checksums, and the
-  attestations together.
-- Add an explicit public schema version and a versioned schema bundle.
-  `evidence_capabilities` reports the public schema version as
-  `schema_version`, independent of the project version. `make schema-bundle`
-  writes the configuration schema and every tool input and output schema to
-  `schemas/v2/`, with a manifest that records the schema version, the
-  SHA-256 hash of each file, and the deprecation list. The file
-  `released.sha256` records the digest of each schema file. The generator
-  writes it only in a version directory that holds no other file, refuses a
-  non-empty directory without it, and never rewrites it. A test refuses a
-  change of a recorded file under an unchanged schema version, and a second
-  test pins the digest of `released.sha256` itself. A test in
-  `internal/schemabundle` fails when the committed bundle differs from the
-  code. Stdio tests validate the wire responses of a base
-  session and of a host session against the published bundle files and
-  check that the advertised schemas are the published files. The
-  documentation checks in `internal/docscheck` validate the manifest, the
-  deprecation policy pages, and the bundle directory that the release pages
-  name. Each page of the documentation site carries a preview banner that
-  states it can describe unreleased behavior, and a blank line separates
-  the banner from the page body.
-- Correct the schema bundle and its documentation. The release pages
-  state that each release tag carries the bundle only from the next release,
-  because the earlier tags predate it. The deprecation check requires the
-  field and its removal version on one line, so a policy example alone does
-  not satisfy it. A test ties each deprecation entry to a `deprecated: true`
-  marker of the published schemas and refuses a marker without an entry. The
-  schema bundle generator finds the repository root from the working
-  directory, so a run under `GOFLAGS=-trimpath` works. The schema files keep
-  sorted keys through a canonical serialization, so a library upgrade that
-  reorders keys leaves the bundle unchanged. The preview banner of the
-  release status page carries no link to itself.
-- Add secret-canary and trust-marker regression tests. The canary tests
-  inject synthetic values through each authentication scheme, each adapter,
-  the mTLS key material, the transition journal, and the prompt arguments,
-  then search the text content, the structured content, the audit records,
-  and the log output of at least one tool call for each value, and the prompt
-  messages for the prompt argument. The trust-marker tests check that
-  `untrusted` and `redactions_applied` survive the evidence cache read, the
-  cache eviction boundary, the compaction, the response byte budget trim, and
-  the cursor pages, in the struct and in the wire text the host reads, and
-  that a replayed cursor returns the same redacted page. A documentation rule
-  refuses a claim of guaranteed prompt-injection prevention in the pages and
-  in the prompt messages. The rule joins the wrapped lines of a paragraph
-  before it splits the sentences. It decides each sentence alone. It allows
-  an explicit negative form only when the form attaches to the claim word
-  that the claim pattern matched.
-- Add offline memory load tests and document `GOMEMLIMIT`. `make test-load`
-  runs load tests with local fixtures and synthetic data. The scenarios cover
-  many source instances, a host scope at the configured member limit, and a
-  response at the maximum byte budget. The suite covers the
-  source-cache-enabled and the source-cache-disabled path. The tests assert
-  deterministic correctness and no memory threshold, so CI keeps no flaky
-  memory gate. Set `HEM_LOAD_REPORT_DIR` to an external
-  directory to write one JSON report per scenario. The command refuses a report
-  directory inside the repository before it creates anything. The report
-  records the Go version, the platform, the configuration, and the fixture
-  shape. It records the source revision, the tracked diff and working tree
-  identity hashes, and the race build flag. It records the soft memory limit
-  in force as `gomemlimit_bytes` and the GC parallelism as `gomaxprocs`. It
-  records the journal bounds as `journal_max_entries` and `journal_max_bytes`.
-  It records the peak heap, the peak RSS, the GC activity, and the peak
-  goroutine count. The field `rss_source` records `none`, `failed`, or the RSS
-  read method name. The peak fields cover the whole test process during the
-  scenario window. The report also records the baseline values from before the
-  window: heap alloc, heap sys, RSS, and goroutine count. The fields
-  `heap_alloc_delta_bytes`, `heap_sys_delta_bytes`, `rss_delta_bytes`, and
-  `goroutines_delta` subtract the baseline from the peak. A delta is
-  attributable to the scenario. The goroutine fields exclude the sampler
-  goroutine itself. The GC fields name their
-  basis: `num_gc_delta` and `gc_pause_total_delta_ms` count one scenario, and
-  `gc_cpu_fraction_since_start` counts since the process start. The outcome
-  records the reading count as `readings` and reports `no_readings` when a
-  bundle has no reading, because an empty list must not look healthy. The field
-  `result` takes `pass`, `fail`, or `no_readings`. It
-  records `selection_truncated` and `delivery_complete` from the bundle, so
-  the report names the limit that omitted items. The load tests run in
-  `make test`, `make test-quick`, `make coverage`, `make test-load`, and CI.
-  The report stays outside the repository and holds no raw evidence. The
-  operations page states that `GOMEMLIMIT` is a Go runtime target, not a hard
-  RSS ceiling, and explains how to set and interpret it. It names the
-  `runtime_metrics` field of `evidence_capabilities` as the source of the heap
-  and GC numbers. See `docs/operations.md` and `docs/development.md`.
-- Add an optional in-memory transition journal for snapshot sources.
-  `limits.journal_max_entries` enables it; the default `0` disables it.
-  `limits.journal_max_bytes` bounds its serialized entries and defaults to 1
-  MiB when enabled. The journal records observed state changes of items that
-  an adapter marks as a current snapshot, such as a Docker container state or
-  a Beszel system status. An observed absence of a snapshot object, reported
-  with `found: false`, is its own recorded state. Each entry states
-  `first_observed_at` and `last_observed_at`. A repeated state extends one
-  entry. An observed change closes the old entry at its last real observation
-  and opens a new one. The journal keys one object on the binding that the
-  read covers, not on the display name of the item, so an observed absence
-  closes the open entry of that binding. The `source_id` of an entry stays
-  the display identity of the observation that opened it, and an observation
-  whose display identity is empty still records an entry. The journal infers
-  no transition for a period that the process did not observe, and an
-  observation that reports a time before `started_at` records nothing. A
-  source cache hit, a coalesced wait, a mixed cached read, and a canceled or
-  failed read record no transition. Two services can bind one source. A
-  second concurrent read of that source waits for the in-flight response, so
-  its cache state is mixed and only one of the two reads records.
-  `service_status` carries a `journal` section with `started_at`, the coverage
-  start of the entries, the retained entries of the service,
-  `omitted_entries` for the entries that the response byte budget trimmed, and
-  `evicted_entries` for the entries that the journal bounds evicted. A
-  response omits the section while it holds no entry and no eviction count of
-  the service. The section reads its start time, the entries, and the
-  eviction count under one lock. The budget trims the oldest journal entries
-  before it trims items, also when the cursor fields of a truncated response
-  join the measured payload, and it keeps the largest suffix of entries that
-  fits the budget. When the entry list is empty and the section floor still
-  exceeds the budget, the response drops the whole section, so a journal trim
-  omits no retrieved item and leaves `delivery_complete`, `truncated`, and
-  `byte_budget_truncated` unchanged. Each entry reports its redaction count
-  in `redactions_applied` and the summary truncation of the journal pass in
-  `truncated`. The journal starts empty at process start, evicts the entry
-  with the earliest `first_observed_at` first when its bounds fill, and
-  disappears on exit. It is not persistent history and it does not identify a
-  cause. A restart clears it and moves `started_at`. `evidence_capabilities`
-  reports the journal stats and the `journal_max_entries` limit, and the
-  `journal_max_bytes` limit only while the journal is enabled, so every
-  reported limit value round-trips into a configuration. Its features list
-  names `transition_journal` while the journal is enabled.
 - Add signed cursors for truncated evidence results. `service_status`,
-  `incident_context`, `search_logs`, and `failed_crons` state `has_more: true`
-  and carry a `next_cursor` when item selection or the byte budget omits
-  retained items. Pass the cursor as the `cursor` argument of the same tool to
-  read the next page. A cursor reads no upstream source: it returns a slice of
-  the omitted items from a process-local page store. Each cursor binds to the
-  tool, scope, window, filters, limits, and configuration revision with a
-  process-local HMAC. A forged or expired cursor fails with `invalid_cursor`
-  or `cursor_expired` before any upstream request. A cursor presented with
-  other window, filter, or limit arguments keeps the original query and ignores
-  them. The page store keeps one entry for 5 minutes and bounds the store to 64
-  entries. The page bound derives from the retained item count. A page fails
-  with `response_budget_exceeded` when one item plus the source metadata
-  exceeds the byte budget. Every cursor page states `has_more` and keeps the
-  source outcomes and the coverage flags of the original call, including
-  `omitted_sources` and `byte_budget_truncated`. A page trim defers items to a
-  later page and drops nothing, so it raises no `byte_budget_truncated` flag
-  and adds no loss warning. An empty `cursor` argument counts as no cursor, and
-  the call runs the original query again. A page reports
-  the items that remain omitted after that page, and the first page counts
-  every omitted item. An `incident_context` page keeps the loss warnings of
-  the original call and rebuilds its stale evidence warnings from the items of
-  the page. Pages follow the deterministic evidence order. Every page
-  measures its own payload against the byte budget, so no page exceeds
-  `byte_budget`. In a configuration with hosts or groups, a `service_id` call of
-  `incident_context` paginates, and a host or group call refuses a `cursor`
-  argument with `invalid_arguments`. A response without omitted items omits both
-  fields and keeps its previous byte size. See `docs/tools.md`.
-- Add the opt-in `version_route` source setting. `--doctor` sends a GET
-  request to that fixed path for each source that sets it, and reports the
-  parsed upstream version in the human and JSON output as
-  `upstream_version`. The source retry policy applies, so one run sends up to
-  `retry.max_attempts` requests. The request uses the same locked client,
-  registered destination, and credential headers as the adapter reads of the
-  source, and the existing source limits and the per-source timeout bound it.
-  The read bypasses the source cache. A source without the setting sends no
-  version request. The check is additional information: it does not change
-  the source status, the report completeness, or the exit code. Errors use
-  the source outcome vocabulary and stay redacted. A reported version string
-  is not a live verification; only a sanitized verification record supports a
-  live claim. See `docs/doctor.md`.
-- Expose process-local runtime metrics in `evidence_capabilities` under
-  `runtime_metrics`. The counters cover upstream latency, queue wait, retries,
-  timeouts, budget rejections, decoded bytes, truncated items, redaction work,
-  compaction work, and Go heap and GC statistics. They use logical source names
-  only, have bounded cardinality, and never leave the process. No telemetry or
-  external metrics destination is added. See `docs/tools.md`.
-- Make `limits.max_concurrent_sources` configurable within 1 through 64. The
-  default of 8 keeps the historical behavior. The value bounds the collection
-  goroutines of one tool call or doctor run. See `docs/source-limits.md`.
-- Add non-blocking limit recommendations to `--doctor`. Each recommendation
-  names its measured input from the runtime metrics. The doctor measures the
-  wait of each service from the run start to its pickup by a worker. The
-  queue-wait recommendation fires when the average measured wait reaches 50 ms
-  and the service count exceeds `limits.max_concurrent_sources`. The
-  recommendations never change the configuration and never affect the exit
-  code. See `docs/doctor.md`.
-- Add freshness profiles and per-source cache TTL overrides. The
-  configuration accepts `limits.freshness_profile` with the values `fast`,
-  `normal`, and `slow`, and a per-source `freshness_profile` override. The
-  `normal` profile keeps the original thresholds of 2 and 15 minutes, so an
-  existing configuration keeps its effective values. The server recomputes
-  the time-based categories with the effective thresholds of each source
-  against `retrieved_at`, so a cache hit never marks an old observation as
-  `live`. The recomputation covers an `unknown` category only when the
-  `normal` profile also gives `unknown` for the item, which is the future
-  tolerance case, so a wider profile tolerance applies. Any other `unknown`
-  or `missing` category stays as the adapter set it under every profile. A
-  source can also set `cache_ttl` from `0s` through `5m` to override
-  `limits.source_cache_ttl` for that source only. The global value is a
-  default, not a cap. An absent value inherits the global TTL. A present
-  `freshness_profile` or `cache_ttl` that is empty, null, or not a string is
-  rejected. `evidence_capabilities` reports the effective global thresholds
-  and the effective per-source profile, numeric thresholds, and cache TTL.
-  See `docs/evidence-model.md` and `docs/source-limits.md`.
-- Add the offline `--lint` and `--migrate` commands. `--lint` warns about
-  valid but risky configuration choices with stable codes: a broad CIDR, an
-  unsuitable cache TTL, an unbound source, a duplicate destination, a stated
-  retention below the largest incident window, and a retry budget above the
-  per-source timeout. The cache TTL warning covers the global
-  `limits.source_cache_ttl` and an explicit per-source `cache_ttl` above 1m.
-  The retention warning covers the loki, prometheus,
-  kubernetes, gotify, and home_assistant bindings. For home_assistant the
-  bound is the smaller of the binding `max_window` and
-  `limits.max_incident_window`. It exits `0` without warnings, `1` with
-  warnings or on an output fault, and `2` on an error. `--json` gives a
-  machine-readable report. `--migrate` explains the current schema form of a
-  configuration file and keeps every `_env` and `_file` reference unresolved.
-  The dry-run mode changes no file and prints a no-changes line when the
-  migration edits no value. The migration re-emits the document, so it
-  renormalizes blank lines, the document marker, and flow mapping spacing.
-  With `--output` it writes the migrated document with the rules of `--init`.
-  `--migrate` refuses `--json`, an existing file without `--force`, a
-  `--force` without an `--output`, an explicitly empty `--output`, and a
-  control character in the output path. Both commands send no upstream request
-  and resolve no credential. See `docs/configuration.md`.
-- Add `make test-adapter KIND=<kind>` for a fast per-adapter test run. The
-  command runs the package tests of one adapter, its conformance cases, and
-  the stdio tests that configure a source of the kind. The executable E2E
-  runner accepts `HEM_E2E_KIND` to select one kind. An unknown kind exits 2
-  before any build, with the list of valid kinds. The command does not
-  replace `make test`.
-- Add a NUT UPS evidence profile for the `metrics` adapter. The profile
-  documents one fixed `GET /metrics` exporter pattern and a starting family
-  and label allowlist for battery, runtime, load, and UPS status samples.
-  Synthetic fixtures cover a normal, a low-battery, an unavailable, and a
-  malformed page. See `docs/sources/metrics.md`.
-- Add a ZFS storage evidence profile for the `metrics` adapter. The profile
-  documents one fixed `GET /metrics` exporter pattern and a starting family
-  and label allowlist for pool health, capacity, scrub state, and vdev error
-  samples. Synthetic fixtures cover a healthy, a degraded, an offline, and a
-  scrubbing pool, and a malformed page. See `docs/sources/metrics.md`.
-- Add three static investigation prompts: `investigate_service`,
-  `triage_failed_crons`, and `explain_coverage_gaps`. A client that supports
-  prompts can discover them with `prompts/list` and call them with
-  `prompts/get` over stdio. A client without prompt support keeps the existing
-  tool behavior. Each prompt returns static text that requires the client to
-  inspect source outcomes, their reasons, warnings, freshness, omission
-  fields, and coverage fields before a conclusion, and to keep partial
-  coverage and missing data visible. A source with `complete: true` and
-  `coverage_unknown: true` proves no interval, and an `empty_result` is not
-  health. The texts contain no destination, credential, service topology, or
-  evidence payload, and they never interpolate a caller argument. The prompts
-  do not replace host-side prompt-injection defenses. See `docs/tools.md` and
-  `docs/mcp-hosts.md`.
-- Enforce a versioned attribute schema for each source kind and evidence kind.
-  The server omits undocumented attribute keys and wrong value shapes at
-  collection, before the evidence cache, and counts the omissions in the new
-  `attributes_omitted` item field. The count never names a key or a value. A
-  source kind or evidence kind without a schema fails closed. Cache reads and
-  compaction keep the same decisions. See `docs/attribute-schemas.md`.
-- Add a documentation site with search, built from `docs/`.
+  `incident_context`, `search_logs`, and `failed_crons` return `has_more: true`
+  and a `next_cursor` when a limit omits retained items. Pass the value as the
+  `cursor` argument of the same tool to read the next page. A cursor reads no
+  upstream source and expires after 5 minutes. A host or group call does not
+  paginate. See `docs/tools.md`.
 - Add `covered_start`, `covered_end`, `coverage_unknown`, and `coverage_reason`
   to source outcomes. They state the part of the requested window that each
-  source proves it observed. A partial or empty read reports unknown coverage
-  and never proves health. See `docs/evidence-model.md`.
-- Add an optional `retention` field to the Loki binding. It states the
-  operator-known retention span of the Loki server. See `docs/sources/loki.md`.
-- Add optional per-source `client_cert_file` and `client_key_file` keys for
-  mTLS. The binary refuses a symbolic link and an unsafe key file permission at
-  startup, and it keeps the pair on a dedicated client of that source. TLS
-  server verification stays active. See `docs/authentication.md`.
-- Add an incident scenario gallery to the offline demo. The `-scenario` flag
-  selects one of five local scenarios: a full disk, a failed backup, a DNS
-  outage, clock skew, and a hostile log line. `-scenario list` shows the
-  names. Each scenario runs without credentials or network access. A test
-  compares the output of each scenario with a golden file and checks the
-  printed fields against the tool schemas. See `docs/scenario-gallery.md`.
-- Expose bounded references to the uncertain cross-source order comparisons in
-  `uncertain_order_refs`. Each entry names the positions of two items in the
-  `items` array whose relative order is uncertain. The positions follow the
-  deterministic sort order, not the random opaque item identifiers. The list
-  names every uncertain comparison in timeline order and holds at most 32
-  entries. `uncertain_order_refs_truncated` marks a longer list. The display
-  order is not a causal order. See `docs/evidence-model.md`.
-- Add the decision record for issue #292. It evaluates a per-source circuit
-  breaker with runtime metrics from local fixtures, and it decides not to
-  implement one now. The existing rate, concurrency, timeout, retry, and
-  cache bounds already limit the measured cost of a failing source. See
-  `docs/circuit-breaker-decision.md` and `docs/source-limits.md`.
-- Add live verification records for ten adapters against release v0.4.0, for
-  issue #262. Each record on `docs/verification-records.md` names the release,
-  the adapter source, the upstream version, the read method and endpoints, the
-  credential scope, and the sanitized transcript that stays outside the
-  repository. The checks ran the checksum-verified published v0.4.0 binary
-  against disposable services with synthetic data and generated credentials on
-  a loopback binding. Each record compares the evidence items with the raw
-  upstream response, and the checks covered a wrong credential and a stopped
-  service for gatus, loki, healthchecks, beszel, prometheus, ntfy,
-  alertmanager, uptimekuma, scrutiny, and gotify. Nine of the ten checks used
-  the documented minimum credential scope of their source page. The gotify
-  check used the client token alone, without the documented reverse proxy
-  rule, and its record states the scope that ran. No adapter defect was
-  found. One upstream behavior is now documented: a wrong Beszel token answers
-  HTTP 200 with an empty list, because PocketBase resolves an unsatisfied list
-  rule as a filter, so the adapter reports `unmatched_binding` with
-  `complete: false`. The
-  compatibility rows of the ten adapters in `docs/upstream-fixtures.md` now
-  claim `live-verified` and name their record, and the offline replays stay as
-  proof. The `internal/docscheck` tests follow the new rows: the
-  unsupported-claim cases move to a row that stays unverified, and the
-  release-order walk updates the records page with the release.
-- Add live verification records for seven more adapters against release
-  v0.4.0, for issues #262, #239, #245, and #251. The records VR-0011 through
-  VR-0017 on `docs/verification-records.md` cover metrics (node_exporter
-  v1.13.1), adguardhome (AdGuard Home v1.0.3), grafana (Grafana v13.4.0),
-  homeassistant (Home Assistant Core 2026.12.3), docker (Docker Engine
-  29.10.2, API v1.57), kubernetes (k3s v1.36.8+k3s1), and opensearch
-  (OpenSearch 3.10.1). Each check ran the checksum-verified published v0.4.0
-  binary against a disposable service with generated credentials on a
-  loopback binding. The services ran on the host or in one disposable Lima
-  VM. The services held synthetic data, and each check read the real values
-  of its service. The metrics check read the real counters of the host
-  through a disposable node_exporter. Each record compares the evidence items
-  with the raw upstream response, and each check covered a wrong credential
-  and a stopped service. Six of the seven checks used the documented
-  credential scope of their source page. The kubernetes scope is the Role
-  example of its source page, which adds the optional `get` on `replicasets`
-  to the `list` on `pods` and `events`. The grafana check used a wider scope
-  than the documented minimum, and its record states the scope that ran. No
-  adapter defect was found. The
-  Tailscale row keeps its written reason: the check needs a tailnet account,
-  which is a personal account that the campaign cannot create. The
-  compatibility rows of the seven adapters in `docs/upstream-fixtures.md` now
-  claim `live-verified` and name their record. The `internal/docscheck`
-  unsupported-claim cases now use the Proxmox row, which stays unverified.
-  The grafana fixtures now cover the empty result and the malformed payload,
-  and the replay test of the grafana package reads them.
-- Add the schema bundle and documentation links to the release notes, with a
-  publish gate. The verify job of the release workflow appends two links to
-  the release notes. The links name the immutable schema bundle and the
-  documentation at the release tag. The job writes the links to a file that
-  travels with the notes. The publish job reads the body of the draft
-  release. It refuses to publish when the body does not name both links. The
-  job also refuses a tag that holds no schema bundle directory. The release
-  checklist keeps a confirmation step for the maintainer.
+  source proves it observed. See `docs/evidence-model.md`.
+- Add an optional in-memory transition journal for snapshot sources.
+  `limits.journal_max_entries` enables it, and the default `0` disables it.
+  `service_status` then reports the state changes that the process observed. The
+  journal starts empty and disappears on exit.
+- Add the offline `--lint` and `--migrate` commands. `--lint` warns about valid
+  but risky configuration choices. `--migrate` explains the current schema form
+  and changes no file by default. Both send no upstream request and resolve no
+  credential. See `docs/configuration.md`.
+- Add freshness profiles and a `cache_ttl` override for each source. The default
+  `normal` profile keeps the thresholds of version 0.4.0. See
+  `docs/evidence-model.md` for the profiles and `docs/source-limits.md` for the
+  cache time.
+- Add optional `client_cert_file` and `client_key_file` keys for mTLS on each
+  source. See `docs/authentication.md`.
+- Add an optional `retention` field to the Loki binding. It states the known
+  retention span of the Loki server. See `docs/sources/loki.md`.
+- Add three static investigation prompts: `investigate_service`,
+  `triage_failed_crons`, and `explain_coverage_gaps`. See `docs/mcp-hosts.md`.
+- Add process-local runtime metrics to `evidence_capabilities`, and limit
+  recommendations to `--doctor`. No metric leaves the process.
+- Add the opt-in `version_route` source setting. `--doctor` then reports the
+  version of the upstream service. See `docs/doctor.md`.
+- Make `limits.max_concurrent_sources` configurable from 1 through 64. The
+  default stays 8.
+- Add `uncertain_order_refs` to the timeline. It names the pairs of items whose
+  relative order is uncertain.
+- Add NUT UPS and ZFS storage profiles for the `metrics` adapter. See
+  `docs/sources/metrics.md`.
+- Add five incident scenarios to the offline demo. To see the names, run
+  `go run ./demo -scenario list`. See `docs/scenario-gallery.md`.
+- Add a public schema version and a versioned schema bundle at `schemas/v2/`. It
+  holds the configuration schema and each tool input and output schema.
+  `evidence_capabilities` reports the version as `schema_version`.
+- Add `sbom.spdx.json` to the release files. The release workflow also builds
+  the five binaries two times and stops when a byte differs before the signature.
+  See `docs/release-verification.md`.
+- Add live verification records for 21 adapters. The checks ran the published
+  v0.4.0 binary. The UniFi check read a console with no device. See
+  `docs/verification-records.md`.
+- Add a documentation site with search, one page for each source, and
+  `make test-adapter KIND=<kind>` for a fast test of one adapter.
 
 ### Changed
 
-- Correct the canary tests and the prompt-claim rule after a review. The mTLS
-  test requires the bearer token in its fixture, and the rejecting
-  configuration carries the same token. The canary case of a tool applies the
-  change of every read that the tool drives. A new test expires a real cursor
-  and searches the error outputs for the canaries and the cursor value. The
-  prompt test searches the prompt descriptions. The prompt-claim rule refuses
-  more claim forms, and a bare negative word excuses a claim only when it
-  attaches to the claim word. The rule scans the hand-written site page.
-- Correct the prompt-claim rule and the regression tests after a second
-  review. The rule joins the wrapped lines of a paragraph before it splits
-  the sentences. A claim that a line break hides stays visible, and a wrapped
-  disclaimer stays valid. A negative form excuses a claim only when it
-  attaches to the claim word that the claim pattern matched. Only an article,
-  an auxiliary, or an adverb can sit between them. The new claim forms are a
-  protection that names hardening, a leading no with a modal verb, and a
-  claim of no effect. The compaction test requires one keeper per byte budget
-  above its floor. The journal test compares the entry counts of two reads of
-  one state. The canary file header states what the positive controls prove.
-  SECURITY.md names the service id as the field that the audit record holds.
-- Shorten the README. Move its details to the tool reference, the configuration
-  reference, and the installation, operations, and development pages.
-- Give each source its own page with a configuration example, the narrowest
-  access, and the limits. A test loads each example.
-- Correct the README, the security policy, and the guides against the code of
-  version 0.4.0.
-- Clamp the proven `covered_end` of a windowed read to the latest read time of
-  the matched records. A requested end in the future cannot become a proven
-  coverage end.
 - A windowed Loki read of a binding without `retention` now reports
-  `complete: false` with `unknown_history_coverage`. A window that starts
-  before the stated retention reports `retention_limited`. This changes the
-  wire result of every existing Loki deployment.
-- Reduce hot-path allocations in the redaction engine. The secret-key checks
-  fold case without an allocation. `SanitizeControl` returns clean text
-  without a copy. On an Apple M4 with go1.26.12, `make bench` measures the
-  change against a recorded baseline. The baseline is revision d080834, the
-  parent commit of the optimization. Both sides run the same benchmark file.
-  Allocations per operation fall on every benchmark, and bytes per operation
-  fall with them. The long UTF-8 input falls from 1656 to about 424
-  allocations, and from about 275 KB to 189 KB. The 64 exact rules fall from
-  1906 to 7 allocations, and from about 246 KB to 149 KB. Many regular
-  expressions fall from 2293 to about 347 allocations, and from about 268 KB
-  to 170 KB. Overlapping matches fall from 3223 to about 1622 allocations,
-  and from about 343 KB to 268 KB. The ordinary input falls from 1973 to
-  about 801 allocations, and from about 295 KB to 211 KB. The dense input
-  falls from 2231 to about 2228 allocations, and from about 377 KB to 327 KB.
-  The short field falls from 7 to 6 allocations, and from 1017 B to 550 B.
-  The short clean field falls from 5 to 4 allocations, and from 681 B to
-  601 B. The Loki line falls from 66 to 20 allocations, and from about 8.5 KB
-  to 5.4 KB. The timing columns vary under load, so this entry records the
-  allocation columns only.
-- Add the redaction benchmarks to `make bench`. They cover long UTF-8 input,
-  many exact rules, many regular expressions, overlapping matches, and short
-  fields.
-- Add benchmarks for the byte-budget trimming of `incident_context` to
-  `make bench`. They cover the compact and the default selection, service and
-  host scopes, small byte budgets, and the cache-hit and cache-miss reads of
-  the source cache. The trim benchmarks run 1000 items against a 16384-byte
-  response budget. Each runs three rows: log lines of 200 bytes, of the
-  default 2048 bytes of `limits.max_log_line_bytes`, and of its maximum of
-  16384 bytes. On an Apple M4 with go1.26.12, `make bench` records one
-  compact call at about 43 ms, 108 ms, and 772 ms for the three rows. The
-  slowest default row takes about 615 ms. The compact calls allocate about
-  26 MB, 109 MB, and 846 MB per row. The slowest row stays near one second
-  per call, below the default total timeout of 10 s. The configuration bounds
-  the item count at 1000 and the line size at 16384 bytes, so the trimming
-  code stays unchanged. The fixed-point byte accounting and the selection
-  rules keep their exact behavior.
-- Add tests for the digit growth of `byte_size`, for equal timestamps in the
-  compact selection, and for the omitted source report of a trimmed response.
-- State the missing live record on the Proxmox VE, Proxmox Backup Server,
-  OPNsense, and UniFi Network source pages. Each page names the upstream
-  version and the access that a sanitized live record needs. No read has run
-  against a real appliance, and the pages make no live claim. The record
-  format stays in `docs/verification-records.md`.
+  `complete: false` with `unknown_history_coverage`. A window that starts before
+  the stated retention reports `retention_limited`. Set `retention` on the
+  binding to get a proven coverage.
+- Keep only the documented attributes of each evidence item. The server omits
+  other keys and counts them in `attributes_omitted`. See
+  `docs/attribute-schemas.md`.
+- Limit the proven `covered_end` of a read to its latest read time, so a window
+  that ends in the future proves no future coverage.
+- Reduce the memory allocations of the redaction engine.
+- Shorten the README, and move its details to the documentation pages.
 
 ### Fixed
 
-- Correct the schema bundle documentation and the bundle command. The
-  deprecation policy pages state that a deprecation entry needs a new public
-  schema version, because its required `deprecated: true` marker changes a
-  recorded schema file, and the recorded digests never move. The tool output
-  schema page states that the bundle publishes every tool input and output
-  schema and the configuration schema, and that the attribute schemas keep
-  their own version. The attribute schema page names the attribute schema
-  version explicitly. `make schema-bundle` stops with the version-bump
-  message before any write when a recorded schema file changed, so it never
-  writes a version directory that disagrees with `released.sha256`. A test
-  compares the generated bundle with the recorded digests, and documentation
-  checks refuse the replaced claim forms and require the corrected
-  statements.
-- Do not read an unreadable Home Assistant history or logbook answer as an
-  empty history. An HTML page, an empty body, or JSON of another shape is now a
-  failed route. A real empty array keeps its meaning.
-- Do not name an item from a null answer of the AdGuard Home status and
-  statistics routes or of the OPNsense firmware route. A null or empty answer is
-  now a failed route.
-- Count the evidence items that a response limit removes in `truncated_items`
-  for `incident_context`, in the service call and in the host or group scope
-  call. The counter now matches the `omitted_items` of the same response. This
-  holds in compact mode and for the items that the `max_items` selection
-  removes, not only for the byte budget. A compaction that fails the response
-  budget records no compaction work.
-- Skip the queue wait of a scope read that the ended call context cut short.
-  The counter measures the waits that the concurrency bound causes, not the
-  aborted ones.
-- Correct the limit recommendations of `--doctor`. The timeout recommendation
-  names every limit that can end a read, because the counter counts each
-  cause. The queue-wait target clamps at 64, the largest accepted
-  `max_concurrent_sources` value. The new `raise_tool_budget` recommendation
-  covers tool call budget refusals, which the per-source rows did not cover.
-- Correct the documentation of the runtime metrics. `decoded_bytes` counts
-  response body bytes after decompression. The heap and GC statistics are not
-  the process RSS. `docs/source-limits.md` states that a wait behind a source
-  in-flight ceiling runs inside the HTTP client and stays outside the queue
-  wait counter. `README.md` names the runtime metrics of
-  `evidence_capabilities`, and `docs/configuration-example.md` documents
-  `limits.max_concurrent_sources`.
-- Correct the NUT UPS evidence profile. The setup paragraph now names
-  `--nut.vars_enable`, because the default list of nut_exporter v3.3.0 omits
-  `battery.charge.low`, `battery.runtime`, and `battery.runtime.low`, so the
-  default setup never exports three of the six documented families. The page
-  states that a family the exporter does not export stays absent with no
-  warning. Both profile examples now use `http://`, because neither exporter
-  serves TLS by default. The fixtures carry the complete pool and vdev state
-  sets that the ZFS exporter writes, and the input voltage family uses the
-  name `network_ups_tools_input_voltage` that the NUT exporter writes. The
-  profile allowlists move to `internal/adapters/metrics/profiles.go` as the
-  single source of truth. New tests compare the documented allowlists with
-  the profile allowlists, check that each documented family occurs in a
-  fixture, and replay both profiles through the stdio executable.
+- Do not read an unreadable Home Assistant history or logbook answer as an empty
+  history. An HTML page, an empty body, or JSON of another shape is now a failed
+  route.
+- Do not name an item from a null or empty answer of the AdGuard Home status and
+  statistics routes or of the OPNsense firmware route. The route now fails.
 - Count a Home Assistant entity in `omitted` when its logbook response is above
-  the byte limit. The read was already partial, but the count did not show the
-  entity.
-- State unknown coverage for a windowed read that serves a current snapshot.
-  The read does not enumerate the requested window, so a source date on its
-  records proves no part of it. Only a collection-derived instant proves.
-- Give the cause of a partial read priority over `missing_timestamps` in
-  `coverage_reason`, as `docs/evidence-model.md` states.
-- Report `coverage_unknown` with `empty_result` for a complete read that names
-  an empty result, even when a placeholder item carries a collection-derived
-  time. The placeholder states the absence of records, not an observed instant.
-- Drop a full source outcome when the byte budget cannot hold the source
-  metadata of a service response, as the scope path already does. The response
-  fails closed only when even the empty bundle exceeds the budget.
-- Add the duration pattern to the `retention` field of the Loki binding in
-  `config.schema.json`. Its description states the 1h through 8760h range,
-  which the binary enforces.
-- Evaluate the Loki retention verdict at the collection time of the read. A
-  source cache hit keeps the verdict of the original collection, so two
-  identical calls report the same coverage facts.
-- Evaluate the Prometheus and Kubernetes retention verdict at the collection
-  time of the read, as the Loki read already does. A source cache hit keeps
-  the verdict of the original collection for these kinds too.
-- Count a source with unknown coverage as incomplete in the aggregate
-  factual summary, so an empty result never looks healthy in the summary text.
-- Give `retention_limited` priority over `missing_timestamps` for a snapshot
-  window read whose records carry no usable time, as `docs/evidence-model.md`
-  states.
-- Name the dropped source outcomes in the byte budget warning when the trim
-  drops no item.
-- Show the full permitted keys list of a configuration block in a startup
-  error. The operator-facing message cut the list at 300 runes, which hid keys
-  such as `auth`.
-- Correct the OPNsense `check_run` attribute rule. The adapter emits a
-  boolean that the server derives from the check date of the response. The
-  schema declared a string, so the allowlist omitted the key on each firmware
-  item and counted a false omission. The rule and its table now declare a
-  derived boolean. The conformance suite refuses a normal read whose item
-  omits an attribute.
-- Name the coverage fields and the `reason` field in the three investigation
-  prompt texts. A source with `complete: true` and `coverage_unknown: true`
-  proves no interval, and an `empty_result` is not health. The prompt tests
-  and the interop check now require the coverage phrases, so an omission
-  fails a test.
-- Tighten the duration pattern of the Loki `retention` field in
-  `config.schema.json`. The pattern now refuses a leading minus sign and a
-  bare zero, which the binary already refuses. A pattern cannot bound the sum
-  of the duration components, so the description keeps the 1h through 8760h
-  range, and a parity test documents the remaining gaps between the schema
-  and the binary.
-- Clarify the coverage documentation. `docs/evidence-model.md` names
-  `incident_context` as the tool that drops a source outcome under the byte
-  budget, and states that the aggregate summary counts a `distinct_instants`
-  source as incomplete. The development guides state that the conformance
-  rule keeps the declared executable test of each kind in a fast per-adapter
-  run.
-- Allowlist two synthetic fixture values in the secret scan config. The scan
-  reads the added lines of every commit in its range. The values that earlier
-  commits added to two test files stay visible to it, so a later commit cannot
-  clear them. The new `.gitleaks.toml` extends the default config. Each
-  allowlist names one value, only in its own test file, and only for the
-  generic-api-key rule. Every other value, file, and rule keeps the full
-  default scan.
-- Count every omitted retained line in the `omitted_items` counter of
-  `search_logs`. The fair share of two log sources omitted lines that the
-  counter did not count, so a first response could state `omitted_items: 0`
-  next to `has_more: true` while the page store held the omitted lines. The
-  counter now starts from the collected lines, and the byte loop and the
-  cursor fixpoint keep it equal to the stored omission set. A cursor test
-  with two log sources drains every omitted line.
-- State the page trim policy of cursor pagination. A page delivers the next
-  prefix of the omitted items in the deterministic evidence order, and a page
-  trim defers the newest items of that prefix to a later page instead of
-  dropping them. A page is not a new selection, so the severity-first and
-  per-source drop rules of a fresh call do not apply to it. `docs/tools.md`,
-  `docs/incident-context.md`, and the page handlers state the policy, and a
-  test pins the deferral of the newest item.
-- List the cursor error reasons in `docs/tool-output-schemas.md`. The closed
-  set there omitted `invalid_cursor`, `cursor_expired`, and
-  `cursor_page_limit`, which `docs/tools.md` already listed and the server
-  emits. The reason test now checks the cursor reasons against the documented
-  set.
-- Correct the recovery advice for a page that fails with
-  `response_budget_exceeded`. The items that remain on that page stay
-  unretrievable through the query, and a repeated original query rebuilds the
-  same pages and fails at the same page. `docs/tools.md` now states this and
-  names a narrower window, lower limits, and `max_incident_response_bytes` as
-  the recovery.
-- Name the tools that carry `truncated` on a cursor page. `search_logs` has no
-  `truncated` field, so the last-page sentence in `docs/tools.md` now names
-  `service_status`, `incident_context`, and `failed_crons`, and states that
-  `search_logs` reports the loss through `delivery_complete`,
-  `byte_budget_truncated`, `omitted_items`, and its source outcomes.
-- Describe the returned items in the zero-severity sentence of the
-  `factual_summary`. The sentence claimed that the collected set has no
-  error-severity items, but it counts only the items of one response, and
-  every cursor page repeated the claim. The sentence now describes the
-  returned items.
-- Apply `total_timeout` to cursor pages. The page branch of the four
-  paginated tools returned before the timeout of the call, so a page could
-  run outside the bound that `docs/incident-context.md` states for the whole
-  call. The timeout now starts before the cursor branch, and a test refuses a
-  page under a zero total timeout.
-- Drive capacity eviction of the page store through a tool call in a test. A
-  cursor whose entry was evicted by later calls fails with `cursor_expired`
-  without an upstream request, and a newer cursor still serves its page.
-- Serve a cursor page when the call omits the scope id. The cursor
-  descriptions told the client that the other arguments are ignored, and the
-  input schemas of `failed_crons` and of a scoped `incident_context` require no
-  field, but the page handlers rebuilt the scope from the caller argument and
-  refused a cursor-only call with `invalid_cursor` or with the host or group
-  message. The verified payload now names the scope when the caller omits it,
-  and a caller scope that differs from the signed scope stays refused. The
-  audit event of the page names the service of the payload. The host or group
-  refusal applies only when `host_id` or `group_id` is set, so a call without a
-  cursor and without a scope keeps the scope selection error. The five cursor
-  descriptions, the three prompt texts, `docs/tools.md`, and
-  `docs/incident-context.md` state the scope rule. Tests cover a cursor-only
-  `failed_crons` page and a cursor-only `incident_context` page in a scoped
-  configuration.
-- Bound the page store by bytes. The store bounded its entries to 64 and their
-  lifetime to 5 minutes, but each entry held the omitted items of one call
-  without a byte bound, so 64 truncated calls could reserve far more memory
-  than the evidence cache budget. The store now measures the serialized size of
-  each entry, bounds its total to 8 MiB, and evicts the oldest entry like the
-  entry count. An entry larger than the bound is not stored: the first response
-  drops the cursor fields and keeps the omission counters, like the byte budget
-  fallback. Tests cover the eviction and the refusal through a tool call.
-- Refuse an oversized cursor before it is decoded. The store scanned and
-  decoded the whole argument before the HMAC check, so an oversized argument
-  cost two large allocations. A cursor above 1024 characters now fails with
-  `invalid_cursor` before any allocation. A test verifies that the longest
-  legitimate cursor stays below the bound and that an oversized argument reads
-  no upstream source.
-- Report `invalid_cursor` for a cursor whose signed store identifier is empty.
-  The validation mapped a missing store entry to `cursor_expired`, although no
-  call path signs an empty identifier. The empty identifier now fails as
-  invalid, and a test signs one through the store.
-- Paginate the global scope of `failed_crons` in a test. Every page call in the
-  cursor tests repeated `service_id`, and no test drained the global chain. A
-  test now drains the global scope through cursor-only calls and refuses a
-  `service_id` presented with a global cursor.
-- State the two counter bases of a `search_logs` page. A page restates
-  `item_count` for the items of the page, while its timestamp counters keep the
-  counts of the original call, and no document stated both bases for a page.
-  `docs/tools.md`, `docs/tool-output-schemas.md`, and `docs/evidence-model.md`
-  now state them, and a test pins the bases.
-- Name the cursor fields in the tool descriptions. Only the input field text
-  named the cursor, so a client that read the tool list saw no hint of
-  pagination. The descriptions of the four paginated tools now tell the client
-  to pass `next_cursor` as the cursor argument when `has_more` is true, and a
-  test checks the mention.
-- Correct the Uptime Kuma coverage statement in `docs/upstream-fixtures.md`.
-  The row said that every source reports `retention_limited`, but the adapter
-  sets the flag only in a window read, when the oldest returned heartbeat is
-  later than the window start. A snapshot read reports the latest heartbeat
-  and sets no retention flag. The row now states the window condition. The
-  Tailscale row now gives the written reason that issue #262 accepts: the
-  check needs a tailnet account, which is a personal account. Each source page
-  of the ten live-verified adapters now names its verification record.
-- Correct the Gotify retention statement in `docs/upstream-fixtures.md` and
-  the live record statement in `IMPROVEMENTS.md`. The Gotify row said that
-  every source reports `retention_limited: true`. The adapter sets the flag
-  only when the binding states no `retention` or when the window starts before
-  `now - retention`. `TestWindowRetentionRule` holds that behavior, and the
-  row now states the condition, as `docs/sources/gotify.md` already does.
-  `IMPROVEMENTS.md` said that no live-verified combination is recorded. Ten
-  adapters have a complete record for release v0.4.0 on
-  `docs/verification-records.md`, and the page now states that count.
-- Correct the Gotify credential scope statement in `docs/upstream-fixtures.md`
-  and in record VR-0010 of `docs/verification-records.md`. Both passages said
-  that the non-admin user is the narrowest scope. Gotify has no token scopes,
-  so a client token can also delete messages. `docs/sources/gotify.md` states
-  that the narrowest scope is a reverse proxy rule that permits `GET` on
-  `/application/{id}/message` only. The live check used the client token alone
-  and no proxy. Both passages now state the proxy rule and the credential that
-  the check used.
-- Correct the live record basis in `docs/verification-records.md` and
-  `docs/upstream-fixtures.md`. The records page said that the opt-in live lane
-  can produce the material for a record. The fixtures page made a run of that
-  lane a precondition of a live claim. The lane builds the binary of the
-  working tree and runs only `--validate` and `--doctor --json`, so it produces
-  no evidence item. The records page now states the procedure that produced the
-  ten records. A maintainer ran the published release binary against a
-  disposable service and added each sanitized record by hand. The fixtures page
-  now states that a live claim needs a complete record on the records page, and
-  keeps the lane as a diagnostic.
-- Correct the ntfy coverage statement in `docs/upstream-fixtures.md` and
-  `docs/evidence-model.md`. Both pages said that every source reports
-  `retention_limited`. The evidence reads do, but the doctor clears the flag
-  for a healthy binding, as `docs/doctor.md` states. Both pages now scope the
-  claim to the evidence reads and name the doctor exception.
-- Correct the result lines of records VR-0001, VR-0005, VR-0006, and VR-0010
-  in `docs/verification-records.md`. VR-0005 assigned an item to the rules
-  route. A rule whose health is ok produces no item, and the check compared
-  that read by presence. VR-0001 did not name the `security.basic`
-  configuration of its wrong-credential check. VR-0006 and VR-0010 reported
-  pass for the only evidence read of each source, and that read reported
-  `retention_limited` with `complete` false. Each result line now states what
-  its transcript records.
-- Correct the verification limit statement in `docs/authentication.md`. The
-  page implied that a record proves each vendor scheme it names. VR-0001
-  exercised basic auth only with a wrong password, and VR-0002, VR-0004, and
-  VR-0006 name no scheme. The page now states that a record proves only the
-  scheme and the scope that it names.
-- Correct the live-coverage statements after a review. The live records of
-  this branch added seven matrix rows. They made the count of live-verified
-  adapters on `docs/api-compatibility.md` stale. The count was correct when
-  the page stated it. `docs/platforms.md` stated that no adapter holds
-  live verification. Both pages now state the rule and name no count. A new
-  `internal/docscheck` rule refuses a coverage claim that the matrix count
-  contradicts, and a test keeps each source page equal to the level of its
-  matrix row. The source pages of metrics, docker, kubernetes, adguardhome,
-  and homeassistant now state their live record. The grafana and opensearch
-  rows now state the level of their offline proof. The records page names the
-  appliance adapters that have no record, and states that each check read the
-  real values of its disposable service. The kubernetes access sentence now
-  agrees with its Role example.
-- Re-run the grafana and homeassistant live checks after a review and
-  correct their records. VR-0014 now states the documented minimum scope
-  that ran: a long-lived token of a dedicated non-admin user with the
-  system-read-only group. In Home Assistant 2026.12.3 a user with no group
-  cannot read entity states, and the OAuth password grant no longer exists.
-  VR-0013 states why the minimum fixed role was not tested. The OSS edition
-  of Grafana v13.4.0 exposes no mechanism that assigns a fixed or custom
-  role to a service account, and fine-grained assignment needs Grafana
-  Enterprise or Cloud. The re-run used the published v0.4.0 binary against
-  disposable services on a loopback binding and compared each evidence item
-  with the raw response. The Access sections of the grafana and
-  home-assistant pages and the example configuration state the observed
-  permission model.
-- Correct the page-level guard of the live claims rule. The pattern now
-  reads a bare live-verified statement and skips a match that a negation
-  word precedes in the same sentence. A false live claim on the page of an
-  unverified row now fails the source page test, and the mutant tests prove
-  both directions.
-- Correct the live-coverage rule and the page-level guard after a review.
-  The coverage rule now refuses a count claim that puts the live-verified
-  word before the word "adapters", such as "22 live-verified adapters", and
-  a universal claim that every adapter holds live verification when the
-  matrix has an unverified row. The page-level guard now reads the noun form
-  "live verification", and the negation rule keeps "No live verification
-  exists" out. The platforms page now states that an adapter record names no
-  target, so it fills no target cell. The Added entry of this section now
-  states the correct count of checks that used the documented credential
-  scope.
-- Correct the live-record count statement after a review. The verification
-  limits of `docs/authentication.md` stated a count of live records that the
-  records page had already passed. The page now states the rule and names no
-  count. The coverage rule of `internal/docscheck` now refuses a count claim
-  of live records that the record sections contradict. The mutant tests prove
-  both directions.
-- Complete the live records and their offline proof after a review. The
-  records page states the exception of the metrics check in its own sentence.
-  Record VR-0014 now names the group assignment command of its user recipe
-  and states the inconclusive service route probe that its transcript records.
-  The replay test of the homeassistant adapter reads the documented not-found
-  fixture, and a new test replays the committed OpenMetrics counter unit
-  vector. The two synthetic grafana fixtures carry no version in their file
-  names, as the provenance file and the matrix row state.
-- Correct the compatibility claim of `README.md` and the missing-record
-  wording after a review. The README said that compatibility comes from
-  versioned fixtures and not from live servers, but seventeen matrix rows are
-  live-verified. It now states the fixture proof of every adapter and the
-  live-verified rows. The four appliance pages and their matrix rows said
-  that no record is possible. That wording closed the record criterion of
-  issues #241, #242, #243, and #247. They now state that no record exists yet
-  and that the record stays open in its issue. Record VR-0011 names its rerun
-  transcript. VR-0016 states the loopback binding of its check. VR-0014
-  states the inconclusive service route probe again, as its transcript
-  records. The coverage rule of `internal/docscheck` now refuses a sentence
-  that denies a live source. It also refuses a sentence that states that no
-  record is possible on availability grounds. The unverified-adapter test
-  requires one sentence that names the adapter and states its missing record.
-  The mutant tests prove both directions.
-- Correct the claims about the documentation at a release tag. The pages
-  state that the bundle and the documentation at a tag match that source
-  revision, not that release. The tag keeps the previous release in its
-  release fields until its run exists.
-- Refuse a schema bundle whose configurations advertise different tools. The
-  generator stops when the base and the scoped configuration advertise
-  different tool names, so a tool that only one configuration advertises
-  cannot leave the bundle without a message.
-- Name the versioned path in the bundle copy of the configuration schema.
-  The copy carries the `$id` of its own directory instead of the `$id` of the
-  mutable repository-root file. The public schema version is now 2, and the
-  bundle directory is `schemas/v2/`. The v1 directory of this branch was
-  never published, so it is replaced.
-- Name the schema file in a deprecation entry. The marker check keys a
-  deprecated marker by its schema file and its property name, so two files
-  can deprecate properties with the same name. It refuses one file that marks
-  two properties with the same name, because an entry cannot name them apart.
-- Remove the SBOM file in the clean target. `make clean` removes
-  `dist/sbom.spdx.json` with the other release files, so a leftover file
-  cannot make the reproducible build check stop on a file set difference. A
-  test reads the clean target and checks every file of the release set.
-- Compare every entry in the reproducible build check. The script compares
-  two empty directories as equal, and it lists every entry below the top
-  directory, so a subdirectory on either side is compared. The self-test
-  covers the empty and the nested cases.
-- Compare the binary list of the SBOM generator with the Makefile. A test
-  reads the TARGETS list of the Makefile. It refuses a target that the
-  generator does not name, and a binary that the Makefile does not build.
-- Correct the SBOM generator and its verification page. The generator stops
-  on a release file that names no SPDX identifier. A test ties the release
-  file list to the identifier list, and a test proves the refusal. The module
-  check states the comparison after replacement. `go version -m` prints the
-  original path of a replaced module on the `dep` line and the replacement on
-  the `=>` line. The SBOM names the replacement.
-- Correct the schema documentation and pin the schema version form. The
-  compatibility page holds a Deprecated fields section that states that no
-  field is deprecated today. The tool output page states that the scoped test
-  falls back to the base files for the tools that hold no scoped file. A test
-  pins the one-line form of `const SchemaVersion` that the release notes step
-  reads with sed.
-- Record the deferral of the release-versioned documentation site. The
-  landing path still serves the default-branch pages, because the tooling of
-  `main` refuses the `docs/` tree of the latest release `v0.4.0`. The scheme
-  of `site/README.md` stays the plan. It becomes buildable from the first
-  release tag that carries the site tooling with its own documentation.
+  the byte limit.
+- Drop a full source outcome when the byte budget cannot hold the source metadata
+  of a service response. The response failed before.
+- Show the full list of permitted keys of a configuration block in a startup
+  error.
 
 ## [0.4.0] - 2026-12-23
 
