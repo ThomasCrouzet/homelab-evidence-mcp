@@ -2,10 +2,10 @@
 
 ## Current release
 
-The latest public release `v0.4.0` is mutable because repository immutability
+The latest public release `v0.5.0` is mutable because repository immutability
 is disabled. Its assets have build-provenance attestations from the release
-workflow. A `SHA256SUMS` file from the same mutable release does not
-independently authenticate the assets.
+workflow and include `sbom.spdx.json`. A `SHA256SUMS` file from the same
+mutable release does not independently authenticate the assets.
 
 Verify an asset against its attestation:
 
@@ -68,8 +68,8 @@ claim keeps the release that its record tested. The steps are in the
 Each release candidate carries `sbom.spdx.json`, an SPDX 2.3 JSON document. The
 verify job generates it with `go run ./cmd/sbom` from the built binaries. The
 dist directory must hold the complete release set, including `LICENSE.txt` and
-`THIRD_PARTY_LICENSES.txt`. The first release that carries the document is the
-first release after this change. Release `v0.4.0` predates it.
+`THIRD_PARTY_LICENSES.txt`. The first release that carries the document is
+`v0.5.0`.
 
 The document names:
 

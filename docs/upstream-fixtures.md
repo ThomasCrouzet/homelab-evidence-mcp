@@ -35,9 +35,10 @@ Each row states the compatibility level, the upstream version, and the
 evidence. A live-verified row states the release of this project that the check
 ran, for example `Compatibility: live-verified on v0.4.0`. It is valid only with
 a complete verification record for the same release. A new release does not
-change the row. Every other row states `Compatibility: unverified`. `Evidence:` names the fixture, or the identifier
-of the record. `Upstream version:` is the version that the fixture follows, or
-the version of the service that the live check read.
+change the row. Every other row states `Compatibility: unverified`. `Evidence:`
+names the fixture, or the identifier of the record. `Upstream version:` is the
+version that the fixture follows, or the version of the service that the live
+check read.
 
 - **Gatus**:
   Compatibility: live-verified on v0.4.0

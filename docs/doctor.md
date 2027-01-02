@@ -37,7 +37,7 @@ The JSON output has this shape:
 
 ```json
 {
-  "version": "0.4.0",
+  "version": "0.5.0",
   "transport": "stdio",
   "readonly": true,
   "services_count": 2,

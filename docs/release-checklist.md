@@ -31,7 +31,8 @@ after the tag until the pages name the new release.
 3. Set the build and fixture cells to the new tag. Use `none` for a target that
    the run does not prove.
 4. Set `Latest release`, the release date, and the `go install` example in
-   `release-status.md`.
+   `release-status.md`. Add the release to the feature table. Update the
+   `Current release` section of `release-verification.md`.
 5. Keep each live claim and each record at the release that it names. A live
    claim moves to the new release only after a live check with that release. Add
    the new record to `verification-records.md`, and name it in the adapter row.
@@ -40,6 +41,9 @@ after the tag until the pages name the new release.
    and the documentation at `docs/` of the new tag. The release workflow
    adds both links to the notes, and the publish job refuses to publish a
    release without them.
+8. Merge the commit. The merge deploys the documentation site. The root of the
+   site then serves the new release, and `/preview/` serves `main`. Confirm that
+   the root names the new version.
 
 If the release run fails, do not name its tag on these pages. Correct the
 defect and start this checklist again with a new version.
