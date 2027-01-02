@@ -5,7 +5,7 @@ commits.
 
 Project version: 0.5.1
 
-Latest release: v0.5.0
+Latest release: v0.5.1
 
 The project version comes from `internal/version/version.txt`. The latest
 release is the release that [platform validation](platforms.md) describes. A test
@@ -14,7 +14,7 @@ values can differ from each other between a version change and its release.
 
 ## Latest public release
 
-The latest public release is `v0.5.0`, published 2027-01-01. This release is
+The latest public release is `v0.5.1`, published 2027-01-02. This release is
 mutable. Its assets have build-provenance attestations and include an SBOM.
 
 The earlier `v0.2.0` tag has no GitHub release. Its release gate stopped on a
@@ -24,7 +24,7 @@ publishes the same feature set.
 Use the release when you need a tagged, published version:
 
 ```bash
-go install github.com/ThomasCrouzet/homelab-evidence-mcp/cmd/homelab-evidence-mcp@v0.5.0
+go install github.com/ThomasCrouzet/homelab-evidence-mcp/cmd/homelab-evidence-mcp@v0.5.1
 ```
 
 `@latest` resolves to the newest published module tag. It does not install the
@@ -70,7 +70,7 @@ tag. The [release checklist](release-checklist.md) lists the step.
 
 ## Feature availability
 
-| Capability | v0.1.3 | v0.3.0 | v0.4.0 | v0.5.0 |
+| Capability | v0.1.3 | v0.3.0 | v0.4.0 | v0.5.x |
 | --- | --- | --- | --- | --- |
 | Seven MCP tools over stdio | Yes | Yes | Yes | Yes |
 | Apple-signed and notarized macOS binaries | No | Yes | Yes | Yes |
