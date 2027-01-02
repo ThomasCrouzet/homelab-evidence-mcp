@@ -1,5 +1,9 @@
 name: Docs
 
+# The site has two parts. The root is the documentation of the latest published
+# release, and /preview/ is the documentation of main. The tooling of main
+# builds both. A release that GITHUB_TOKEN publishes starts no workflow, so the
+# commit that updates docs/ after a release deploys the new root.
 on:
   push:
     branches: [main]
@@ -34,6 +38,32 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Resolve the latest release
+        # A tag exists before its release run passes, so ask for the latest
+        # published release. Each other answer stops the run.
+        id: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "The latest release has no valid version tag." >&2
+            exit 1
+          fi
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+          printf 'The site root documents %s.\n' "$tag"
+
+      - name: Checkout the release content
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: refs/tags/${{ steps.release.outputs.tag }}
+          path: release-content
+          persist-credentials: false
 
       - name: Setup Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -46,28 +76,45 @@ jobs:
         working-directory: site
         run: npm ci
 
-      - name: Test the docs sync step
+      - name: Test the site tooling
         working-directory: site
         run: npm test
 
-      - name: Build the site
-        # The build copies docs/ into the site and fails on a broken link.
+      - name: Build the release documentation
+        # Each build fails on a broken link. This build empties site/dist, so
+        # the preview build comes second.
         working-directory: site
+        env:
+          DOCS_CHANNEL: release
+          DOCS_VERSION: ${{ steps.release.outputs.tag }}
+          DOCS_CONTENT_ROOT: ${{ github.workspace }}/release-content
         run: npm run build
 
+      - name: Build the preview documentation
+        working-directory: site
+        env:
+          DOCS_CHANNEL: preview
+        run: npm run build
+
+      - name: Check the combined site
+        working-directory: site
+        env:
+          DOCS_VERSION: ${{ steps.release.outputs.tag }}
+        run: npm run finish
+
       - name: Configure Pages
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
 
       - name: Upload the site
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site/dist
 
   deploy:
     name: deploy to GitHub Pages
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: [build]
     runs-on: ubuntu-latest
     timeout-minutes: 10

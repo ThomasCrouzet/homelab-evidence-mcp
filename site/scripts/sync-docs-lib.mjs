@@ -1,10 +1,11 @@
-// Copy docs/**/*.md into the Starlight content directory at build time.
-// docs/ stays the only source. Generated files are gitignored.
+// Write the Astro source tree of one channel at build time. docs/ of the
+// content root stays the only source. The step writes only in the gitignored
+// build directory of the channel, so it cannot change a tracked file.
 import {
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
-  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -13,7 +14,10 @@ import {
 import path from 'node:path';
 
 import { uncoveredSlugs } from '../nav.mjs';
-import { BASE, BRANCH, REPO, SITE } from '../site.constants.mjs';
+import { BRANCH, PREVIEW_BASE, REPO, SITE } from '../site.constants.mjs';
+import { walk } from './walk.mjs';
+
+export { walk };
 
 export class SyncError extends Error {
   constructor(errors) {
@@ -41,8 +45,13 @@ export const LLMS_FULL_SOURCES = [
   'docs/tools.md',
   'SECURITY.md',
 ];
-// Hand-written files in the content directory. The sync step keeps them.
-const KEEP = new Set(['index.mdx']);
+const LANDING = 'site/src/content/docs/index.mdx';
+// The pages that state the latest release. The commit after a release updates
+// them, so at a tag they still name the previous release.
+const LATE_PAGES = new Set(['release-status', 'platforms', 'verification-records']);
+// An absolute link to a file of the default branch. It would stay on that
+// branch after the release.
+const BRANCH_FILE = new RegExp(`${REPO}/(blob|tree|edit)/${BRANCH}/`);
 
 export function stripMarkdown(text) {
   return text
@@ -145,8 +154,67 @@ function splitTarget(target) {
   return [rest.split('?')[0], hash];
 }
 
+// Return the banner that names the channel of a page. An empty slug is the
+// landing page. A blank line ends the banner, so the first paragraph of the
+// page does not render inside the callout.
+function banner(slug, channel) {
+  if (channel.name === 'preview') {
+    const lines = ['> **Preview.** This page tracks the default branch. It can describe unreleased behavior.'];
+    // The release status page names the release itself, so it has no link.
+    if (slug !== 'release-status') {
+      lines.push(
+        `> The [release status](${channel.base}/release-status/) page names the latest release and the current development schema bundle.`,
+      );
+    }
+    return `${lines.join('\n')}\n\n`;
+  }
+  const { version, previewSlugs } = channel;
+  const target = previewSlugs.has(slug) ? `${PREVIEW_BASE}/${slug}/` : `${PREVIEW_BASE}/`;
+  if (LATE_PAGES.has(slug)) {
+    return [
+      `> **Release ${version}.** This page is older than the publication of ${version}, so it names the previous release.`,
+      `> The [current page](${target}) gives the state after the publication.\n\n`,
+    ].join('\n');
+  }
+  return [
+    `> **Release ${version}.** This page describes ${version}.`,
+    `> The [preview](${target}) describes the default branch.\n\n`,
+  ].join('\n');
+}
+
+// Only a preview page has an edit link, because a tag cannot change.
+function editUrl(rel, channel) {
+  return `editUrl: ${channel.name === 'preview' ? `${REPO}/edit/${channel.ref}/${rel}` : 'false'}`;
+}
+
+// Convert the hand-written landing page. The tooling owns the banner and the
+// edit link. The landing page of v0.5.0 and of earlier trees holds both, so
+// remove them first.
+export function convertLanding(text, ctx) {
+  const errors = [];
+  const fail = (message) => errors.push(`${LANDING}: ${message}`);
+  const match = /^---\n([\s\S]*?\n)---\n([\s\S]*)$/.exec(text.replace(/\r\n/g, '\n'));
+  if (!match) {
+    fail('no frontmatter');
+    return { content: text, errors };
+  }
+  const front = match[1].replace(/^editUrl:.*\n/m, '');
+  const body = match[2].replace(/^> \*\*Preview\.\*\*.*\n(?:>.*\n)*\n?/m, '');
+  if (/\*\*Preview\.\*\*|tracks the default branch/.test(body)) fail('states the channel, but the tooling owns that text');
+  if (BRANCH_FILE.test(body)) fail(`links to a file of ${BRANCH}`);
+  const imports = /^\s*(?:import .*\n)*/.exec(body)[0];
+  const content = [
+    `---\n${front}${editUrl(LANDING, ctx.channel)}\n---\n\n`,
+    imports.trim() && `${imports.trim()}\n\n`,
+    banner('', ctx.channel),
+    body.slice(imports.length).trimStart(),
+  ].join('');
+  return { content, errors };
+}
+
 // Convert one docs page. Return { slug, title, description, content, errors }.
 export function convertPage(relPath, text, ctx) {
+  const { channel } = ctx;
   const errors = [];
   const fail = (message) => errors.push(`docs/${relPath}: ${message}`);
   const slug = relPath.replace(/\.md$/, '');
@@ -177,6 +245,7 @@ export function convertPage(relPath, text, ctx) {
 
   const rewrite = (match, bang, label, target, title2) => {
     const keep = (value) => `${bang}[${label}](${value}${title2})`;
+    if (BRANCH_FILE.test(target)) fail(`use a relative link to a repository file: ${target}`);
     if (/^(https?:|mailto:|<)/.test(target)) return match;
     if (bang && label.trim() === '') fail(`image without alt text: ${target}`);
     if (target.startsWith('#')) {
@@ -203,9 +272,9 @@ export function convertPage(relPath, text, ctx) {
         if (hash && !(ctx.anchors.get(targetSlug) ?? new Set()).has(hash)) {
           fail(`broken anchor in ${target}`);
         }
-        return keep(`${ctx.base}/${targetSlug}/${suffix}`);
+        return keep(`${channel.base}/${targetSlug}/${suffix}`);
       }
-      return keep(`${ctx.base}/docs-files/${inner}${suffix}`);
+      return keep(`${channel.base}/docs-files/${inner}${suffix}`);
     }
     if (bang) {
       fail(`image must live in docs/: ${target}`);
@@ -216,7 +285,7 @@ export function convertPage(relPath, text, ctx) {
       return match;
     }
     const kind = ctx.repoIsDir(repoPath) ? 'tree' : 'blob';
-    return keep(`${ctx.repoUrl}/${kind}/${ctx.branch}/${repoPath}${suffix}`);
+    return keep(`${REPO}/${kind}/${channel.ref}/${repoPath}${suffix}`);
   };
 
   let previousLevel = 1;
@@ -248,36 +317,11 @@ export function convertPage(relPath, text, ctx) {
     `title: ${JSON.stringify(pageTitle)}`,
     `description: ${JSON.stringify(pageDescription)}`,
     ...(override.title ? ['sidebar:', `  label: ${JSON.stringify(title)}`] : []),
-    `editUrl: ${ctx.repoUrl}/edit/${ctx.branch}/docs/${relPath}`,
+    editUrl(`docs/${relPath}`, channel),
     '---',
     '',
   ].join('\n');
-  // Every page of this site tracks the default branch, so each page states
-  // that it can describe unreleased behavior and points to the release
-  // status page, which names the latest release and the current development
-  // schema bundle. The release status page names the release itself, so its
-  // banner carries no link to itself. A blank line ends the banner, so the
-  // first paragraph of the page does not render inside the preview callout.
-  const bannerLines = [
-    '> **Preview.** This page tracks the default branch. It can describe unreleased behavior.',
-  ];
-  if (slug !== 'release-status') {
-    bannerLines.push(
-      `> The [release status](${ctx.base}/release-status/) page names the latest release and the current development schema bundle.`,
-    );
-  }
-  const banner = [...bannerLines, '', ''].join('\n');
-  return { slug, title: pageTitle, description: pageDescription, content: front + banner + content, errors };
-}
-
-export function walk(dir, base = dir) {
-  const files = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) files.push(...walk(full, base));
-    else files.push(path.relative(base, full).split(path.sep).join('/'));
-  }
-  return files;
+  return { slug, title: pageTitle, description: pageDescription, content: front + banner(slug, channel) + content, errors };
 }
 
 // List slugs per top-level sidebar group, in sidebar order.
@@ -299,7 +343,14 @@ function groupSlugs(sidebar, slugs) {
   });
 }
 
-function llmsText(sidebar, pages) {
+// One line that tells a machine reader which version the file documents.
+function channelLine(channel) {
+  return channel.name === 'preview'
+    ? 'This file documents the default branch. It can describe unreleased behavior.'
+    : `This file documents release ${channel.version}.`;
+}
+
+function llmsText(sidebar, pages, channel) {
   const bySlug = new Map(pages.map((page) => [page.slug, page]));
   const out = [
     '# homelab-evidence-mcp',
@@ -309,13 +360,15 @@ function llmsText(sidebar, pages) {
     `Source: ${REPO}`,
     `Releases: ${REPO}/releases/latest`,
     '',
+    channelLine(channel),
+    '',
   ];
   for (const group of groupSlugs(sidebar, [...bySlug.keys()])) {
     if (!group.slugs.length) continue;
     out.push(`## ${group.label}`, '');
     for (const slug of group.slugs) {
       const page = bySlug.get(slug);
-      out.push(`- [${page.title}](${SITE}${BASE}/${slug}/): ${page.description}`);
+      out.push(`- [${page.title}](${SITE}${channel.base}/${slug}/): ${page.description}`);
     }
     out.push('');
   }
@@ -338,13 +391,13 @@ function absoluteTarget(sourceRel, target, ctx) {
   if (resolved.startsWith('docs/')) {
     const inner = resolved.slice('docs/'.length);
     if (inner.endsWith('.md')) {
-      return `${SITE}${BASE}/${inner.replace(/\.md$/, '')}/${suffix}`;
+      return `${SITE}${ctx.channel.base}/${inner.replace(/\.md$/, '')}/${suffix}`;
     }
-    return `${SITE}${BASE}/docs-files/${inner}${suffix}`;
+    return `${SITE}${ctx.channel.base}/docs-files/${inner}${suffix}`;
   }
   if (!ctx.repoExists(resolved)) return target;
   const kind = ctx.repoIsDir(resolved) ? 'tree' : 'blob';
-  return `${REPO}/${kind}/${BRANCH}/${resolved}${suffix}`;
+  return `${REPO}/${kind}/${ctx.channel.ref}/${resolved}${suffix}`;
 }
 
 // Rewrite inline links outside code spans and fences. The raw sources use
@@ -368,6 +421,8 @@ function llmsFullText(entries, ctx) {
     `Source: ${REPO}`,
     `Releases: ${REPO}/releases/latest`,
     '',
+    channelLine(ctx.channel),
+    '',
     'This file concatenates the README, the quickstart, the installation, client, configuration, and tool pages, and the security policy. The build generates it from the repository sources. Do not edit it.',
     '',
   ];
@@ -377,11 +432,12 @@ function llmsFullText(entries, ctx) {
   return out.join('\n');
 }
 
-export function runSync({ repoRoot, sidebar, seo = {} }) {
-  const docsDir = path.join(repoRoot, 'docs');
-  const siteDir = path.join(repoRoot, 'site');
-  const outDir = path.join(siteDir, 'src', 'content', 'docs');
-  const publicDir = path.join(siteDir, 'public');
+export function runSync({ channel, siteDir, sidebar, seo = {} }) {
+  const { contentRoot, buildDir } = channel;
+  const docsDir = path.join(contentRoot, 'docs');
+  const srcDir = path.join(buildDir, 'src');
+  const outDir = path.join(srcDir, 'content', 'docs');
+  const publicDir = path.join(buildDir, 'public');
   const files = walk(docsDir);
   const markdown = files.filter((file) => file.endsWith('.md'));
 
@@ -395,20 +451,18 @@ export function runSync({ repoRoot, sidebar, seo = {} }) {
   }
 
   const ctx = {
-    base: BASE,
-    repoUrl: REPO,
-    branch: BRANCH,
+    channel,
     docsFiles: new Set(files),
     anchors,
     seo,
-    repoExists: (rel) => existsSync(path.join(repoRoot, rel)),
-    repoIsDir: (rel) => statSync(path.join(repoRoot, rel)).isDirectory(),
+    repoExists: (rel) => existsSync(path.join(contentRoot, rel)),
+    repoIsDir: (rel) => statSync(path.join(contentRoot, rel)).isDirectory(),
   };
 
   const errors = [];
   const pages = [];
   for (const [file, text] of sources) {
-    if (file === 'index.md' || file === '404.md') errors.push(`docs/${file} would replace a site page`);
+    if (/^(index|404|preview)\.md$|^preview\//.test(file)) errors.push(`docs/${file} would replace a site page`);
     const page = convertPage(file, text, ctx);
     errors.push(...page.errors);
     pages.push(page);
@@ -419,16 +473,25 @@ export function runSync({ repoRoot, sidebar, seo = {} }) {
   for (const slug of uncoveredSlugs(pages.map((page) => page.slug), sidebar)) {
     errors.push(`docs/${slug}.md is not in the sidebar (site/nav.mjs)`);
   }
-  for (const rel of LLMS_FULL_SOURCES) {
-    if (!ctx.repoExists(rel)) errors.push(`llms-full.txt names a missing file: ${rel}`);
+  // The list belongs to the default branch. A tag can be older than an entry,
+  // so only the preview channel requires every file.
+  const skipped = LLMS_FULL_SOURCES.filter((rel) => !ctx.repoExists(rel));
+  if (channel.name === 'preview') {
+    for (const rel of skipped) errors.push(`llms-full.txt names a missing file: ${rel}`);
   }
+  const landing = convertLanding(readFileSync(path.join(contentRoot, LANDING), 'utf8'), ctx);
+  errors.push(...landing.errors);
   if (errors.length) throw new SyncError(errors);
 
-  // Remove old generated pages. Keep the hand-written site pages.
+  // Write the source tree again, so that no old page stays in it.
+  rmSync(srcDir, { recursive: true, force: true });
+  rmSync(publicDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
-  for (const entry of readdirSync(outDir)) {
-    if (!KEEP.has(entry)) rmSync(path.join(outDir, entry), { recursive: true, force: true });
+  for (const tool of ['content.config.ts', 'content/i18n']) {
+    cpSync(path.join(siteDir, 'src', tool), path.join(srcDir, tool), { recursive: true });
   }
+  cpSync(path.join(siteDir, 'public'), publicDir, { recursive: true });
+  writeFileSync(path.join(outDir, 'index.mdx'), landing.content);
   for (const page of pages) {
     const target = path.join(outDir, `${page.slug}.md`);
     mkdirSync(path.dirname(target), { recursive: true });
@@ -436,22 +499,23 @@ export function runSync({ repoRoot, sidebar, seo = {} }) {
   }
 
   const assetDir = path.join(publicDir, 'docs-files');
-  rmSync(assetDir, { recursive: true, force: true });
   for (const file of files.filter((name) => !name.endsWith('.md'))) {
     const target = path.join(assetDir, file);
     mkdirSync(path.dirname(target), { recursive: true });
     copyFileSync(path.join(docsDir, file), target);
   }
 
-  mkdirSync(publicDir, { recursive: true });
-  writeFileSync(path.join(publicDir, 'llms.txt'), llmsText(sidebar, pages));
+  writeFileSync(path.join(publicDir, 'llms.txt'), llmsText(sidebar, pages, channel));
   const llmsFull = llmsFullText(
-    LLMS_FULL_SOURCES.map((rel) => [rel, readFileSync(path.join(repoRoot, rel), 'utf8')]),
+    LLMS_FULL_SOURCES.filter((rel) => !skipped.includes(rel)).map((rel) => [
+      rel,
+      readFileSync(path.join(contentRoot, rel), 'utf8'),
+    ]),
     ctx,
   );
   if (!/^[\x09\x0a\x20-\x7e]*$/.test(llmsFull)) {
     throw new SyncError(['llms-full.txt contains a character outside printable ASCII']);
   }
   writeFileSync(path.join(publicDir, 'llms-full.txt'), llmsFull);
-  return { slugs: pages.map((page) => page.slug), assets: files.length - markdown.length };
+  return { slugs: pages.map((page) => page.slug), assets: files.length - markdown.length, skipped };
 }
