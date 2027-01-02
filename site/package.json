@@ -13,6 +13,7 @@
     "dev": "astro dev",
     "prebuild": "npm run sync",
     "build": "astro build",
+    "finish": "node scripts/finish-site.mjs",
     "preview": "astro preview",
     "test": "node --test scripts/*.test.mjs"
   },

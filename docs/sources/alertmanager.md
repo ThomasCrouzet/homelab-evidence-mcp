@@ -44,7 +44,7 @@ on the three routes of the adapter.
 ## Behavior
 
 The Alertmanager adapter reads alerts and silences. The live record VR-0007
-checked it against a real server. The adapter has this behavior:
+checked release v0.4.0 against a real server. The adapter has this behavior:
 
 - The adapter sends `GET /api/v2/status`, then `GET /api/v2/alerts` and
   `GET /api/v2/silences`. Both reads use the same three routes. The client

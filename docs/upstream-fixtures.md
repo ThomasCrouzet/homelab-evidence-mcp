@@ -5,12 +5,14 @@ replays from live execution. The fixture review date is 2026-11-05 for Gatus,
 Docker, Loki, Healthchecks, Beszel, and ntfy, 2026-12-22 for all other
 adapters, 2026-12-29 for the metrics profile fixtures, and 2026-12-31 for the
 captured node_exporter fixture. The live checks of
-release v0.4.0 ran on 2026-12-31. A live-verified row names its record, and
-the record states the check date.
+release v0.4.0 ran on 2026-12-31. A live-verified row names the tested release
+and its record, and the record states the check date.
 
 ## Verification levels
 
-- **Live verified**: the check ran against a disposable real service.
+- **Live verified**: the named release of this project read a disposable real
+  service. The level is a dated fact about that release. It says nothing about a
+  later release.
 - **Documented replay**: a versioned fixture follows the identified upstream
   release or official API document. Tests replay it offline with synthetic
   values.
@@ -30,14 +32,16 @@ a sanitized verification record supports a live claim.
 ## Matrix
 
 Each row states the compatibility level, the upstream version, and the
-evidence. `Compatibility: live-verified` is valid only with a complete
-verification record for the current release. Every other row states
-`Compatibility: unverified`. `Evidence:` names the fixture, or the identifier
-of the record. The version is the release that the fixture follows, or the
-release that the live check used.
+evidence. A live-verified row states the release of this project that the check
+ran, for example `Compatibility: live-verified on v0.4.0`. It is valid only with
+a complete verification record for the same release. A new release does not
+change the row. Every other row states `Compatibility: unverified`. `Evidence:`
+names the fixture, or the identifier of the record. `Upstream version:` is the
+version that the fixture follows, or the version of the service that the live
+check read.
 
 - **Gatus**:
-  Compatibility: live-verified
+  Compatibility: live-verified on v0.4.0
   Upstream version: Gatus v5.38.0
   Evidence: live record VR-0001; the documented replay of
   `internal/adapters/upstream/testdata/gatus/statuses-v5.38.0.json` stays as
@@ -48,7 +52,7 @@ release that the live check used.
   route needs the full basic auth credential, because Gatus has no read-only
   scope. No per-endpoint token scope exists to check
 - **Docker Engine**:
-  Compatibility: live-verified
+  Compatibility: live-verified on v0.4.0
   Upstream version: API v1.57 (docker-v29.10.2)
   Evidence: live record VR-0015; the documented replay of
   `internal/adapters/upstream/testdata/docker/containers-v1.56.json`
@@ -61,7 +65,7 @@ release that the live check used.
   read proved one container item, a wrong credential, and a stopped service.
   The versioned fixture stays at API v1.56; the live check ran API v1.57
 - **Loki**:
-  Compatibility: live-verified
+  Compatibility: live-verified on v0.4.0
   Upstream version: Loki v3.7.9
   Evidence: live record VR-0002; the documented replay of
   `internal/adapters/upstream/testdata/loki/query-range-v3.7.9.json` stays as
@@ -72,7 +76,7 @@ release that the live check used.
   service. The v0.4.0 binding has no retention key, because that key was added
   after v0.4.0. No live tenant check ran
 - **Healthchecks**:
-  Compatibility: live-verified
+  Compatibility: live-verified on v0.4.0
   Upstream version: Healthchecks v5.0.3 (Management API v3)
   Evidence: live record VR-0003; the documented replay of
   `internal/adapters/upstream/testdata/healthchecks/checks-v3-readonly.json`
@@ -83,7 +87,7 @@ release that the live check used.
   a stopped service fail. observed_at stays the snapshot collection time, and
   the adapter calls no ping route
 - **Beszel**:
-  Compatibility: live-verified
+  Compatibility: live-verified on v0.4.0
   Upstream version: Beszel v0.21.1 (PocketBase records API)
   Evidence: live record VR-0004; the documented replay of the two pages under
   `internal/adapters/upstream/testdata/beszel/`, with synthetic coverage of
@@ -97,7 +101,7 @@ release that the live check used.
   not publish the `systems` or `data` pagination wrappers, and no live
   pagination check ran
 - **Prometheus**:
-  Compatibility: live-verified
+  Compatibility: live-verified on v0.4.0
   Upstream version: Prometheus v3.17.0
   Evidence: live record VR-0005; the documented replay of the six responses
   under `internal/adapters/upstream/testdata/prometheus/` stays as offline
@@ -108,7 +112,7 @@ release that the live check used.
   the item mapping, a wrong credential, and a stopped service. No scrape
   target is queried, and no TLS check ran
 - **ntfy**:
-  Compatibility: live-verified
+  Compatibility: live-verified on v0.4.0
   Upstream version: ntfy v2.37.2
   Evidence: live record VR-0006; the documented replay of
   `internal/adapters/upstream/testdata/ntfy/replay-v2.37.2.ndjson` stays as
@@ -120,7 +124,7 @@ release that the live check used.
   short-lived cache. The doctor clears the flag for a healthy binding.
   No live retention boundary check ran
 - **Alertmanager**:
-  Compatibility: live-verified
+  Compatibility: live-verified on v0.4.0
   Upstream version: Alertmanager v0.35.1 (API v2)
   Evidence: live record VR-0007; the documented replay of the four files under
   `internal/adapters/upstream/testdata/alertmanager/`, with synthetic coverage
@@ -132,7 +136,7 @@ release that the live check used.
   an equality matcher, because a regex filter answers an empty list. The API
   does not return a resolved alert, so no live read can watch a recovery
 - **Metrics**:
-  Compatibility: live-verified
+  Compatibility: live-verified on v0.4.0
   Upstream version: text 0.0.4, OpenMetrics 1.0.0 (node_exporter 1.13.1)
   Evidence: live record VR-0011; the documented replays under
   `internal/adapters/upstream/testdata/metrics/` stay as offline proof:
@@ -152,7 +156,7 @@ release that the live check used.
   narrowest scope. No live OpenMetrics 1.0 read ran; the live exporter served
   Prometheus text 0.0.4
 - **Kubernetes**:
-  Compatibility: live-verified
+  Compatibility: live-verified on v0.4.0
   Upstream version: k3s v1.36.8+k3s1 (Kubernetes v1.36.8)
   Evidence: live record VR-0016; the documented replay of the pod and event
   lists under `internal/adapters/upstream/testdata/kubernetes/` stays as
@@ -168,7 +172,7 @@ release that the live check used.
   wrong token, and a stopped service. A deleted pod is absent from a list and
   the corpus does not prove its deletion. No live event read ran
 - **Proxmox**:
-  Compatibility: live-verified
+  Compatibility: live-verified on v0.4.0
   Upstream version: Proxmox VE 9.3.1 (API viewer)
   Evidence: live record VR-0019; the documented replay of the four files under
   `internal/adapters/upstream/testdata/proxmox/` stays as offline proof
@@ -186,7 +190,7 @@ release that the live check used.
   (`PVE/API2/Tasks.pm`, lines 196-197), and that a running task has no `endtime`
   (same file, line 233).
 - **ProxmoxBackup**:
-  Compatibility: live-verified
+  Compatibility: live-verified on v0.4.0
   Upstream version: Proxmox Backup Server 4.2.0-1
   Evidence: live record VR-0018; the documented replay of the eight route and
   task fixture files under
@@ -211,7 +215,7 @@ release that the live check used.
   (`src/api2/node/tasks.rs`, lines 550-572), and that a running task has no
   state, so it has no end time.
 - **OPNsense**:
-  Compatibility: live-verified
+  Compatibility: live-verified on v0.4.0
   Upstream version: OPNsense 26.7
   Evidence: live record VR-0020; the documented replay of the six files under
   `internal/adapters/upstream/testdata/opnsense/`, with synthetic coverage of a
@@ -235,7 +239,7 @@ release that the live check used.
   `/api/core/system/status`, a log route, or a route that needs `POST`. The
   firmware state is as fresh as the last `firmware check`
 - **AdGuardHome**:
-  Compatibility: live-verified
+  Compatibility: live-verified on v0.4.0
   Upstream version: AdGuard Home v1.0.3
   Evidence: live record VR-0012; the documented replay of the files under
   `internal/adapters/upstream/testdata/adguard-home/` stays as offline proof.
@@ -251,7 +255,7 @@ release that the live check used.
   scope. Versions `0.107.x` and `0.108.0-b.x` were not read and are not
   claimed. No live query-log read ran
 - **HomeAssistant**:
-  Compatibility: live-verified
+  Compatibility: live-verified on v0.4.0
   Upstream version: Home Assistant Core 2026.12.3
   Evidence: live record VR-0014; the documented replay of the fixtures under
   `internal/adapters/upstream/testdata/homeassistant/` stays as offline
@@ -281,7 +285,7 @@ release that the live check used.
   configured `login_attempts_threshold`. The adapter sends at most two 401
   answers for one read.
 - **OpenSearch**:
-  Compatibility: live-verified
+  Compatibility: live-verified on v0.4.0
   Upstream version: OpenSearch 3.10.1
   Evidence: live record VR-0017; the documented replay of the fixtures under
   `internal/adapters/upstream/testdata/opensearch/`, with synthetic coverage of
@@ -312,7 +316,7 @@ release that the live check used.
   `fields` variants are not verified. The adapter reads no local API and calls
   no write route.
 - **UniFi**:
-  Compatibility: live-verified
+  Compatibility: live-verified on v0.4.0
   Upstream version: UniFi Network 10.6.109 (UniFi OS Server 6.0.27)
   Evidence: live record VR-0021; the documented replay of the seven files under
   `internal/adapters/upstream/testdata/unifi/`, with synthetic coverage of
@@ -338,7 +342,7 @@ release that the live check used.
   record and no cloud connector host. The first Network release that exposed
   `/proxy/network/integration` is not verified
 - **UptimeKuma**:
-  Compatibility: live-verified
+  Compatibility: live-verified on v0.4.0
   Upstream version: Uptime Kuma 2.5.13 (public status page)
   Evidence: live record VR-0008; the documented replay of
   `internal/adapters/upstream/testdata/uptimekuma/status-page-2.5.13.json` and
@@ -355,7 +359,7 @@ release that the live check used.
   heartbeat is later than the window start. A snapshot read reports the latest
   heartbeat and sets no retention flag
 - **Scrutiny**:
-  Compatibility: live-verified
+  Compatibility: live-verified on v0.4.0
   Upstream version: Scrutiny v0.11.0
   Evidence: live record VR-0009; the documented replay of the summary and
   health fixtures under `internal/adapters/upstream/testdata/scrutiny/`, with
@@ -370,7 +374,7 @@ release that the live check used.
   handler, and a failed health route holds raw driver text that the adapter
   never reports
 - **Grafana**:
-  Compatibility: live-verified
+  Compatibility: live-verified on v0.4.0
   Upstream version: Grafana v13.4.0 (annotations list)
   Evidence: live record VR-0013; the documented replay of
   `internal/adapters/upstream/testdata/grafana/annotations-v13.4.0.json`, with
@@ -396,7 +400,7 @@ release that the live check used.
   history of a state change, never the current alert state. Only
   `incident_context` is served. The adapter calls no write route
 - **Gotify**:
-  Compatibility: live-verified
+  Compatibility: live-verified on v0.4.0
   Upstream version: gotify/server v3.2.0 (message history)
   Evidence: live record VR-0010; the documented replay of the paged, empty,
   and not-found fixtures under `internal/adapters/upstream/testdata/gotify/`,
@@ -466,9 +470,9 @@ make test-live
 The lane runs `--validate` and `--doctor --json`, records the revision,
 environment, binary version, exit codes and result outside the repository, and
 never uploads them. Normal CI does not run it. The lane is a diagnostic. The
-matrix must not claim live verification for a version until a complete record
-for that version is on the [verification records](verification-records.md)
-page.
+matrix must not claim live verification for an upstream version or for a
+release of this project until a complete record for both is on the
+[verification records](verification-records.md) page.
 
 ## Adding a fixture
 

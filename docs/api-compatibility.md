@@ -7,7 +7,7 @@ Other versions can be compatible without project support.
 
 The versioned corpus and its verification levels are in
 [upstream fixtures](upstream-fixtures.md). Each adapter row that claims live
-verification names a record on
+verification names the tested release and a record on
 [verification records](verification-records.md). The read-only credential scope
 is an operator responsibility and a documented gap, not a result that HTTP GET
 alone provides.
@@ -64,9 +64,9 @@ fails when the committed bundle differs from the code. The generator writes
 `released.sha256` only in a version directory that holds no other file, and
 it refuses a non-empty directory without the file.
 
-From the next release, each release tag keeps its own copy of `schemas/` and
-`docs/`. A tag never changes, so the bundle and the documentation at a
-release tag are immutable and match that source revision. The
+Each release tag since v0.5.0 keeps its own copy of `schemas/` and `docs/`. A
+tag never changes, so the bundle and the documentation at a release tag are
+immutable and match that source revision. The
 [release status](release-status.md) page names the links.
 
 A compatibility test validates the current wire responses against the

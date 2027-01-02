@@ -16,6 +16,7 @@ const root = "../../"
 type state struct {
 	platforms, status, fixtures, records string
 	guide, exampleCode, suiteCode        string
+	verification                         string // the release verification page
 
 	version  string
 	targets  []string // release targets of the release workflow
@@ -27,6 +28,7 @@ type state struct {
 var (
 	matrixRow  = regexp.MustCompile("(?m)^\\| `(\\w+)` \\| [^|]+ \\| (\\S+) \\| (\\S+) \\| (\\S+) \\|$")
 	installPin = regexp.MustCompile(`homelab-evidence-mcp@(v\S+)`)
+	latestText = regexp.MustCompile("latest public release (?:is )?`([^`]+)`")
 	liveClaim  = regexp.MustCompile(`(?i)live[-\s]+verified`)
 	fence      = regexp.MustCompile("(?s)```.*?```")
 	digits     = regexp.MustCompile(`^[0-9]+$`)
@@ -40,6 +42,17 @@ func field(text, name string) string {
 		}
 	}
 	return ""
+}
+
+// recordSections gives the body of each section of the records page. A fenced
+// example is not a record.
+func recordSections(text string) map[string]string {
+	records := map[string]string{}
+	for _, section := range strings.Split(fence.ReplaceAllString(text, ""), "\n## ")[1:] {
+		id, body, _ := strings.Cut(section, "\n")
+		records[strings.TrimSpace(id)] = body
+	}
+	return records
 }
 
 // check gives one line for each defect.
@@ -74,11 +87,19 @@ func check(s state) []string {
 		}
 	}
 
-	records := map[string]string{}
-	for _, section := range strings.Split(fence.ReplaceAllString(s.records, ""), "\n## ")[1:] {
-		id, body, _ := strings.Cut(section, "\n")
-		records[strings.TrimSpace(id)] = body
+	for page, text := range map[string]string{"release-status.md": s.status, "release-verification.md": s.verification} {
+		names := latestText.FindAllStringSubmatch(text, -1)
+		if len(names) == 0 {
+			add("%s: the text does not name the latest public release", page)
+		}
+		for _, name := range names {
+			if name[1] != release {
+				add("%s: the text names %q as the latest public release, not %q", page, name[1], release)
+			}
+		}
 	}
+
+	records := recordSections(s.records)
 	var targets []string
 	for _, row := range matrixRow.FindAllStringSubmatch(s.platforms, -1) {
 		targets = append(targets, row[1])
@@ -96,12 +117,13 @@ func check(s state) []string {
 		add("platforms.md: the matrix has targets %v, the release workflow has %v", targets, s.targets)
 	}
 
-	rowProblems, sources := fixtureProblems(s.fixtures, records, release)
+	rowProblems, sources := fixtureProblems(s.fixtures, records)
 	problems = append(problems, rowProblems...)
 	if !slices.Equal(sources, s.adapters) {
 		add("upstream-fixtures.md: the matrix has sources %v, the repository has adapters %v", sources, s.adapters)
 	}
 	problems = append(problems, recordProblems(s.records, records)...)
+	problems = append(problems, recordReleaseProblems(records, s.tags, release)...)
 	problems = append(problems, guideProblems(s.guide, s.exampleCode, s.suiteCode)...)
 	return problems
 }
@@ -116,14 +138,15 @@ func repository(t *testing.T) state {
 		return string(data)
 	}
 	s := state{
-		platforms:   read("docs/platforms.md"),
-		status:      read("docs/release-status.md"),
-		fixtures:    read("docs/upstream-fixtures.md"),
-		records:     read("docs/verification-records.md"),
-		guide:       read("docs/adding-an-adapter.md"),
-		exampleCode: read(exampleTestFile),
-		suiteCode:   read(suiteTestFile),
-		version:     strings.TrimSpace(read("internal/version/version.txt")),
+		platforms:    read("docs/platforms.md"),
+		status:       read("docs/release-status.md"),
+		verification: read("docs/release-verification.md"),
+		fixtures:     read("docs/upstream-fixtures.md"),
+		records:      read("docs/verification-records.md"),
+		guide:        read("docs/adding-an-adapter.md"),
+		exampleCode:  read(exampleTestFile),
+		suiteCode:    read(suiteTestFile),
+		version:      strings.TrimSpace(read("internal/version/version.txt")),
 	}
 	for _, match := range regexp.MustCompile(`(?m)^\s+target: (\w+)$`).
 		FindAllStringSubmatch(read(".github/workflows/release.yml"), -1) {
@@ -161,22 +184,35 @@ func TestRepositoryPages(t *testing.T) {
 	}
 }
 
+// recordReleases gives the releases that the live records name.
+func recordReleases(text string) []string {
+	var releases []string
+	for id, body := range recordSections(text) {
+		if strings.HasPrefix(id, "VR-") {
+			releases = append(releases, field(body, "Release"))
+		}
+	}
+	slices.Sort(releases)
+	return slices.Compact(releases)
+}
+
 // TestReleaseOrder walks one release. The bump and the tag must pass before
 // the release run exists. The next commit must fail until the pages name it.
-// A live record names the release it verified, so the page update that names
-// the new release must reach the records page too.
+// The page update leaves the live rows and the records as they are, because
+// each of them names the release that its check tested.
 func TestReleaseOrder(t *testing.T) {
 	bumped := repository(t)
 	release := field(bumped.platforms, "Metadata release")
+	shipped := append(recordReleases(bumped.records), release)
 	setVersion := func(text string) string {
 		return strings.Replace(text, "Project version: "+bumped.version, "Project version: 99.0.0", 1)
 	}
 	bumped.platforms, bumped.status = setVersion(bumped.platforms), setVersion(bumped.status)
-	bumped.version, bumped.tags, bumped.atTag = "99.0.0", []string{release}, false
+	bumped.version, bumped.tags, bumped.atTag = "99.0.0", shipped, false
 	expect(t, "version bump", bumped, "")
 
 	tagged := bumped
-	tagged.tags, tagged.atTag = []string{release, "v99.0.0"}, true
+	tagged.tags, tagged.atTag = append(slices.Clone(shipped), "v99.0.0"), true
 	expect(t, "release run on the tag", tagged, "")
 
 	stale := tagged
@@ -186,31 +222,51 @@ func TestReleaseOrder(t *testing.T) {
 	updated := stale
 	updated.platforms = strings.ReplaceAll(stale.platforms, release, "v99.0.0")
 	updated.status = strings.ReplaceAll(stale.status, release, "v99.0.0")
-	updated.records = strings.ReplaceAll(stale.records, release, "v99.0.0")
-	expect(t, "updated pages", updated, "")
+	updated.verification = strings.ReplaceAll(stale.verification, release, "v99.0.0")
+	expect(t, "updated pages, unchanged records", updated, "")
 
 	early := updated
-	early.tags = []string{release}
+	early.tags = shipped
 	expect(t, "pages updated before the tag", early, "no release run proves it")
+
+	// An old record never supports a claim about the new release.
+	moved := updated
+	moved.fixtures = regexp.MustCompile(`(Compatibility: live-verified on) v\S+`).
+		ReplaceAllString(updated.fixtures, "$1 v99.0.0")
+	if moved.fixtures == updated.fixtures {
+		t.Fatal("the matrix has no live-verified row that names its release")
+	}
+	expect(t, "rows moved to the new release", moved, "without a complete v99.0.0 record")
 }
 
 // TestUnsupportedClaims changes one page at a time and expects a defect.
 func TestUnsupportedClaims(t *testing.T) {
 	good := repository(t)
 	release := field(good.platforms, "Metadata release")
-	liveTailscale := strings.Replace(good.fixtures,
-		"Compatibility: unverified\n  Upstream version: tailscale.com/client/tailscale/v2 v2.13.0 (devices list)",
-		"Compatibility: live-verified\n  Evidence: VR-9001\n  Upstream version: tailscale.com/client/tailscale/v2 v2.13.0 (devices list)", 1)
-	record := "\n## VR-9001\n\nRelease: " + release +
-		"\nSource: tailscale\nUpstream version: v2.13.0\nDate: 2026-11-30" +
-		"\nMethod: GET /api/v2/tailnet/{tailnet}/devices" +
-		"\nEndpoints: /api/v2/tailnet/{tailnet}/devices" +
-		"\nCredential scope: read-only token" +
-		"\nEvidence: private\nResult: pass\n"
-	withRecord := func(record string) func(*state) {
-		return func(s *state) { s.fixtures, s.records = liveTailscale, s.records+record }
+	good.tags = append(recordReleases(good.records), release, "v0.0.1", "v99.0.0")
+	const unverified = "Compatibility: unverified\n  Upstream version: tailscale.com/client/tailscale/v2 v2.13.0 (devices list)"
+	if !strings.Contains(good.fixtures, unverified) {
+		t.Fatal("the matrix has no unverified tailscale row, so the cases cannot run")
 	}
-	const noRecord = "tailscale claims live verification without a complete"
+	// live gives a tailscale row with the level, and a record for the release.
+	live := func(level, tested string, edits ...string) func(*state) {
+		record := "\n## VR-9001\n\nRelease: " + tested +
+			"\nSource: tailscale\nUpstream version: v2.13.0\nDate: 2026-11-30" +
+			"\nMethod: GET /api/v2/tailnet/{tailnet}/devices" +
+			"\nEndpoints: /api/v2/tailnet/{tailnet}/devices" +
+			"\nCredential scope: read-only token" +
+			"\nEvidence: private\nResult: pass\n"
+		record = strings.NewReplacer(edits...).Replace(record)
+		return func(s *state) {
+			s.fixtures = strings.Replace(s.fixtures, unverified,
+				"Compatibility: "+level+"\n  Evidence: VR-9001"+strings.TrimPrefix(unverified, "Compatibility: unverified"), 1)
+			if tested != "" {
+				s.records += record
+			}
+		}
+	}
+	on := func(tested string) string { return "live-verified on " + tested }
+	noRecord := "tailscale claims live verification without a complete " + release + " record"
 	tests := []struct {
 		name   string
 		change func(*state)
@@ -232,13 +288,33 @@ func TestUnsupportedClaims(t *testing.T) {
 		{"old install example", func(s *state) {
 			s.status = strings.Replace(s.status, "mcp@"+release, "mcp@v0.0.1", 1)
 		}, "install example"},
+		{"old release in the status text", func(s *state) {
+			s.status = strings.Replace(s.status, "latest public release is `"+release, "latest public release is `v0.0.1", 1)
+		}, "release-status.md: the text names"},
+		{"old release in the verification text", func(s *state) {
+			s.verification = strings.Replace(s.verification, "latest public release `"+release, "latest public release `v0.0.1", 1)
+		}, "release-verification.md: the text names"},
+		{"no release in the verification text", func(s *state) {
+			s.verification = strings.Replace(s.verification, "latest public release", "release", 1)
+		}, "release-verification.md: the text does not name"},
 		{"new adapter", func(s *state) { s.adapters = append(slices.Clone(s.adapters), "zz") }, "repository has adapters"},
-		{"live source, no record", withRecord(""), noRecord},
-		{"live source, record", withRecord(record), ""},
-		{"live source, fenced record", withRecord("\n```text" + record + "```\n"), noRecord},
-		{"live source, old record", withRecord(strings.Replace(record, release, "v0.0.1", 1)), noRecord},
-		{"live source, other record", withRecord(strings.Replace(record, "tailscale", "ntfy", 1)), noRecord},
-		{"live source, no evidence", withRecord(strings.Replace(record, "Evidence: private", "", 1)), noRecord},
+		{"live source, record", live(on(release), release), ""},
+		{"live source, record of an older release", live(on("v0.0.1"), "v0.0.1"), ""},
+		{"live source, no release", live("live-verified", release), "tailscale claims live verification without the release that its record tested"},
+		{"live source, other text after the release", live(on(release)+" and later", release), "unknown compatibility level"},
+		{"live source, record of another release", live(on(release), "v0.0.1"), noRecord},
+		{"live source, row of another release", live(on("v0.0.1"), release), "without a complete v0.0.1 record"},
+		{"live source, release without a tag", live(on("v0.0.2"), "v0.0.2"), `VR-9001 names the release "v0.0.2", which has no tag`},
+		{"record without a row, release without a tag", func(s *state) {
+			rows := s.fixtures
+			live(on("v0.0.2"), "v0.0.2")(s)
+			s.fixtures = rows
+		}, `VR-9001 names the release "v0.0.2", which has no tag`},
+		{"live source, release after the metadata release", live(on("v99.0.0"), "v99.0.0"), `VR-9001 names the release "v99.0.0", which is newer than ` + release},
+		{"live source, no record", live(on(release), ""), noRecord},
+		{"live source, fenced record", live(on(release), release, "\n## VR", "\n```text\n## VR", "pass\n", "pass\n```\n"), noRecord},
+		{"live source, other record", live(on(release), release, "tailscale\n", "ntfy\n"), noRecord},
+		{"live source, no evidence", live(on(release), release, "Evidence: private", ""), noRecord},
 		{"live claim on an unverified row", func(s *state) {
 			s.fixtures = strings.Replace(s.fixtures, "Gap: no live tailnet check.", "Gap: also live-verified.", 1)
 		}, "states unverified and also claims"},
@@ -248,6 +324,12 @@ func TestUnsupportedClaims(t *testing.T) {
 		tt.change(&s)
 		expect(t, tt.name, s, tt.want)
 	}
+
+	// A checkout without tags skips the tag rule only.
+	shallow := good
+	shallow.tags = nil
+	live(on("v0.0.2"), "v0.0.2")(&shallow)
+	expect(t, "live source, checkout without tags", shallow, "")
 }
 
 // expect runs the check. An empty want means that no defect may appear.

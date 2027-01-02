@@ -60,8 +60,9 @@ a cluster-wide list.
 ## Behavior
 
 The Kubernetes adapter reads pod state and core v1 events from the API server of
-Kubernetes v1.36.8. The live record VR-0016 checked the pod read against a real
-k3s server. No live event read ran. It has this behavior:
+Kubernetes v1.36.8. The live record VR-0016 checked the pod read of release
+v0.4.0 against a real k3s server. No live event read ran. The adapter has this
+behavior:
 
 - The binding gives one allowlist of namespaces. The adapter sends one
   `GET /api/v1/namespaces/{namespace}/pods` list and one

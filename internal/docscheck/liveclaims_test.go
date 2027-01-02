@@ -3,6 +3,7 @@ package docscheck
 import (
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -35,7 +36,7 @@ func sourcePageFile(name string) string {
 func liveRowCount(text string) int {
 	count := 0
 	for _, row := range fixtureRows(text) {
-		if row.field("Compatibility:") == "live-verified" {
+		if row.testedRelease() != "" {
 			count++
 		}
 	}
@@ -195,7 +196,7 @@ var liveLevelWords = regexp.MustCompile(`(?i)live[-\s]+record\s+VR-[0-9]+|live[-
 // a negative one.
 var liveNegationWords = regexp.MustCompile(`(?i)\b(?:not|never|no)\b|n't\b`)
 
-// liveLevelClaimed reports whether the text states an affirmative live
+// liveLevelSentences gives the sentences that state an affirmative live
 // verification claim. The text joins the wrapped lines of each paragraph
 // before it splits the sentences, so a claim that a line break hides stays
 // visible. A match that a negation word precedes in the same sentence is a
@@ -204,46 +205,106 @@ var liveNegationWords = regexp.MustCompile(`(?i)\b(?:not|never|no)\b|n't\b`)
 // is refused. The unverified branch refuses every known affirmative form,
 // including a bare one; a phrasing outside the known forms is not detected,
 // because the pattern list is not a proof over every phrasing.
-func liveLevelClaimed(text string) bool {
-	lines := strings.Split(text, "\n")
-	for first := 0; first < len(lines); {
-		if strings.TrimSpace(lines[first]) == "" {
-			first++
-			continue
-		}
-		last := first
-		for last < len(lines) && strings.TrimSpace(lines[last]) != "" {
-			last++
-		}
-		paragraph := strings.Join(lines[first:last], " ")
-		for _, sentence := range sentenceSplit(paragraph) {
-			for _, loc := range liveLevelWords.FindAllStringIndex(sentence, -1) {
-				if !liveNegationWords.MatchString(sentence[:loc[0]]) {
-					return true
-				}
+func liveLevelSentences(text string) []string {
+	var claims []string
+	for _, sentence := range paragraphSentences(text) {
+		for _, loc := range liveLevelWords.FindAllStringIndex(sentence, -1) {
+			if !liveNegationWords.MatchString(sentence[:loc[0]]) {
+				claims = append(claims, sentence)
+				break
 			}
 		}
-		first = last
 	}
-	return false
+	return claims
+}
+
+// liveLevelClaimed reports whether the text states an affirmative live
+// verification claim.
+func liveLevelClaimed(text string) bool {
+	return len(liveLevelSentences(text)) != 0
 }
 
 // sourcePageLevelProblems keeps one source page equal to the level of its
-// matrix row. A live-verified row needs a page that states its live record.
-// An unverified row needs a page that claims no live verification.
+// matrix row. A live-verified row needs a page that states its live record and
+// the release that the record tested. An unverified row needs a page that
+// claims no live verification.
 func sourcePageLevelProblems(page, text, level string) []string {
-	claimed := liveLevelClaimed(text)
-	switch level {
-	case "live-verified":
-		if !claimed {
-			return []string{"docs/sources/" + page + ": the row is live-verified, but the page states no live record"}
-		}
-	case "unverified":
-		if claimed {
+	claims := liveLevelSentences(text)
+	if level == "unverified" {
+		if len(claims) != 0 {
 			return []string{"docs/sources/" + page + ": the row is unverified, but the page claims live verification"}
 		}
+		return nil
 	}
-	return nil
+	match := liveLevel.FindStringSubmatch(level)
+	if match == nil {
+		return nil // fixtureProblems reports an unknown level.
+	}
+	if len(claims) == 0 {
+		return []string{"docs/sources/" + page + ": the row is live-verified, but the page states no live record"}
+	}
+	var problems []string
+	named := false
+	for _, claim := range claims {
+		for _, release := range namedRelease.FindAllStringSubmatch(claim, -1) {
+			if release[1] == match[1] {
+				named = true
+			} else {
+				problems = append(problems, "docs/sources/"+page+": a live claim names "+release[1]+", the row names "+match[1])
+			}
+		}
+	}
+	if !named {
+		problems = append(problems, "docs/sources/"+page+": no live claim names the tested release "+match[1])
+	}
+	return problems
+}
+
+// testedReleases gives the releases that the live-verified rows name.
+func testedReleases(text string) []string {
+	var releases []string
+	for _, row := range fixtureRows(text) {
+		if release := row.testedRelease(); release != "" && !slices.Contains(releases, release) {
+			releases = append(releases, release)
+		}
+	}
+	return releases
+}
+
+var (
+	// liveStatement finds a statement about a live check, a live record, or
+	// live verification.
+	liveStatement = regexp.MustCompile(`(?i)\blive[-\s]+(?:verif\w*|records?|checks?)`)
+	// namedRelease finds a project release. An upstream version stays out,
+	// because its product name stands before it.
+	namedRelease = regexp.MustCompile(`(?i)\b(?:release|on|since|for|with|published)\s+(v\d+\.\d+\.\d+)\b`)
+	// movingRelease finds a release name that changes its meaning with the
+	// next release.
+	movingRelease = regexp.MustCompile(`(?i)\b(?:current|latest|newest|this|each|every|any)\s+(?:public\s+)?release\b|\ball\s+releases\b`)
+)
+
+// liveReleaseProblems gives one problem for each sentence that states a live
+// claim about a release outside tested, or about the current release. A record
+// stays a fact about the release that it tested, so a new release gets no live
+// claim from it. A sentence with a negation before the live word is no claim.
+// Each table row is one statement.
+func liveReleaseProblems(name, text string, tested []string) []string {
+	var problems []string
+	for _, sentence := range pageSentences(strings.ReplaceAll(text, "\n|", "\n\n|")) {
+		loc := liveStatement.FindStringIndex(sentence)
+		if loc == nil || liveNegationWords.MatchString(sentence[:loc[0]]) {
+			continue
+		}
+		if movingRelease.MatchString(sentence) {
+			problems = append(problems, name+": a live claim names a moving release: "+sentence)
+		}
+		for _, match := range namedRelease.FindAllStringSubmatch(sentence, -1) {
+			if !slices.Contains(tested, match[1]) {
+				problems = append(problems, name+": a live claim names "+match[1]+", and no live-verified row names that release: "+sentence)
+			}
+		}
+	}
+	return problems
 }
 
 // TestSourcePageLevels keeps the source page of each adapter equal to the
@@ -274,6 +335,7 @@ func TestSourcePageLevelMutants(t *testing.T) {
 		"Live-verified since v0.4.0.",
 		"The adapter is now live-verified against a real console.",
 		"Live verification of this adapter exists in VR-0013.",
+		"```text\nLive-verified on v0.4.0.\n```",
 	}
 	found := 0
 	for _, row := range fixtureRows(s.fixtures) {
@@ -302,6 +364,83 @@ func TestSourcePageLevelMutants(t *testing.T) {
 	}
 	if found == 0 {
 		t.Fatal("the matrix has no unverified row, so the mutant cannot run")
+	}
+}
+
+// TestSourcePageReleaseMutants proves that the page of a live-verified row must
+// name the release that the record tested, and no other release, in a sentence
+// that states the live record. An upstream version is not a release.
+func TestSourcePageReleaseMutants(t *testing.T) {
+	const level = "live-verified on v0.4.0"
+	for _, text := range []string{
+		"The live record VR-0001 checked release v0.4.0 against a real server.",
+		"The live record VR-0001 checked\nrelease v0.4.0 against Grafana v13.4.0.",
+		"The live record VR-0001 checked release v0.4.0. The release v0.5.0 added a key.",
+		"The live record VR-0001 checked release v0.4.0. The live record VR-0001 used a token.",
+	} {
+		if problems := sourcePageLevelProblems("mutant.md", text, level); len(problems) != 0 {
+			t.Errorf("the check refuses the page %q: %v", text, problems)
+		}
+	}
+	for _, text := range []string{
+		"The live record VR-0001 checked it against a real server.",
+		"The live record VR-0001 checked it against Gatus v0.4.0.",
+		"The live record VR-0001 checked release v0.5.0 against a real server.",
+		"The live record VR-0001 checked release v0.4.0. It is live-verified for release v0.5.0.",
+		"The live record VR-0001 checked it. The release v0.4.0 is old.",
+	} {
+		if problems := sourcePageLevelProblems("mutant.md", text, level); len(problems) == 0 {
+			t.Errorf("the check accepts the page %q", text)
+		}
+	}
+}
+
+// TestLiveReleaseInDocs refuses a live claim about a release that no
+// live-verified row names, in every page that promptClaimPages lists.
+func TestLiveReleaseInDocs(t *testing.T) {
+	s := repository(t)
+	tested := testedReleases(s.fixtures)
+	if len(tested) == 0 {
+		t.Fatal("no live-verified row names its release, so the rule cannot run")
+	}
+	for name, text := range promptClaimPages(t) {
+		for _, problem := range liveReleaseProblems(name, text, tested) {
+			t.Error(problem)
+		}
+	}
+}
+
+// TestLiveReleaseMutants proves that a record of one release gives no claim
+// about another release or about the current release.
+func TestLiveReleaseMutants(t *testing.T) {
+	tested := []string{"v0.4.0"}
+	for _, text := range []string{
+		"21 adapters have a live-verified row for release v0.5.0.",
+		"Every row is live-verified on v0.5.0.",
+		"21 adapters are live-verified with v0.5.0.",
+		"The live checks ran the published v0.5.0 binary.",
+		"21 adapters are live-verified in this release.",
+		"The live checks cover every release.",
+		"The adapter is live verified\nfor release v0.5.0.",
+		"The live checks of release v0.5.0 ran on 2026-12-31.",
+		"The live record VR-0001 covers the current release.",
+		"21 adapters are live-verified for the latest public release.",
+		"| Adapter | Level |\n| --- | --- |\n| Gatus | live-verified on v0.5.0 |",
+	} {
+		if problems := liveReleaseProblems("mutant.md", text, tested); len(problems) == 0 {
+			t.Errorf("the rule accepts the claim %q", text)
+		}
+	}
+	for _, text := range []string{
+		"21 adapters have a live-verified row for release v0.4.0.",
+		"The adapter is live-verified against Grafana v13.4.0.",
+		"No adapter is live-verified for release v0.5.0.",
+		"| Latest release | v0.5.0 |\n| Gatus | live-verified on v0.4.0 |",
+		"The current release is v0.5.0. 21 adapters have a live-verified row for release v0.4.0.",
+	} {
+		if problems := liveReleaseProblems("mutant.md", text, tested); len(problems) != 0 {
+			t.Errorf("the rule refuses the sentence %q: %v", text, problems)
+		}
 	}
 }
 
@@ -426,12 +565,18 @@ var noLiveRecordWords = regexp.MustCompile(`(?i)no live record exists`)
 // missingRecordWords finds a sentence that states that no record exists.
 var missingRecordWords = regexp.MustCompile(`(?i)\bno record\b`)
 
-// pageSentences joins the non-empty lines of each paragraph into one text
-// and splits the sentences, so a statement that a line break hides stays
-// visible. A fenced example block is not a statement of the page.
+// pageSentences gives the sentences of a page. A fenced example block is not
+// a statement of the page.
 func pageSentences(text string) []string {
+	return paragraphSentences(fence.ReplaceAllString(text, ""))
+}
+
+// paragraphSentences joins the non-empty lines of each paragraph into one text
+// and splits the sentences, so a statement that a line break hides stays
+// visible.
+func paragraphSentences(text string) []string {
 	var sentences []string
-	lines := strings.Split(fence.ReplaceAllString(text, ""), "\n")
+	lines := strings.Split(text, "\n")
 	for first := 0; first < len(lines); {
 		if strings.TrimSpace(lines[first]) == "" {
 			first++

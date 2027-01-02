@@ -47,8 +47,8 @@ no write route.
 ## Behavior
 
 The Uptime Kuma adapter reads endpoint check state from one public status page.
-The live record VR-0008 checked it against a real instance. Field names follow
-Uptime Kuma 2.5.13. The adapter has this behavior:
+The live record VR-0008 checked release v0.4.0 against a real instance. Field
+names follow Uptime Kuma 2.5.13. The adapter has this behavior:
 
 - The source `base_url` is the Uptime Kuma origin. For each read the adapter
   sends two `GET` requests: `/api/status-page/{slug}` first, then

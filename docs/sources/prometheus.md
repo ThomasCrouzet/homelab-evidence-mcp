@@ -56,8 +56,8 @@ adapter.
 ## Behavior
 
 The Prometheus adapter reads the query API of a Prometheus server. The live
-record VR-0005 checked it against a real server. The project claims no
-compatible product:
+record VR-0005 checked release v0.4.0 against a real server. The project claims
+no compatible product:
 
 | Read | Endpoint |
 | --- | --- |

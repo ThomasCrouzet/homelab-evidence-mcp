@@ -49,8 +49,8 @@ only.
 ## Behavior
 
 The Gotify adapter reads stored notifications for one configured application.
-The live record VR-0010 checked it against a real server. The field names follow
-the Gotify server source at tag `v3.2.0`. Every read uses `httpx.WithoutStore`,
+The live record VR-0010 checked release v0.4.0 against a real server. The field
+names follow the Gotify server source at tag `v3.2.0`. Every read uses `httpx.WithoutStore`,
 because a message body holds notification text. The adapter has this behavior:
 
 - The adapter sends only `GET /application/{id}/message` with the `limit` and

@@ -44,7 +44,8 @@ front returned 401 for a wrong credential.
 
 ## Behavior
 
-The live record VR-0015 checked the Docker adapter against a real Engine API.
+The live record VR-0015 checked the Docker adapter of release v0.4.0 against a
+real Engine API.
 The adapter has this behavior:
 
 - The adapter sends a `GET /containers/json?all=true` request.

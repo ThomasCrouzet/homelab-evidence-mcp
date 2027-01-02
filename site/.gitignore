@@ -2,9 +2,5 @@ node_modules/
 dist/
 .astro/
 
-# Written by scripts/sync-docs.mjs from docs/. Never edit or commit.
-src/content/docs/*
-!src/content/docs/index.mdx
-public/docs-files/
-public/llms.txt
-public/llms-full.txt
+# The source tree of each channel. scripts/sync-docs.mjs writes it.
+.build/

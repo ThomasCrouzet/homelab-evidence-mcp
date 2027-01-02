@@ -53,7 +53,7 @@ live record VR-0013 used the Viewer basic role.
 ## Behavior
 
 The Grafana adapter reads annotation events from `GET /api/annotations` only.
-It is live-verified against Grafana v13.4.0; see
+It is live-verified on v0.4.0 against Grafana v13.4.0; see
 [verification records](../verification-records.md). The field names follow
 Grafana v13.4.0. The adapter has this behavior:
 

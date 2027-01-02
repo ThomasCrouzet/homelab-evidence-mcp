@@ -6,6 +6,27 @@ This file records project changes. Its format uses
 
 ## [Unreleased]
 
+## [0.5.1] - 2027-01-02
+
+This release changes the documentation and its site only. The server, the tools,
+the configuration, and the schema bundle are the same as in version 0.5.0. An
+upgrade from version 0.5.0 needs no configuration change.
+
+### Changed
+
+- Serve the documentation of the latest release at the root of the
+  documentation site. The documentation of the default branch moves to
+  `/preview/`, and each preview page states that it can describe unreleased
+  behavior. Existing links stay valid. (#306)
+- Name the tested release in each live-verification claim. The live checks of 21
+  adapters ran with version 0.4.0, and no page applies them to a later release.
+  See `docs/verification-records.md`.
+
+### Fixed
+
+- Record version 0.5.0 in the platform matrix, the release status, and the
+  release verification page. They still named version 0.4.0.
+
 ## [0.5.0] - 2027-01-01
 
 This release adds cursors for truncated results, a stated coverage window for
