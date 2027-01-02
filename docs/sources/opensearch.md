@@ -56,8 +56,8 @@ indices only.
 
 ## Behavior
 
-The OpenSearch adapter is live-verified against OpenSearch 3.10.1; see
-[verification records](../verification-records.md). The field names
+The OpenSearch adapter is live-verified on v0.4.0 against OpenSearch 3.10.1;
+see [verification records](../verification-records.md). The field names
 follow OpenSearch 3.10.1. The binding can declare the product `opensearch` or
 `elasticsearch`. The default is `opensearch`, and a configuration without the key
 keeps its present output. The adapter has this behavior:

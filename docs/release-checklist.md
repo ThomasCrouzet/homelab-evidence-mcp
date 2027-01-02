@@ -32,8 +32,9 @@ after the tag until the pages name the new release.
    the run does not prove.
 4. Set `Latest release`, the release date, and the `go install` example in
    `release-status.md`.
-5. Examine each live claim. Add a record for the new release to
-   `verification-records.md`, or set the claim back to its fixture level.
+5. Keep each live claim and each record at the release that it names. A live
+   claim moves to the new release only after a live check with that release. Add
+   the new record to `verification-records.md`, and name it in the adapter row.
 6. Run `go test ./internal/docscheck`.
 7. Confirm that the release notes name the schema bundle at `schemas/v2/`
    and the documentation at `docs/` of the new tag. The release workflow
@@ -54,7 +55,13 @@ defect and start this checklist again with a new version.
 | `release-status.md` | `Project version` | the source version |
 | `release-status.md` | `Latest release` | `Metadata release` |
 | `release-status.md` | `go install` example | `Metadata release` |
-| `upstream-fixtures.md` | `Compatibility:` lines | one for each adapter |
+| `upstream-fixtures.md` | `Compatibility:` lines | a level; see below |
+| `verification-records.md` | `Release` lines | a release tag; see below |
+| `sources/*.md` | live claims | the release of the adapter row |
+
+A `Compatibility:` line states `unverified`, or `live-verified on` and the
+release of the named record. The release of a record must not be newer than
+`Metadata release`.
 
 The test compares text and local tags. It does not read GitHub, so it cannot
 confirm that `Release run` proves a cell. Step 1 is the proof. A checkout
@@ -63,6 +70,7 @@ without tags skips the tag rules. The CI checkout fetches all tags.
 ## Claims that a release must not make
 
 - Do not call a source live verified without a record.
+- Do not say that a release was live tested when the record names another one.
 - Do not call a fixture replay a live check.
 - Do not cite a failed release run as proof.
 - Do not change a verification cell before the matching run passes.

@@ -516,6 +516,8 @@ The suite cannot prove these items. Examine each one:
 - The executable test reads the kind and examines the result.
 - The binding cannot select a URL, a path, or a query from a tool argument.
 - The compatibility note and the documents name the same routes as the adapter.
-- The matrix row states `Compatibility: unverified` until a record exists. See
-  [verification records](verification-records.md).
+- The matrix row states `Compatibility: unverified` until a record exists. Then
+  it names the tested release, for example
+  `Compatibility: live-verified on v0.4.0`, and the source page names the same
+  release. See [verification records](verification-records.md).
 - No file has a private address, a credential, or a private hostname.

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -41,6 +42,9 @@ var (
 		`(token|password|passwd|secret|api[_-]?key)\s*[:=]\s*\S{4,}|` +
 		`\bgh[opsur]_[a-z0-9]{20,}|://[^/\s:@]+:[^/\s@]+@|` +
 		`\b[a-f0-9]{32,}\b|\b[a-z0-9_-]{40,}\b)`)
+	// liveLevel finds the level of a live-verified row. The row names the
+	// project release that its record tested.
+	liveLevel = regexp.MustCompile(`^live-verified on (v\d+\.\d+\.\d+)$`)
 	// checkName finds the name of each check of the conformance suite.
 	checkName = regexp.MustCompile(`(?m)^\t\{"([a-z0-9-]+)", check\w+\},$`)
 )
@@ -59,6 +63,15 @@ func (r fixtureRow) field(prefix string) string {
 		if strings.HasPrefix(trimmed, prefix) {
 			return strings.TrimSpace(strings.TrimPrefix(trimmed, prefix))
 		}
+	}
+	return ""
+}
+
+// testedRelease gives the release that a live-verified row names. It is empty
+// for every other row.
+func (r fixtureRow) testedRelease() string {
+	if match := liveLevel.FindStringSubmatch(r.field("Compatibility:")); match != nil {
+		return match[1]
 	}
 	return ""
 }
@@ -95,7 +108,7 @@ func sourceName(name string) string {
 }
 
 // fixtureProblems checks the compatibility rows and gives the sources.
-func fixtureProblems(text string, records map[string]string, current string) ([]string, []string) {
+func fixtureProblems(text string, records map[string]string) ([]string, []string) {
 	var problems, sources []string
 	rows := fixtureRows(text)
 	if len(rows) == 0 {
@@ -109,9 +122,12 @@ func fixtureProblems(text string, records map[string]string, current string) ([]
 		name := sourceName(row.name)
 		sources = append(sources, name)
 		level := row.field("Compatibility:")
-		switch level {
-		case "unverified", "live-verified":
-		case "":
+		tested := row.testedRelease()
+		switch {
+		case level == "unverified" || tested != "":
+		case level == "live-verified":
+			problems = append(problems, fmt.Sprintf("upstream-fixtures.md: %s claims live verification without the release that its record tested", name))
+		case level == "":
 			problems = append(problems, fmt.Sprintf("upstream-fixtures.md: %s does not state Compatibility:", name))
 		default:
 			problems = append(problems, fmt.Sprintf("upstream-fixtures.md: %s has the unknown compatibility level %q", name, level))
@@ -122,8 +138,8 @@ func fixtureProblems(text string, records map[string]string, current string) ([]
 		if row.field("Evidence:") == "" {
 			problems = append(problems, fmt.Sprintf("upstream-fixtures.md: %s does not state Evidence:", name))
 		}
-		if level == "live-verified" && !hasRecord(records, name, current, row.field("Upstream version:"), strings.Join(row.lines, " ")) {
-			problems = append(problems, fmt.Sprintf("upstream-fixtures.md: %s claims live verification without a complete %s record", name, current))
+		if tested != "" && !hasRecord(records, name, tested, row.field("Upstream version:"), strings.Join(row.lines, " ")) {
+			problems = append(problems, fmt.Sprintf("upstream-fixtures.md: %s claims live verification without a complete %s record", name, tested))
 		}
 		if level == "unverified" && liveClaim.MatchString(strings.Join(row.lines, " ")) {
 			problems = append(problems, fmt.Sprintf("upstream-fixtures.md: %s states unverified and also claims live verification", name))
@@ -148,6 +164,41 @@ func hasRecord(records map[string]string, source, release, version, row string) 
 		}
 	}
 	return false
+}
+
+// recordReleaseProblems refuses a record for a release that has no tag, and a
+// record for a release that is newer than the metadata release. An older release
+// is valid, because a record is a dated fact about the release that it names. A
+// checkout without tags skips the tag rule.
+func recordReleaseProblems(records map[string]string, tags []string, current string) []string {
+	var problems []string
+	for id, body := range records {
+		release := field(body, "Release")
+		if !strings.HasPrefix(id, "VR-") || release == "" {
+			continue
+		}
+		if len(tags) > 0 && !slices.Contains(tags, release) {
+			problems = append(problems, fmt.Sprintf("verification-records.md: %s names the release %q, which has no tag", id, release))
+		}
+		if slices.Compare(releaseNumbers(release), releaseNumbers(current)) > 0 {
+			problems = append(problems, fmt.Sprintf("verification-records.md: %s names the release %q, which is newer than %s", id, release, current))
+		}
+	}
+	return problems
+}
+
+// releaseNumbers gives the numbers of a release, so that v0.10.0 is newer than
+// v0.9.0.
+func releaseNumbers(release string) []int {
+	var numbers []int
+	for _, part := range strings.Split(strings.TrimPrefix(release, "v"), ".") {
+		number, err := strconv.Atoi(part)
+		if err != nil {
+			return nil
+		}
+		numbers = append(numbers, number)
+	}
+	return numbers
 }
 
 // recordProblems refuses a page that leaks a credential or a private address,

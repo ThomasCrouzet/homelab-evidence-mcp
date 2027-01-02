@@ -54,8 +54,8 @@ refuses the cloud connector host.
 
 The UniFi Network adapter reads the current device state of one local console
 through the official Network integration API. The fixture corpus targets the
-integration API 11.1.61, and live record VR-0021 checked the adapter against
-UniFi OS Server 6.0.27 with the Network Application 10.6.109. The upstream
+integration API 11.1.61, and live record VR-0021 checked release v0.4.0
+against UniFi OS Server 6.0.27 with the Network Application 10.6.109. The upstream
 document lists two servers. The cloud connector host
 is refused. The adapter reads a local console only and has this behavior:
 

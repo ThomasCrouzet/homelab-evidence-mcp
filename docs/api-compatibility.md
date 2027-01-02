@@ -7,7 +7,7 @@ Other versions can be compatible without project support.
 
 The versioned corpus and its verification levels are in
 [upstream fixtures](upstream-fixtures.md). Each adapter row that claims live
-verification names a record on
+verification names the tested release and a record on
 [verification records](verification-records.md). The read-only credential scope
 is an operator responsibility and a documented gap, not a result that HTTP GET
 alone provides.

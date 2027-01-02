@@ -39,8 +39,8 @@ These definitions apply:
   target. It proves the code path, not a live upstream service.
 - **Live verification** means a read ran against a real service and a sanitized
   record exists. No target cell holds that level today. An adapter record names
-  no target, so it fills no target cell. An adapter row holds the level when it
-  names a record on the [verification records](verification-records.md) page.
+  no target, so it fills no target cell. An adapter row holds the level only for
+  the release that its [verification record](verification-records.md) tested.
 
 Release run 51321349531 proves the build and fixture cells. Its `native smoke`
 jobs passed for the three unsigned targets, and its `native smoke (signed ...)`

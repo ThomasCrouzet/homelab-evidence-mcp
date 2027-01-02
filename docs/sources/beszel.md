@@ -36,8 +36,8 @@ Use a token with read access to the systems collection.
 
 ## Behavior
 
-The Beszel adapter reads system records. The live record VR-0004 checked it
-against a real server. The adapter has this behavior:
+The Beszel adapter reads system records. The live record VR-0004 checked
+release v0.4.0 against a real server. The adapter has this behavior:
 
 - The adapter first sends a request to
   `/api/collections/systems/records` (PocketBase).

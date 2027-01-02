@@ -51,8 +51,8 @@ credential and still has that exposure.
 
 The AdGuard Home adapter reads DNS state, statistics, and an optional query log
 from AdGuard Home v1.0.3. The live record VR-0012 checked the status and
-statistics reads against a real server. No live query-log read ran. It has this
-behavior:
+statistics reads of release v0.4.0 against a real server. No live query-log read
+ran. The adapter has this behavior:
 
 - `service_status` sends `GET /control/status` and `GET /control/stats`. It
   gives one `resource_state` item with the collection time.

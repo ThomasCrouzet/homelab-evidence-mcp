@@ -58,8 +58,8 @@ non-admin user with the system-read-only group and a long-lived token.
 
 The Home Assistant adapter reads entity state, bounded history and bounded
 logbook entries from Home Assistant Core 2026.12.3. The live record VR-0014
-checked the entity state read against a real server. No live history or logbook
-read ran. It has this behavior:
+checked the entity state read of release v0.4.0 against a real server. No live
+history or logbook read ran. The adapter has this behavior:
 
 - The source `base_url` is the Home Assistant base URL without `/api`. The
   adapter sends `GET /api/states/{entity_id}` for each allowlisted entity. It

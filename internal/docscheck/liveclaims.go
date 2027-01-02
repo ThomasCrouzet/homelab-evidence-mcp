@@ -9,12 +9,12 @@ import (
 
 // This file refuses a prose claim about live-verification coverage that the
 // compatibility matrix contradicts. The matrix of docs/upstream-fixtures.md
-// is the source of truth: a row that states "Compatibility: live-verified"
-// names a record, and the docscheck tests refuse a row without one. A page
-// that states a count of live-verified adapters, that states that no adapter
-// holds live verification, or that states that every adapter holds live
-// verification, must agree with that matrix. A page that states a count of
-// live records must agree with the record sections of
+// is the source of truth: a live-verified row names the tested release and a
+// record of that release, and the docscheck tests refuse a row without them.
+// A page that states a count of live-verified adapters, that states that no
+// adapter holds live verification, or that states that every adapter holds
+// live verification, must agree with that matrix. A page that states a count
+// of live records must agree with the record sections of
 // docs/verification-records.md. The rule also refuses a sentence that denies
 // a live source for a compatibility claim, and a sentence that states that no
 // record is possible on availability grounds, because an availability gap at
@@ -106,7 +106,7 @@ func liveClaimCount(word string) (int, bool) {
 
 // LiveClaimProblems gives one problem for each sentence that states a
 // live-verification coverage that the matrix count contradicts. liveCount is
-// the number of matrix rows that state "Compatibility: live-verified",
+// the number of matrix rows that state live verification,
 // totalCount is the number of all matrix rows, and recordCount is the number
 // of record sections on the verification records page. A count claim of
 // adapters must equal liveCount, and a count claim of live records must

@@ -23,10 +23,11 @@ The `Compatibility:` line of each adapter in
 in [platform validation](platforms.md) declares the level of each target.
 
 A test in `internal/docscheck` reads both pages. It fails when an adapter or a
-target claims live verification and this page has no record for it. An adapter
-record must name the adapter and the current metadata release, and must have
-every line of the format below. The test cannot confirm that the read happened.
-A maintainer confirms it in review.
+target claims live verification and this page has no record for it. A live claim
+of an adapter names the tested release, for example
+`Compatibility: live-verified on v0.4.0`. Its record must name the same adapter
+and the same release, and must have every line of the format below. The test
+cannot confirm that the read happened. A maintainer confirms it in review.
 
 ## Record format
 
@@ -49,8 +50,13 @@ Result: pass, container list parsed, freshness equal to the source time
 
 These rules apply to a record:
 
-- The release must equal `Metadata release` in `platforms.md`. A record for an
-  old release cannot support a current claim.
+- The release is the release of this project that the check ran. It must be a
+  tag of the repository, and it must not be newer than `Metadata release` in
+  `platforms.md`.
+- The `Compatibility:` line of the adapter row must name the same release.
+- A record is a dated fact about its release. It stays valid after a new release,
+  and it never supports a claim about another release. Do not change the release
+  of a record. Add a record when a check runs with another release.
 - The source must equal the adapter directory name in `internal/adapters`.
 - The upstream version is the release of the service that the check used. The
   `Upstream version:` line of the adapter row must have the same version.

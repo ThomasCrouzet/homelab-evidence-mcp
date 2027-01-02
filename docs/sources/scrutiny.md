@@ -44,8 +44,8 @@ behind the `base_url`.
 ## Behavior
 
 The Scrutiny adapter reads the current disk summary and the database health
-state. The live record VR-0009 checked it against a real server. The behavior
-follows Scrutiny v0.11.0. The adapter has this behavior:
+state. The live record VR-0009 checked release v0.4.0 against a real server. The
+behavior follows Scrutiny v0.11.0. The adapter has this behavior:
 
 - The source `base_url` is the server root, or the value of
   `web.listen.basepath`. The adapter sends `GET /api/summary` and

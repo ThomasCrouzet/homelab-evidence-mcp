@@ -21,7 +21,7 @@ const goodMatrix = `
 
 func matrixProblems(t *testing.T, matrix string, records map[string]string) []string {
 	t.Helper()
-	problems, _ := fixtureProblems(matrix, records, "v0.9.0")
+	problems, _ := fixtureProblems(matrix, records)
 	return problems
 }
 
@@ -43,7 +43,7 @@ func TestMatrixRowNeedsThreeFields(t *testing.T) {
 }
 
 func TestMatrixLiveClaimNeedsRecord(t *testing.T) {
-	live := strings.Replace(goodMatrix, "Compatibility: unverified", "Compatibility: live-verified", 1)
+	live := strings.Replace(goodMatrix, "Compatibility: unverified", "Compatibility: live-verified on v0.9.0", 1)
 	if problems := matrixProblems(t, live, nil); len(problems) == 0 {
 		t.Fatal("a live claim without a record passes")
 	}
@@ -62,6 +62,17 @@ func TestMatrixLiveClaimNeedsRecord(t *testing.T) {
 	} {
 		if problems := matrixProblems(t, live, map[string]string{"VR-0001": record}); len(problems) == 0 {
 			t.Errorf("%s: the record satisfies a live claim", name)
+		}
+	}
+	for name, level := range map[string]string{
+		"no release":      "live-verified",
+		"other release":   "live-verified on v0.8.0",
+		"partial release": "live-verified on v0.9",
+		"release prefix":  "live-verified on v0.9.01",
+	} {
+		row := strings.Replace(live, "live-verified on v0.9.0", level, 1)
+		if problems := matrixProblems(t, row, map[string]string{"VR-0001": goodRecord}); len(problems) == 0 {
+			t.Errorf("%s: the row passes", name)
 		}
 	}
 	unnamed := strings.Replace(live, "record VR-0001 and", "a transcript of", 1)
@@ -127,6 +138,23 @@ func TestRecordRules(t *testing.T) {
 		if problems := recordProblems(record, map[string]string{"VR-0001": record}); len(problems) == 0 {
 			t.Fatalf("%s: the rule accepts the record", name)
 		}
+	}
+}
+
+// TestRecordReleaseRules compares the numbers of a release, not its text.
+func TestRecordReleaseRules(t *testing.T) {
+	records := map[string]string{"VR-0001": goodRecord}
+	tags := []string{"v0.9.0", "v0.10.0"}
+	for _, current := range []string{"v0.9.0", "v0.10.0", "v1.0.0"} {
+		if problems := recordReleaseProblems(records, tags, current); len(problems) != 0 {
+			t.Errorf("the metadata release %s refuses the record: %v", current, problems)
+		}
+	}
+	if problems := recordReleaseProblems(records, tags, "v0.8.10"); len(problems) != 1 {
+		t.Errorf("a record after the metadata release: problems %v", problems)
+	}
+	if problems := recordReleaseProblems(records, tags[1:], "v0.10.0"); len(problems) != 1 {
+		t.Errorf("a record without a tag: problems %v", problems)
 	}
 }
 
