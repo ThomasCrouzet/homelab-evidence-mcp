@@ -31,7 +31,8 @@ after the tag until the pages name the new release.
 3. Set the build and fixture cells to the new tag. Use `none` for a target that
    the run does not prove.
 4. Set `Latest release`, the release date, and the `go install` example in
-   `release-status.md`. Add the release to the feature table. Update the
+   `release-status.md`. Add the release to the feature table. A patch release
+   without a new capability stays in the column of its minor version. Update the
    `Current release` section of `release-verification.md`.
 5. Keep each live claim and each record at the release that it names. A live
    claim moves to the new release only after a live check with that release. Add

@@ -2,7 +2,7 @@
 
 ## Current release
 
-The latest public release `v0.5.0` is mutable because repository immutability
+The latest public release `v0.5.1` is mutable because repository immutability
 is disabled. Its assets have build-provenance attestations from the release
 workflow and include `sbom.spdx.json`. A `SHA256SUMS` file from the same
 mutable release does not independently authenticate the assets.
