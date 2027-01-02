@@ -109,8 +109,9 @@ sync step adds both.
   behavior. Its edit link and its repository links point to the default branch.
   It has a `noindex` rule and is not in the sitemap.
 
-The pages `release-status`, `platforms`, and `verification-records` name the
-previous release at a tag, because the commit after the release updates them.
+The pages `release-status`, `platforms`, `release-verification`, and
+`verification-records` name the previous release at a tag, because the commit
+after the release updates them.
 Their release banner says so and links to the current page of the preview.
 
 ## Deep links

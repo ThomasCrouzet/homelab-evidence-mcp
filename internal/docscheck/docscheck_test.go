@@ -16,6 +16,7 @@ const root = "../../"
 type state struct {
 	platforms, status, fixtures, records string
 	guide, exampleCode, suiteCode        string
+	verification                         string // the release verification page
 
 	version  string
 	targets  []string // release targets of the release workflow
@@ -27,6 +28,7 @@ type state struct {
 var (
 	matrixRow  = regexp.MustCompile("(?m)^\\| `(\\w+)` \\| [^|]+ \\| (\\S+) \\| (\\S+) \\| (\\S+) \\|$")
 	installPin = regexp.MustCompile(`homelab-evidence-mcp@(v\S+)`)
+	latestText = regexp.MustCompile("latest public release (?:is )?`([^`]+)`")
 	liveClaim  = regexp.MustCompile(`(?i)live[-\s]+verified`)
 	fence      = regexp.MustCompile("(?s)```.*?```")
 	digits     = regexp.MustCompile(`^[0-9]+$`)
@@ -85,6 +87,18 @@ func check(s state) []string {
 		}
 	}
 
+	for page, text := range map[string]string{"release-status.md": s.status, "release-verification.md": s.verification} {
+		names := latestText.FindAllStringSubmatch(text, -1)
+		if len(names) == 0 {
+			add("%s: the text does not name the latest public release", page)
+		}
+		for _, name := range names {
+			if name[1] != release {
+				add("%s: the text names %q as the latest public release, not %q", page, name[1], release)
+			}
+		}
+	}
+
 	records := recordSections(s.records)
 	var targets []string
 	for _, row := range matrixRow.FindAllStringSubmatch(s.platforms, -1) {
@@ -124,14 +138,15 @@ func repository(t *testing.T) state {
 		return string(data)
 	}
 	s := state{
-		platforms:   read("docs/platforms.md"),
-		status:      read("docs/release-status.md"),
-		fixtures:    read("docs/upstream-fixtures.md"),
-		records:     read("docs/verification-records.md"),
-		guide:       read("docs/adding-an-adapter.md"),
-		exampleCode: read(exampleTestFile),
-		suiteCode:   read(suiteTestFile),
-		version:     strings.TrimSpace(read("internal/version/version.txt")),
+		platforms:    read("docs/platforms.md"),
+		status:       read("docs/release-status.md"),
+		verification: read("docs/release-verification.md"),
+		fixtures:     read("docs/upstream-fixtures.md"),
+		records:      read("docs/verification-records.md"),
+		guide:        read("docs/adding-an-adapter.md"),
+		exampleCode:  read(exampleTestFile),
+		suiteCode:    read(suiteTestFile),
+		version:      strings.TrimSpace(read("internal/version/version.txt")),
 	}
 	for _, match := range regexp.MustCompile(`(?m)^\s+target: (\w+)$`).
 		FindAllStringSubmatch(read(".github/workflows/release.yml"), -1) {
@@ -207,6 +222,7 @@ func TestReleaseOrder(t *testing.T) {
 	updated := stale
 	updated.platforms = strings.ReplaceAll(stale.platforms, release, "v99.0.0")
 	updated.status = strings.ReplaceAll(stale.status, release, "v99.0.0")
+	updated.verification = strings.ReplaceAll(stale.verification, release, "v99.0.0")
 	expect(t, "updated pages, unchanged records", updated, "")
 
 	early := updated
@@ -272,6 +288,15 @@ func TestUnsupportedClaims(t *testing.T) {
 		{"old install example", func(s *state) {
 			s.status = strings.Replace(s.status, "mcp@"+release, "mcp@v0.0.1", 1)
 		}, "install example"},
+		{"old release in the status text", func(s *state) {
+			s.status = strings.Replace(s.status, "latest public release is `"+release, "latest public release is `v0.0.1", 1)
+		}, "release-status.md: the text names"},
+		{"old release in the verification text", func(s *state) {
+			s.verification = strings.Replace(s.verification, "latest public release `"+release, "latest public release `v0.0.1", 1)
+		}, "release-verification.md: the text names"},
+		{"no release in the verification text", func(s *state) {
+			s.verification = strings.Replace(s.verification, "latest public release", "release", 1)
+		}, "release-verification.md: the text does not name"},
 		{"new adapter", func(s *state) { s.adapters = append(slices.Clone(s.adapters), "zz") }, "repository has adapters"},
 		{"live source, record", live(on(release), release), ""},
 		{"live source, record of an older release", live(on("v0.0.1"), "v0.0.1"), ""},

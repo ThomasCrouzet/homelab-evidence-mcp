@@ -27,7 +27,7 @@ const release = {
   version: 'v1.2.3',
   base: BASE,
   ref: 'v1.2.3',
-  previewSlugs: new Set(['a', 'release-status', 'platforms', 'verification-records']),
+  previewSlugs: new Set(['a', 'release-status', 'platforms', 'release-verification', 'verification-records']),
 };
 
 function context(extra = {}) {
@@ -126,7 +126,7 @@ test('a release page links to the repository files of the tag', () => {
 });
 
 test('a page that names the latest release says at a tag that it can be late', () => {
-  for (const slug of ['release-status', 'platforms', 'verification-records']) {
+  for (const slug of ['release-status', 'platforms', 'release-verification', 'verification-records']) {
     const page = convertPage(`${slug}.md`, '# T\n\nBody text here.\n', context({ channel: release }));
     assert.deepEqual(page.errors, []);
     assert.ok(page.content.includes('> **Release v1.2.3.**'), slug);

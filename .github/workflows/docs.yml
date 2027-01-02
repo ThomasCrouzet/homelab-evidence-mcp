@@ -10,19 +10,24 @@ on:
     paths:
       - 'docs/**'
       - 'site/**'
+      - 'README.md'
+      - 'SECURITY.md'
       - '.github/workflows/docs.yml'
   pull_request:
     paths:
       - 'docs/**'
       - 'site/**'
+      - 'README.md'
+      - 'SECURITY.md'
       - '.github/workflows/docs.yml'
   workflow_dispatch:
 
-# A pull request builds in its own group, so it never waits for or replaces a
-# deployment. Deployments queue in the pages group and never cancel each other.
+# Only a run on main deploys. Each other ref has its own group, so its run never
+# replaces a deployment. A running deployment is never cancelled. GitHub keeps
+# one pending run for each group, and a newer run on main replaces it.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('docs-pr-{0}', github.ref) || 'pages' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.ref == 'refs/heads/main' && 'pages' || format('docs-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read

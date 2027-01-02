@@ -184,6 +184,10 @@ func TestDocsWorkflowDeploysOnlyFromMain(t *testing.T) {
 	var document struct {
 		On          map[string]any    `yaml:"on"`
 		Permissions map[string]string `yaml:"permissions"`
+		Concurrency struct {
+			Group  string `yaml:"group"`
+			Cancel string `yaml:"cancel-in-progress"`
+		} `yaml:"concurrency"`
 	}
 	if err := yaml.Unmarshal(data, &document); err != nil {
 		t.Fatal(err)
@@ -196,6 +200,26 @@ func TestDocsWorkflowDeploysOnlyFromMain(t *testing.T) {
 	push, _ := document.On["push"].(map[string]any)
 	if branches, _ := push["branches"].([]any); len(branches) != 1 || branches[0] != "main" {
 		t.Errorf("push branches = %v, want main only", push["branches"])
+	}
+	// llms-full.txt holds README.md and SECURITY.md, so their changes count too.
+	wantPaths := []any{"docs/**", "site/**", "README.md", "SECURITY.md", ".github/workflows/docs.yml"}
+	for _, event := range []string{"push", "pull_request"} {
+		trigger, _ := document.On[event].(map[string]any)
+		if paths, _ := trigger["paths"].([]any); !slices.Equal(paths, wantPaths) {
+			t.Errorf("%s paths = %v, want %v", event, paths, wantPaths)
+		}
+	}
+	// GitHub keeps one pending run for each group. A run that cannot deploy
+	// must stay out of the pages group, or it replaces a pending deployment.
+	if got := document.Concurrency.Group; got != "${{ github.ref == 'refs/heads/main' && 'pages' || format('docs-{0}', github.ref) }}" {
+		t.Errorf("concurrency group = %q", got)
+	}
+	if got := document.Concurrency.Cancel; got != "${{ github.ref != 'refs/heads/main' }}" {
+		t.Errorf("cancel-in-progress = %q", got)
+	}
+	// A tolerated failure would let a broken site reach the deployment.
+	if strings.Contains(string(data), "continue-on-error") {
+		t.Error("the workflow tolerates a failed step")
 	}
 	if got := pairs(document.Permissions); !slices.Equal(got, []string{"contents=read"}) {
 		t.Errorf("workflow permissions = %v", got)

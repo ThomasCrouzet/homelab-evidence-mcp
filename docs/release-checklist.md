@@ -59,6 +59,8 @@ defect and start this checklist again with a new version.
 | `release-status.md` | `Project version` | the source version |
 | `release-status.md` | `Latest release` | `Metadata release` |
 | `release-status.md` | `go install` example | `Metadata release` |
+| `release-status.md` | "latest public release" text | `Metadata release` |
+| `release-verification.md` | "latest public release" text | `Metadata release` |
 | `upstream-fixtures.md` | `Compatibility:` lines | a level; see below |
 | `verification-records.md` | `Release` lines | a release tag; see below |
 | `sources/*.md` | live claims | the release of the adapter row |

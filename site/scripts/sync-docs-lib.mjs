@@ -48,7 +48,7 @@ export const LLMS_FULL_SOURCES = [
 const LANDING = 'site/src/content/docs/index.mdx';
 // The pages that state the latest release. The commit after a release updates
 // them, so at a tag they still name the previous release.
-const LATE_PAGES = new Set(['release-status', 'platforms', 'verification-records']);
+const LATE_PAGES = new Set(['release-status', 'platforms', 'release-verification', 'verification-records']);
 // An absolute link to a file of the default branch. It would stay on that
 // branch after the release.
 const BRANCH_FILE = new RegExp(`${REPO}/(blob|tree|edit)/${BRANCH}/`);

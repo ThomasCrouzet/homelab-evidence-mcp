@@ -277,10 +277,10 @@ var (
 	liveStatement = regexp.MustCompile(`(?i)\blive[-\s]+(?:verif\w*|records?|checks?)`)
 	// namedRelease finds a project release. An upstream version stays out,
 	// because its product name stands before it.
-	namedRelease = regexp.MustCompile(`(?i)\b(?:release|on|since|for)\s+(v\d+\.\d+\.\d+)\b`)
+	namedRelease = regexp.MustCompile(`(?i)\b(?:release|on|since|for|with|published)\s+(v\d+\.\d+\.\d+)\b`)
 	// movingRelease finds a release name that changes its meaning with the
 	// next release.
-	movingRelease = regexp.MustCompile(`(?i)\b(?:current|latest|newest)\s+(?:public\s+)?release\b`)
+	movingRelease = regexp.MustCompile(`(?i)\b(?:current|latest|newest|this|each|every|any)\s+(?:public\s+)?release\b|\ball\s+releases\b`)
 )
 
 // liveReleaseProblems gives one problem for each sentence that states a live
@@ -417,6 +417,10 @@ func TestLiveReleaseMutants(t *testing.T) {
 	for _, text := range []string{
 		"21 adapters have a live-verified row for release v0.5.0.",
 		"Every row is live-verified on v0.5.0.",
+		"21 adapters are live-verified with v0.5.0.",
+		"The live checks ran the published v0.5.0 binary.",
+		"21 adapters are live-verified in this release.",
+		"The live checks cover every release.",
 		"The adapter is live verified\nfor release v0.5.0.",
 		"The live checks of release v0.5.0 ran on 2026-12-31.",
 		"The live record VR-0001 covers the current release.",
