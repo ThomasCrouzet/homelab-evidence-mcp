@@ -7,8 +7,7 @@ go install github.com/ThomasCrouzet/homelab-evidence-mcp/cmd/homelab-evidence-mc
 ```
 
 `@latest` resolves to the newest published tag. It does not install `main`.
-These pages describe the default branch. See
-[release status](release-status.md) for the contents of the newest release
+See [release status](release-status.md) for the contents of the newest release
 and the development build path.
 
 Add the Go binary directory to `PATH`, or use the installed binary's absolute

@@ -1,6 +1,6 @@
 # Platform validation matrix
 
-Project version: 0.5.0
+Project version: 0.5.1
 
 Metadata release: v0.5.0
 
